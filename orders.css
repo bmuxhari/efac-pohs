@@ -51,6 +51,7 @@
 .wrap .lcard .pill input { width: 100%; padding: .95rem 1.4rem; border: 1px solid rgba(255, 255, 255, .14); border-radius: 99px; background: #4f7a57; color: #fff; font-size: 1rem; font-weight: 500; transition: background .2s, box-shadow .2s; }
 .wrap .lcard .pill input::placeholder { color: rgba(255, 255, 255, .78); }
 .wrap .lcard .pill input:focus { outline: none; background: #5a8762; box-shadow: 0 0 0 4px rgba(247, 192, 106, .35); }
+.wrap .lcard .pill input:-webkit-autofill { -webkit-text-fill-color: #fff; caret-color: #fff; -webkit-box-shadow: 0 0 0 40px #4f7a57 inset; transition: background-color 9999s; } /* keeps the green when the browser fills it in */
 .pill--phone > span { position: absolute; left: 1.4rem; font-weight: 600; color: #fff; pointer-events: none; }
 .wrap .lcard .pill--phone input { padding-left: 3.6rem; }
 .wrap .lcard .pill input.code { padding: .85rem 1rem; font-size: 1.6rem; font-weight: 700; letter-spacing: .5em; text-indent: .5em; text-align: center; }
@@ -539,3 +540,13 @@
 .hint { background: #fbf3e4; box-shadow: 0 0 0 1px rgba(201, 168, 101, .45); }
 .hint p { font-size: .9rem; line-height: 1.55; }
 .hint b { color: var(--ink); }
+/* while the café's server is out of reach: a calm wait that opens by itself */
+.hold { display: grid; justify-items: center; gap: .6rem; min-height: calc(100svh - 260px); align-content: center; text-align: center; }
+.hold__cup { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--sage-3); animation: holdBreathe 1.8s ease-in-out infinite; }
+.hold__cup svg { width: 30px; fill: none; stroke: var(--green); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.hold h1 { font-size: clamp(1.4rem, 3vw, 1.8rem); }
+.hold p { color: var(--muted); }
+.hold__now { margin-top: .3rem; padding: .45rem 1rem; border: 1.5px solid var(--sage); border-radius: 99px; background: none; color: var(--green); font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer; }
+.hold__now:hover { background: var(--green); border-color: var(--green); color: #fff; }
+@keyframes holdBreathe { 50% { transform: scale(1.08); box-shadow: 0 0 0 10px rgba(62, 90, 68, .08); } }
+@media (prefers-reduced-motion: reduce) { .hold__cup { animation: none; } }

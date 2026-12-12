@@ -688,6 +688,7 @@ function remember(n) { try { sessionStorage.setItem("kaapi-table", n); } catch {
 function remembered() { try { const n = Number(sessionStorage.getItem("kaapi-table")); return n >= 1 && n <= TABLES ? n : 0; } catch { return 0; } }
 const HASH = { cart: "cart", profile: "profile", tables: "tables", status: "order" };
 const fromHash = () => ["cart", "profile", "tables", "status"].find((v) => location.hash === "#" + HASH[v]);
+let retrying;
 async function start() {
   await loadMenu();        // the menu, prices and table count from Supabase
   state.cart = getCart();  // drops anything that is no longer on the menu
@@ -697,9 +698,12 @@ async function start() {
     const me = await call("me");
     state.user = me.user;
     if (me.user) { await loadOrders(); listenForPush(); }
-  } catch (e) {
-    app.innerHTML = `<div class="narrow"><h1>We can't open the menu</h1><p class="lede">${esc(e.message)}</p><div class="actions"><button class="btn btn--green" id="retry">Try again</button></div></div>`;
-    $("#retry").onclick = start;
+  } catch {
+    // the café's server is out of reach for now: wait calmly and open by itself as soon as it answers
+    clearTimeout(retrying);
+    if (!$(".hold")) app.innerHTML = `<div class="hold" role="status"><span class="hold__cup" aria-hidden="true">${CUP}</span><h1>Getting things ready</h1><p>This opens by itself in a moment.</p><button class="hold__now" id="retry">Try now</button></div>`;
+    $("#retry").onclick = () => { clearTimeout(retrying); start(); };
+    retrying = setTimeout(start, 4000);
     return;
   }
   go(fromHash() || (!state.user ? "login" : state.table ? "menu" : "tables"), false);

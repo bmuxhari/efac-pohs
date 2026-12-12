@@ -227,7 +227,8 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
   }
 
   const routes = {
-    "GET /api/config": () => ({ demoOtp: !whatsapp && allowDemo, pushKey: vapid ? publicKeyOf(vapid) : null }),
+    // with no Supabase keys yet, the pages run everything as the in-browser demo (demo-api.js)
+    "GET /api/config": () => ({ demo: !hasSupabase(), demoOtp: !whatsapp && allowDemo, pushKey: vapid ? publicKeyOf(vapid) : null }),
 
     /* this browser wants to hear about the customer's orders: up to 5 browsers each */
     "POST /api/push": async (req, body) => {
