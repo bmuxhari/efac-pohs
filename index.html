@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Social Crust — Specialty Coffee</title>
   <link rel="icon" href="/images/logo.png" type="image/png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/images/logo.png" />
+  <meta name="theme-color" content="#3e5a44" />
+  <meta name="apple-mobile-web-app-title" content="Social Crust" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="description" content="Social Crust is a specialty coffee house: freshly roasted beans, morning bakes and a calm corner in the heart of the city." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -242,12 +247,28 @@
 
     <!-- ================= Location ================= -->
     <section class="place" id="location" data-reveal>
-      <div class="place__copy">
-        <h2>Find us in Narayana Nagar</h2>
-        <p>82, 2nd Cross, 1st Block, off Swamy Vivekananda Road, near Konanakunte Cross, Bengaluru 560062</p>
-        <a href="https://maps.app.goo.gl/WkQ632rBfVDWKiFC6" class="btn btn--green" target="_blank" rel="noopener">Open in Google Maps</a>
+      <div class="mockup">
+        <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs><linearGradient id="leafA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7fae63"/><stop offset=".55" stop-color="#4f8443"/><stop offset="1" stop-color="#33612f"/></linearGradient><linearGradient id="leafB" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#94bd74"/><stop offset=".6" stop-color="#5f9450"/><stop offset="1" stop-color="#3f6f37"/></linearGradient></defs></svg>
+        <span class="mockup__blob" aria-hidden="true"></span>
+        <svg class="mockup__leaf leaf--1" viewBox="0 0 60 120" aria-hidden="true"><path fill="url(#leafA)" d="M30 118C26 80 6 64 8 34 10 14 22 4 30 2c8 2 20 12 22 32 2 30-18 46-22 84z"/><path class="vein" d="M30 116C30 80 30 40 30 8M30 30l-11-9M30 30l11-9M30 50l-14-10M30 50l14-10M30 70l-13-9M30 70l13-9M30 88l-9-6M30 88l9-6"/></svg><svg class="mockup__leaf leaf--2" viewBox="0 0 60 120" aria-hidden="true"><path fill="url(#leafB)" d="M30 118C26 80 6 64 8 34 10 14 22 4 30 2c8 2 20 12 22 32 2 30-18 46-22 84z"/><path class="vein" d="M30 116C30 80 30 40 30 8M30 30l-11-9M30 30l11-9M30 50l-14-10M30 50l14-10M30 70l-13-9M30 70l13-9M30 88l-9-6M30 88l9-6"/></svg><svg class="mockup__leaf leaf--3" viewBox="0 0 60 120" aria-hidden="true"><path fill="url(#leafA)" d="M30 118C26 80 6 64 8 34 10 14 22 4 30 2c8 2 20 12 22 32 2 30-18 46-22 84z"/><path class="vein" d="M30 116C30 80 30 40 30 8M30 30l-11-9M30 30l11-9M30 50l-14-10M30 50l14-10M30 70l-13-9M30 70l13-9M30 88l-9-6M30 88l9-6"/></svg><svg class="mockup__leaf leaf--4" viewBox="0 0 60 120" aria-hidden="true"><path fill="url(#leafB)" d="M30 118C26 80 6 64 8 34 10 14 22 4 30 2c8 2 20 12 22 32 2 30-18 46-22 84z"/><path class="vein" d="M30 116C30 80 30 40 30 8M30 30l-11-9M30 30l11-9M30 50l-14-10M30 50l14-10M30 70l-13-9M30 70l13-9M30 88l-9-6M30 88l9-6"/></svg>
+        <img class="mockup__bean bean--1" src="images/cut-bean.png" alt="" /><img class="mockup__bean bean--2" src="images/cut-bean.png" alt="" /><img class="mockup__bean bean--3" src="images/cut-bean.png" alt="" />
+        <div class="mockup__phone">
+          <div class="mockup__screen">
+            <div class="mockup__status" aria-hidden="true"><b>9:41</b><i class="mockup__island"></i><span><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg class="batt" viewBox="0 0 26 12"><rect x=".5" y=".5" width="22" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2.5" y="2.5" width="16" height="7" rx="2"/><path d="M24 4v4a2 2 0 0 0 0-4z" opacity=".45"/></svg></span></div>
+            <iframe class="mockup__map" title="Map showing the café in Narayana Nagar, Bengaluru" src="https://www.google.com/maps?q=Cafe+Social+Crust,+Narayana+Nagar,+Bengaluru&ll=12.8815245,77.550778&z=16&output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+            <i class="mockup__home" aria-hidden="true"></i>
+          </div>
+        </div>
       </div>
-      <iframe class="place__map" title="Map showing the café in Narayana Nagar, Bengaluru" src="https://www.google.com/maps?q=Cafe+Social+Crust,+Narayana+Nagar,+Bengaluru&ll=12.8815245,77.550778&z=16&output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+      <div class="place__copy">
+        <h2>Find us in<span class="place__flair">Narayana Nagar</span></h2>
+        <p>82, 2nd Cross, 1st Block, off Swamy Vivekananda Road, near Konanakunte Cross, Bengaluru 560062</p>
+        <a class="place__tel" href="tel:+918792854522">+91 87928 54522</a>
+        <div class="place__btns">
+          <a href="https://maps.app.goo.gl/WkQ632rBfVDWKiFC6" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.5s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9.5" r="2.6"/></svg>Get directions</a>
+          <a href="tel:+918792854522"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h3.5l1.8 4.4-2.2 1.4a11 11 0 0 0 5.6 5.6l1.4-2.2 4.4 1.8V19a1.5 1.5 0 0 1-1.6 1.5A16.5 16.5 0 0 1 3.5 6.1 1.5 1.5 0 0 1 5 4.5z"/></svg>Call us</a>
+        </div>
+      </div>
     </section>
 
     <!-- ================= Footer ================= -->

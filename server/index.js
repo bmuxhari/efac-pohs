@@ -5,7 +5,7 @@ import { extname, join, resolve, sep } from "node:path";
 import { createApi } from "./api.js";
 
 const api = createApi(), root = resolve("dist"), port = process.env.PORT || 3000;
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".webmanifest": "application/manifest+json", ".json": "application/json", ".ico": "image/x-icon" };
 createServer((req, res) => api(req, res, () => {
   let path;
   try { path = decodeURIComponent(new URL(req.url, "http://x").pathname); } catch { res.statusCode = 400; return res.end(); }

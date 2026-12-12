@@ -2,6 +2,7 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
 import { MENU, findItem, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, PRIZES, priceOrder } from "../menu-data.js";
 
 const MIN = 60_000, DAY = 24 * 60 * MIN;
@@ -29,6 +30,19 @@ export function createApi({ dev = false } = {}) {
     const text = JSON.stringify(db, null, 1);
     writeFileSync(file + ".tmp", text);
     try { renameSync(file + ".tmp", file); } catch { writeFileSync(file, text); } // OneDrive can briefly lock the file
+  }
+
+  /* ---------- push: tells a customer their order moved on, even with the site closed ---------- */
+  if (!db.vapid) { db.vapid = makeKeys(); save(); }
+  const pushFrom = env.VAPID_SUBJECT || "mailto:admin@localhost"; // set VAPID_SUBJECT in .env to the café's real email or site
+  const PUSH_SAYS = { preparing: "Your order is being prepared", ready: "Your order is ready" };
+  function pushOrder(o) {
+    const u = db.users[o.phone];
+    if (!PUSH_SAYS[o.status] || !u?.push?.length) return;
+    const message = { title: PUSH_SAYS[o.status], body: `Order #${o.number}, table ${o.table}. Social Crust`, tag: "order-" + o.id, step: FLOW.indexOf(o.status), url: "/orders.html#order" };
+    for (const sub of u.push) sendPush(sub, message, db.vapid, pushFrom).then((r) => {
+      if (r === "gone") { u.push = u.push.filter((x) => x.endpoint !== sub.endpoint); save(); }
+    }).catch(() => {});
   }
 
   /* ---------- rate limits (memory) ---------- */
@@ -115,7 +129,16 @@ export function createApi({ dev = false } = {}) {
   }
 
   const routes = {
-    "GET /api/config": () => ({ demoOtp: !whatsapp && allowDemo }),
+    "GET /api/config": () => ({ demoOtp: !whatsapp && allowDemo, pushKey: publicKeyOf(db.vapid) }),
+
+    /* this browser wants to hear about the customer's orders */
+    "POST /api/push": (req, body) => {
+      const u = needUser(req), endpoint = String(body.endpoint || ""), p256dh = String(body.keys?.p256dh || ""), auth = String(body.keys?.auth || "");
+      if (!pushHostOk(endpoint, dev) || endpoint.length > 1000 || !/^[\w-]{80,100}$/.test(p256dh) || !/^[\w-]{16,30}$/.test(auth)) throw new Fail(400, "That browser can't take notifications.");
+      u.push = [...(u.push || []).filter((x) => x.endpoint !== endpoint), { endpoint, keys: { p256dh, auth } }].slice(-5);
+      save();
+      return { ok: true };
+    },
 
     "GET /api/me": (req) => { const u = currentUser(req); return { user: u ? publicUser(u) : null }; },
 
@@ -153,8 +176,20 @@ export function createApi({ dev = false } = {}) {
     },
 
     "POST /api/logout": (req, body, res) => {
-      const t = cookieToken(req);
+      const u = currentUser(req), t = cookieToken(req);
+      if (u?.push && body?.endpoint) u.push = u.push.filter((x) => x.endpoint !== body.endpoint); // this browser stops hearing about the orders
       if (t) { delete db.sessions[sha(t)]; save(); }
+      res.setHeader("Set-Cookie", "kaapi=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
+      return { ok: true };
+    },
+
+    /* removes the account, signs it out everywhere, and takes the name and number off its past orders */
+    "POST /api/account/delete": (req, body, res) => {
+      const u = needUser(req), phone = u.phone;
+      delete db.users[phone];
+      for (const k in db.sessions) if (db.sessions[k].phone === phone) delete db.sessions[k];
+      for (const o of db.orders) if (o.phone === phone) { o.phone = null; o.name = "Guest"; }
+      save();
       res.setHeader("Set-Cookie", "kaapi=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
       return { ok: true };
     },
@@ -202,6 +237,7 @@ export function createApi({ dev = false } = {}) {
       else if (i < 0 || i === FLOW.length - 1) throw new Fail(400, "That order can't be moved on.");
       else if (o.status === body.from) { // a double tap won't skip a step
         o.status = FLOW[i + 1];
+        pushOrder(o);
         if (o.status === "served" && o.prize) o.prizeGiven = body.prize === o.prize;
       }
       save();

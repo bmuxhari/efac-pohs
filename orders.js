@@ -1,6 +1,6 @@
 import { api } from "./api-client.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
-import { MENU, CATEGORIES, addOnsFor, findItem, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, REWARD_TIERS, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, PRIZES, PRIZE_PHOTOS, priceOrder, getCart, saveCart } from "./menu-data.js";
+import { MENU, CATEGORIES, POPULAR, addOnsFor, findItem, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, REWARD_TIERS, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, PRIZES, PRIZE_PHOTOS, priceOrder, getCart, saveCart } from "./menu-data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -44,9 +44,9 @@ function starTracks() {
   ];
 }
 function starCard() {
-  return `<section class="stars"><div class="stars__intro"><h2>Your rewards</h2><p>Counted on food and drink, before tax and service. Stars start fresh each month.</p></div>
+  return `<section class="stars"><div class="stars__intro"><h2>Your rewards</h2><p>Stars start fresh each month.</p></div>
     ${starTracks().map((t) => { const left = STARS_NEEDED - t.have; return `<div class="reward reward--${t.kind}${t.ready ? " reward--ready" : ""}">
-      <div class="reward__text"><b>${t.ready ? t.done : `${left} more ${left === 1 ? "order" : "orders"} to ${t.goal}`}</b><small>${t.ready ? t.note : `Each order of ${rs(t.min)} or more earns one.`}</small></div>
+      <div class="reward__text"><b>${t.ready ? t.done : `${left} more ${left === 1 ? "order" : "orders"} to ${t.goal}`}</b><small>${t.ready ? t.note : `Each order of ${rs(t.min)} or more, excluding taxes and service charge, earns one.`}</small></div>
       <div class="stars__row" style="--n:${t.have}" role="img" aria-label="${t.have} of ${STARS_NEEDED} ${t.kind} stars this month">${Array.from({ length: STARS_NEEDED }, (_, i) => `<span class="${i < t.have ? "on" : i === t.have ? "next" : ""}" style="--i:${i}">${t.icon}</span>`).join("")}</div></div>`; }).join("")}
   </section>`;
 }
@@ -129,6 +129,8 @@ function earnedNote(o) {
 const NOW = { placed: "Order placed", preparing: "Being prepared", ready: "Ready" };
 const trackBar = (o = state.order) => o?.spin && !o.prize ? `<button class="track" data-act="track"><span>Order #${o.number}: <b>you have a spin waiting</b></span><b>Spin now</b></button>` : o && NOW[o.status] ? `<button class="track" data-act="track"><span>Order #${o.number}: <b>${NOW[o.status]}</b></span><b>Track it</b></button>` : "";
 
+/* suggestions on the cart page: one from each kind of food, with real photos */
+const PAIRS = ["strawberry-cheesecake", "mediterranean-croissant", "peri-peri-paneer-panini", "cajun-broccoli-crispy", "classic-matcha", "social-crust-ice-latte"];
 /* the café tables; the second picture, with the chairs pulled out and coffee served, shows on hover */
 const tableArt = (n) => { const kind = (n - 1) % 2 ? "tan" : "green"; return `<span class="room"><img src="images/tables/table-${kind}.webp" alt="" /><img class="room__open" src="images/tables/table-${kind}-open.webp" alt="" /><b>${n}</b></span><span class="table__name">Table ${n}</span>`; };
 
@@ -148,6 +150,11 @@ function wheel() {
     <circle class="wheel__hub" r="19" /><image href="images/logo.png" x="-16" y="-16" width="32" height="32" />
   </svg><i class="wheel__pin"></i></div>`;
 }
+/* iPhones only allow order alerts for sites added to the Home Screen */
+const onIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const installed = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+const alertsHint = () => onIphone() && !installed() ? `<section class="card hint"><h2>Get a ping when it's ready</h2>
+    <p>On iPhone, tap <b>Share</b> then <b>Add to Home Screen</b>. Open Social Crust from your Home Screen, log in, and allow notifications. We'll alert you when your order is being prepared and when it's ready, even with the app closed.</p></section>` : "";
 /* after the bill: a link straight to the café's "write a review" box on Google */
 const GOOGLE_G = '<svg class="g" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.6 12.2c0-.8-.1-1.5-.2-2.2H12v4.2h5.9a5 5 0 0 1-2.2 3.3v2.7h3.6c2.1-1.9 3.3-4.8 3.3-8z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.8c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.8A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.1a6.6 6.6 0 0 1 0-4.2V7.1H2.1a11 11 0 0 0 0 9.8z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.1 7.1l3.7 2.8C6.7 7.3 9.1 5.4 12 5.4z"/></svg>';
 const reviewCard = () => `<section class="card review" id="review">
@@ -166,29 +173,31 @@ function spinCard(o) {
 const views = {
   login() {
     const l = state.login;
-    return `<div class="login">
-      <section class="login__card">
+    return `<div class="scene">
+      <i class="scene__hill" aria-hidden="true"></i>
+      <section class="lcard">
+        <img class="lcard__logo" src="images/logo.png" alt="" />
         ${l ? `<h1>Enter your code</h1>
-          ${l.demoCode ? `<p class="demo"><b>Demo mode:</b> WhatsApp isn't connected yet, so nothing was sent to +91 ${esc(l.phone)}. Your code is <b>${l.demoCode}</b></p>` : `<p>We sent a 6-digit code on WhatsApp to <b>+91 ${esc(l.phone)}</b>.</p>`}
+          ${l.demoCode ? `<p class="demo"><b>Demo mode:</b> WhatsApp isn't connected yet, so nothing was sent to +91 ${esc(l.phone)}. Your code is <b>${l.demoCode}</b></p>` : `<p class="lcard__lede">Sent on WhatsApp to <b>+91 ${esc(l.phone)}</b></p>`}
           <form id="otpForm" novalidate>
-            <label for="code">6-digit code</label>
-            <input class="code" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="err" />
+            <label class="sr-only" for="code">6-digit code</label>
+            <div class="pill"><input class="code" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" aria-describedby="err" /></div>
             <p class="err" id="err" role="alert"></p>
-            <button class="btn btn--orange" type="submit">Log in</button>
+            <button class="lcard__btn" type="submit">Log in<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
           </form>
           <div class="login__links"><button data-act="resend" id="resend">Send a new code</button><button data-act="renumber">Change number</button></div>`
-        : `<h1>${state.table ? `You're at table ${state.table}` : "Order from your table"}</h1>
-          <p>${totals().count ? `Your cart is saved. Log in with your WhatsApp number to order.` : `Log in with your WhatsApp number to see the menu and collect stars.`}</p>
+        : `<h1>${state.table ? `Table ${state.table}` : "Log in"}</h1>
+          <p class="lcard__lede">${totals().count ? "Your cart is saved. Log in to order." : "Order from your table with WhatsApp."}</p>
           <form id="phoneForm" novalidate>
-            <label for="name">Your name</label>
-            <input id="name" autocomplete="given-name" maxlength="40" value="${esc(state.draft?.name || "")}" />
-            <label for="phone">WhatsApp number</label>
-            <div class="phone"><span>+91</span><input id="phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="15" placeholder="10-digit number" value="${esc(state.draft?.phone || "")}" aria-describedby="err" /></div>
+            <label class="sr-only" for="name">Your name</label>
+            <div class="pill"><input id="name" autocomplete="given-name" maxlength="40" placeholder="Your name" value="${esc(state.draft?.name || "")}" /></div>
+            <label class="sr-only" for="phone">WhatsApp number</label>
+            <div class="pill pill--phone"><span>+91</span><input id="phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="15" placeholder="WhatsApp number" value="${esc(state.draft?.phone || "")}" aria-describedby="err" /></div>
             <p class="err" id="err" role="alert"></p>
-            <button class="btn btn--orange" type="submit">Get code on WhatsApp</button>
-          </form>`}
+            <button class="lcard__btn" type="submit">Continue<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+          </form>
+          <p class="lcard__note">We'll send a one-time code on WhatsApp.</p>`}
       </section>
-      <aside class="login__side"><img src="images/latte-top.jpg" alt="" /><div><div class="stars__row">${Array.from({ length: STARS_NEEDED }, () => `<span class="on">${STAR}</span>`).join("")}</div><p>${STARS_NEEDED} orders of ${rs(DRINK_MIN_ORDER)} or more in a month get you a free drink. ${STARS_NEEDED} of ${rs(STAR_MIN_ORDER)} or more get you ${perks()}.</p></div></aside>
     </div>`;
   },
 
@@ -217,20 +226,65 @@ const views = {
 
   cart() {
     const t = totals();
-    if (!t.count) return `<div class="narrow"><div><h1>Your cart is empty</h1><p class="lede">Add something you like and it will show up here.</p></div><div class="actions"><button class="btn btn--green" data-act="browse">See the menu</button></div></div>`;
-    return `<div class="narrow"><h1>Your cart</h1>
-      ${state.user && state.table ? `<div class="at"><span>Table ${state.table}</span><button class="btn btn--cream btn--sm" data-act="cartTable">Change table</button></div>` : ""}
-      <section class="card">${t.items.filter((i) => !i.dish).map((i) => `<article class="cart-row"><img src="images/${i.img}" alt="" /><div><h3>${i.name}</h3><span>${rs(i.price * i.qty)}</span></div><div data-step="${i.id}">${stepper(i)}</div><div class="extras">${extras(i)}</div></article>`).join("")}
-        ${billRows(t)}${spendMeter(t)}</section>
-      <div class="actions"><button class="btn btn--cream" data-act="browse">Add more</button><button class="btn btn--orange" data-act="checkout">${!state.user ? "Log in to order" : state.table ? "Place order" : "Choose your table"}</button></div></div>`;
+    if (!t.count) return `<div class="empty void">
+      <section class="void__hero">
+        <div class="void__txt"><h1>Your tray is empty</h1><p>Fresh coffee and bakes are a tap away.</p>
+          <button class="btn btn--dark" data-act="browse">Browse the menu<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+        <div class="void__art"><img src="images/latte-top.jpg" alt="" /><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0 H55 C 20 25, 30 60, 8 78 S 0 95, 0 100 Z"/></svg></div>
+      </section></div>`;
+    const tray = t.items.filter((i) => !i.dish), more = PAIRS.map(findItem).filter((m) => m && !state.cart[m.id]).slice(0, 4);
+    return `<div class="cart">
+      <div class="cart__main">
+        <header class="cart__head"><div><h1>Your tray</h1><p>${t.count} ${t.count === 1 ? "item" : "items"}, made fresh when you order</p></div>
+          ${state.user && state.table ? `<button class="cart__table" data-act="cartTable" aria-label="Change table, now table ${state.table}"><span>Table</span><b>${state.table}</b><small>Change</small></button>` : ""}</header>
+        <div class="tray">${tray.map((i, n) => `<article class="dish" style="--n:${n}">
+          <img src="images/${i.img}" alt="" />
+          <div class="dish__txt"><h3>${esc(i.name)}</h3><span>${rs(i.price)} each</span></div>
+          <div class="dish__buy"><div data-step="${i.id}">${stepper(i)}</div><b>${rs(i.price * i.qty)}</b></div>
+          <div class="extras">${extras(i)}</div></article>`).join("")}</div>
+        ${more.length ? `<section class="cart__more"><h2>Goes well with your order</h2><div class="picks">${more.map((m) => `<article class="pick"><img src="images/${m.img}" alt="" loading="lazy" /><div><h3>${esc(m.name)}</h3><b>${rs(m.price)}</b></div><button class="pick__add" data-id="${m.id}" data-qty="1" aria-label="Add ${esc(m.name)}"></button></article>`).join("")}</div></section>` : ""}
+      </div>
+      <aside class="chit"><div class="chit__paper">
+        <div class="chit__top"><img src="images/logo.png" alt="" /><div><b>Order ticket</b><small>${state.table ? `Table ${state.table}` : "Social Crust"}</small></div></div>
+        <div class="chit__items">${itemRows(t.items)}</div>
+        <div class="chit__sum">${billRows(t)}</div>
+        <p class="earn">${STAR}${earnLine(t)}</p>
+        ${spendMeter(t)}
+        <button class="btn btn--orange chit__go" data-act="checkout">${!state.user ? "Log in to order" : state.table ? `Place order · ${rs(t.total)}` : "Choose your table"}</button>
+        <button class="chit__back" data-act="browse">Add more from the menu</button>
+      </div></aside>
+    </div>`;
   },
 
   profile() {
     const u = state.user, label = { placed: "Placed", preparing: "Being prepared", ready: "Ready", served: "Served", review: "Ask our staff" };
-    return `<div class="narrow"><section class="who"><span aria-hidden="true">${esc([...u.name][0].toUpperCase())}</span><div><h1>${esc(u.name)}</h1><p>+91 ${esc(u.phone)}</p></div></section>
-      ${starCard()}
-      <section class="card"><h2>Recent orders</h2>${state.orders.length ? state.orders.map((o) => `<div class="past"><b>${o.items.map((i) => `${i.qty} × ${esc(i.name)}`).join(", ")}</b><b>${rs(o.total)}</b><small>#${o.number}, ${new Date(o.placedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}, table ${o.table}</small><small>${label[o.status] || ""}</small></div>`).join("") : "<p>No orders yet. Your first one will show up here.</p>"}</section>
-      <div class="actions"><button class="btn btn--cream" data-act="logout">Log out</button><button class="btn btn--green" data-act="browse">Order now</button></div></div>`;
+    const day = (o) => new Date(o.placedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+    const what = (o) => o.items.map((i) => `${i.qty} × ${esc(i.name)}`).join(", ");
+    const last = state.orders[0], C = 2 * Math.PI * 25;
+    return `<div class="narrow me">
+      <header class="me__hero"><span class="me__avatar" aria-hidden="true">${esc([...u.name][0].toUpperCase())}</span>
+        <div><h1>${esc(u.name)}</h1><p>+91 ${esc(u.phone)}</p></div>
+        <button class="me__out" data-act="logout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg>Log out</button></header>
+      <section><h2 class="me__label">Your rewards</h2>
+        <div class="rings">${starTracks().map((t) => { const left = STARS_NEEDED - t.have, p = t.ready ? 1 : t.have / STARS_NEEDED; return `<article class="ring-card${t.ready ? " ring-card--ready" : ""}">
+          <div class="ring" role="img" aria-label="${t.ready ? "Ready" : `${t.have} of ${STARS_NEEDED}`}"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="25"/>${p ? `<circle class="ring__fill" cx="30" cy="30" r="25" stroke-dasharray="${(C * p).toFixed(1)} ${C.toFixed(1)}"/>` : ""}</svg>
+            <b>${t.ready ? '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' : `${t.have}<small>/${STARS_NEEDED}</small>`}</b></div>
+          <div><h3>${t.kind === "drink" ? "Free drink" : `Up to ${TOP_REWARD}% off`}</h3>
+            <p>${t.ready ? (t.kind === "drink" ? "Ready. Your dearest drink is free on the next order." : `Ready. 25% off at ${rs(REWARD_TIERS[0][0])}, 50% at ${rs(REWARD_TIERS.at(-1)[0])}.`) : `${left} more ${left === 1 ? "order" : "orders"} of ${rs(t.min)} or more`}</p></div>
+        </article>`; }).join("")}</div>
+        <p class="me__fine">Rewards apply by themselves at checkout. Counted before tax and service; stars reset each month.</p>
+      </section>
+      ${last ? `<section class="last"><div class="last__head"><h2 class="me__label">Last order</h2><span class="last__status">${label[last.status] || ""}</span></div>
+        <p class="last__items">${what(last)}</p>
+        <div class="last__foot"><span>#${last.number} · ${day(last)} · Table ${last.table} · <b>${rs(last.total)}</b></span><button class="last__again" data-act="reorder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4"/></svg>Order again</button></div></section>` : ""}
+      ${state.orders.length > 1 ? `<details class="card history"><summary><span>All recent orders</span><b>${state.orders.length}</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg></summary>${state.orders.map((o) => `<div class="past"><b>${what(o)}</b><b>${rs(o.total)}</b><small>#${o.number}, ${day(o)}, table ${o.table}</small><small>${label[o.status] || ""}</small></div>`).join("")}</details>` : ""}
+      ${last ? "" : '<p class="me__empty">No orders yet. Your first one will show up here.</p>'}
+      <button class="btn btn--green me__order" data-act="browse">Order now<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      ${state.sure ? `<section class="bye" role="alertdialog" aria-labelledby="byeTitle" aria-describedby="byeText">
+        <h2 id="byeTitle">Delete your account?</h2>
+        <p id="byeText">Your stars and rewards will be gone for good, and you'll be logged out. Past orders stay in the café's records without your name or number.</p>
+        <div class="bye__btns"><button class="btn btn--cream btn--sm" data-act="keep">Keep my account</button><button class="btn btn--sm bye__yes" data-act="erase">Delete account</button></div>
+      </section>` : `<button class="me__delete" data-act="sure">Delete account</button>`}</div>`;
   },
 
   status() {
@@ -243,6 +297,7 @@ const views = {
       ${billSlip(o)}
       ${spinCard(o)}
       <section class="card"><h2>Track your order</h2><ol class="track-list">${flow.map(([, l, d], i) => `<li class="${i < at || o.status === "served" ? "done" : i === at ? "now" : ""}"><i></i><div><b>${l}</b><small>${i <= at ? d : ""}</small></div></li>`).join("")}</ol></section>
+      ${o.status === "served" ? "" : alertsHint()}
       ${reviewCard()}
       <div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div></div>`;
   },
@@ -308,7 +363,7 @@ function go(view, push = true) {
   if (!views[view]) view = "tables";
   if (view === "status" && !state.order) view = "tables";
   if (!["tables", "login"].includes(view)) state.fromCart = false;
-  state.view = view; state.spinning = false;
+  state.view = view; state.spinning = false; state.sure = false;
   if (state.table) remember(state.table);
   clearInterval(poll); clearInterval(tick);
   if (push) history.pushState({ view }, "", location.pathname + (state.table && view !== "tables" ? `?table=${state.table}` : "") + (HASH[view] ? "#" + HASH[view] : ""));
@@ -316,7 +371,7 @@ function go(view, push = true) {
   scrollTo({ top: 0, behavior: "instant" });
   if (view !== "login") app.focus({ preventScroll: true });
   if (view === "menu" && state.cat) { document.getElementById("cat-" + state.cat)?.scrollIntoView({ behavior: "instant" }); state.cat = ""; }
-  if (view === "status" || (view === "menu" && NOW[state.order?.status])) poll = setInterval(refresh, 6000);
+  if (view === "status" || NOW[state.order?.status]) poll = setInterval(refresh, 6000); // keeps watching an open order from any page, so a customer who leaves can be told
 }
 
 /* ================= Basket ================= */
@@ -388,6 +443,7 @@ document.addEventListener("submit", (e) => {
     state.user = (await call("verify", { phone: state.login.phone, code: $("#code").value.trim() })).user;
     state.login = null;
     await loadOrders();
+    listenForPush();
     const next = state.next; state.next = "";
     go(next || (state.table ? "menu" : "tables"));
   });
@@ -395,7 +451,68 @@ document.addEventListener("submit", (e) => {
 
 /* ================= Placing the order and following it ================= */
 let orderKey = ""; // stays the same if a tap has to be sent again, so it can't become two orders
+/* a chime and a system notification when the order moves on while the customer is away from the page */
+let sound;
+function readyAlerts() { // runs inside the "Place order" tap, which browsers require for sound and for asking
+  try { sound ||= new (window.AudioContext || window.webkitAudioContext)(); sound.resume(); } catch {}
+  try {
+    if (!("Notification" in window)) return;
+    const asked = Notification.permission === "default" ? Notification.requestPermission() : Promise.resolve(Notification.permission);
+    asked.then((p) => p === "granted" && listenForPush()).catch(() => {});
+  } catch {}
+}
+/* web push: the server can reach this browser even after the site is closed */
+async function pushSub() {
+  try { return "serviceWorker" in navigator ? await (await navigator.serviceWorker.getRegistration("/"))?.pushManager.getSubscription() : null; } catch { return null; }
+}
+let pushing; // one subscription at a time, even when log in and page load both ask
+function listenForPush() { return (pushing ||= subscribe().finally(() => { pushing = null; })); }
+async function subscribe() {
+  try {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || Notification.permission !== "granted") return;
+    const { pushKey } = await call("config");
+    if (!pushKey) return; // the in-browser demo has no server to push from
+    const reg = await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+    const key = Uint8Array.from(atob(pushKey.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    let sub = await reg.pushManager.getSubscription();
+    try { sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); }
+    catch { await sub?.unsubscribe(); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); } // made with an old key
+    await call("push", sub.toJSON());
+    state.push = true;
+  } catch (e) { console.warn("PUSHDBG", e?.name, e?.message); }
+}
+async function stopPush() { // on log out: this browser stops hearing about the orders
+  const sub = await pushSub();
+  state.push = false;
+  try { await sub?.unsubscribe(); } catch {}
+  return sub?.endpoint;
+}
+function chime() {
+  if (!sound) return;
+  const t = sound.currentTime;
+  [[784, 0], [988, .16], [1319, .32]].forEach(([hz, at]) => {
+    const tone = sound.createOscillator(), vol = sound.createGain();
+    tone.type = "sine"; tone.frequency.value = hz;
+    vol.gain.setValueAtTime(0, t + at);
+    vol.gain.linearRampToValueAtTime(.22, t + at + .02);
+    vol.gain.exponentialRampToValueAtTime(.001, t + at + .7);
+    tone.connect(vol).connect(sound.destination);
+    tone.start(t + at); tone.stop(t + at + .75);
+  });
+}
+const AWAY = { preparing: "Your order is being prepared", ready: "Your order is ready" };
+function tellAway(o) {
+  if (!document.hidden || !AWAY[o.status]) return;
+  chime();
+  try {
+    if (state.push || Notification.permission !== "granted") return; // with push on, the system notification comes from the server
+    const n = new Notification(AWAY[o.status], { body: `Order #${o.number}, table ${o.table}. Social Crust`, icon: "images/logo.png", tag: "order-" + o.id, renotify: true });
+    n.onclick = () => { window.focus(); n.close(); go("status"); };
+  } catch {}
+}
 async function place() {
+  readyAlerts();
   orderKey ||= crypto.getRandomValues(new Uint32Array(4)).join("-");
   const done = await call("orders", { table: state.table, items: lines().map(({ id, qty }) => ({ id, qty })), key: orderKey });
   orderKey = "";
@@ -414,6 +531,7 @@ async function refresh() {
   const before = state.order?.status;
   try { await loadOrders(); } catch { return; }
   if (state.spinning || !state.order || state.order.status === before) return;
+  tellAway(state.order);
   if (state.view === "status") render();
   if (state.view === "menu") {
     const bar = $(".track");
@@ -477,8 +595,23 @@ const actions = {
   spin: (b) => busy(b, spin),
   google: () => window.open(GOOGLE_REVIEW_URL, "_blank", "noopener"),
   again: () => { state.table ||= state.order.table; go("menu"); },
+  reorder: () => {
+    const o = state.orders[0];
+    o.items.forEach((i) => { if (findItem(i.id)) state.cart[i.id] = Math.min((state.cart[i.id] || 0) + i.qty, 20); });
+    saveCart(state.cart); orderKey = "";
+    go("cart"); toast("Added your last order to the cart");
+  },
+  sure: () => { state.sure = true; render(); $(".bye .btn")?.focus(); },
+  keep: () => { state.sure = false; render(); $(".me__delete")?.focus(); },
+  erase: async (b) => {
+    b.disabled = true;
+    try { await call("account/delete", {}); await stopPush(); } catch (e) { b.disabled = false; return toast(e.message); }
+    Object.assign(state, { user: null, order: null, orders: [], login: null, draft: null, next: "", table: 0, sure: false });
+    try { sessionStorage.removeItem("kaapi-table"); } catch {}
+    go("login"); toast("Your account has been deleted");
+  },
   logout: async () => {
-    try { await call("logout", {}); } catch (e) { return toast(e.message); }
+    try { await call("logout", { endpoint: await pushSub().then((s) => s?.endpoint) }); await stopPush(); } catch (e) { return toast(e.message); }
     Object.assign(state, { user: null, order: null, orders: [], login: null, draft: null, next: "", table: 0 });
     try { sessionStorage.removeItem("kaapi-table"); } catch {}
     go("login");
@@ -519,7 +652,7 @@ async function start() {
   try {
     const me = await call("me");
     state.user = me.user;
-    if (me.user) await loadOrders();
+    if (me.user) { await loadOrders(); listenForPush(); }
   } catch (e) {
     app.innerHTML = `<div class="narrow"><h1>We can't open the menu</h1><p class="lede">${esc(e.message)}</p><div class="actions"><button class="btn btn--green" id="retry">Try again</button></div></div>`;
     $("#retry").onclick = start;
