@@ -1,92 +1,102 @@
-/* Customers: everyone who has ordered (they log in with WhatsApp on the customer site), their stars this
-   month, rewards waiting, how often they come and what they spend. Stars follow her server's rules:
-   one star per order of ₹199 or more, 6 stars in a calendar month = one 50%-off reward, stars restart each month. */
+/* Customers, from Supabase: everyone who has ordered (they log in with WhatsApp on the customer site), their stars this
+   month, rewards waiting, how often they come and what they spend. Stars and rewards are the ones the site keeps
+   (place_customer_order); the rules shown are the ones set on the Offers page. Owners and managers only. */
 import { useState } from "react";
-import { Copy, Gift, Phone, ReceiptText, Repeat, Star, UserPlus, UsersRound } from "lucide-react";
-import { REWARD_PERCENT, STARS_NEEDED, STAR_MIN_ORDER } from "../../menu-data.js";
+import { Copy, CupSoda, Gift, Phone, ReceiptText, Repeat, Star, UserPlus, UsersRound } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
-import { SampleDataBadge, StatusPill } from "../components/StatusPill";
+import { StatusPill } from "../components/StatusPill";
 import { DataTable } from "../components/DataTable";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { AdminModal } from "../components/AdminModal";
 import { AdminButton } from "../components/AdminButton";
 import { useAdminToast } from "../components/useAdminToast";
-import { dayAndTime, rupees, sampleHistoryStore, shortDate, type HistoryOrder, type SampleCustomer } from "../sample-data/sampleCafeHistory";
+import { canSeeCustomers, useStaffMember } from "../supabase/useAdminSession";
+import { problemMessage } from "../supabase/adminSupabaseRequests";
+import { useSupabaseData } from "../supabase/useSupabaseData";
+import { dayAndTime, rupees, shortDate } from "../sample-data/sampleCafeHistory";
+import type { LiveOrder } from "../live-orders/useLiveOrders";
+import { readCustomerOrders, readCustomers, type CustomerSummary, type CustomersData } from "./useCustomersData";
 import styles from "./CustomersPage.module.css";
 
-type CustomerSummary = SampleCustomer & {
-  orders: HistoryOrder[];
-  spent: number;
-  lastVisit: number | null;
-  stars: number;
-  rewards: number;
-  ordersThisMonth: number;
-};
 type FilterKey = "all" | "reward" | "regulars" | "new";
+type CustomerOrdersState = { status: "loading" } | { status: "problem"; message: string } | { status: "ready"; orders: LiveOrder[] };
 
-const monthKey = (time: number) => { const date = new Date(time); return date.getFullYear() * 12 + date.getMonth(); };
 const formatPhone = (phone: string) => `+91 ${phone.slice(0, 5)} ${phone.slice(5)}`;
 
-// Replays the orders the way server/api.js does when an order is placed
-function summarise(customer: SampleCustomer, allOrders: HistoryOrder[], now: number): CustomerSummary {
-  const orders = allOrders.filter((order) => order.customerPhone === customer.phone).sort((a, b) => a.placedAt - b.placedAt);
-  let stars = 0, rewards = 0, month = -1;
-  for (const order of orders) {
-    if (monthKey(order.placedAt) !== month) { month = monthKey(order.placedAt); stars = 0; }
-    if (order.usedReward && rewards > 0) rewards--;
-    if (order.total >= STAR_MIN_ORDER) stars++;
-    if (stars >= STARS_NEEDED) { stars = 0; rewards++; }
+export function CustomersPage({ searchText }: { searchText: string }) {
+  if (!canSeeCustomers(useStaffMember())) {
+    return <p className={styles["customers-status-message"]}>Customers' names and phone numbers are only shown to the owner and managers.</p>;
   }
-  if (month !== monthKey(now)) stars = 0;
-  return {
-    ...customer, orders,
-    spent: orders.reduce((sum, order) => sum + order.total - order.refundedAmount, 0),
-    lastVisit: orders[orders.length - 1]?.placedAt ?? null,
-    stars, rewards,
-    ordersThisMonth: orders.filter((order) => monthKey(order.placedAt) === monthKey(now)).length,
-  };
+  return <CustomersLoader searchText={searchText} />;
 }
 
-export function CustomersPage({ searchText }: { searchText: string }) {
-  const { customers, orders } = sampleHistoryStore.useValue();
+function CustomersLoader({ searchText }: { searchText: string }) {
+  const { state, reload } = useSupabaseData(readCustomers);
+  if (state.status === "loading") return <p className={styles["customers-status-message"]} role="status">Loading customers…</p>;
+  if (state.status === "problem") {
+    return (
+      <div className={styles["customers-status-message"]} role="alert">
+        <p>We couldn't load the customers. {state.message}</p>
+        <AdminButton variant="secondary" onClick={() => void reload()}>Try again</AdminButton>
+      </div>
+    );
+  }
+  return <CustomersList data={state.data} searchText={searchText} />;
+}
+
+function CustomersList({ data, searchText }: { data: CustomersData; searchText: string }) {
+  const { rules, monthStart } = data;
   const [activeFilter, setActiveFilter] = useState<FilterKey>("all");
   const [customerToShow, setCustomerToShow] = useState<CustomerSummary | null>(null);
+  const [customerOrders, setCustomerOrders] = useState<CustomerOrdersState>({ status: "loading" });
   const { toast, showToast } = useAdminToast();
 
-  const now = Date.now();
-  const monthStart = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), 1).getTime();
-  const summaries = customers.map((customer) => summarise(customer, orders, now)).filter((customer) => customer.orders.length > 0);
+  const summaries = data.customers.filter((customer) => customer.orderCount > 0);
   const isRegular = (customer: CustomerSummary) => customer.ordersThisMonth >= 4;
   const isNew = (customer: CustomerSummary) => customer.since >= monthStart;
+  const hasRewardWaiting = (customer: CustomerSummary) => customer.rewards > 0 || customer.drinks > 0;
   const matchesFilter: Record<FilterKey, (customer: CustomerSummary) => boolean> = {
-    all: () => true, reward: (customer) => customer.rewards > 0, regulars: isRegular, new: isNew,
+    all: () => true, reward: hasRewardWaiting, regulars: isRegular, new: isNew,
   };
   const words = searchText.trim().toLowerCase().replace(/\s+/g, "");
   const visibleCustomers = summaries
     .filter(matchesFilter[activeFilter])
-    .filter((customer) => !words || customer.name.toLowerCase().includes(words) || customer.phone.includes(words.replace(/^\+?91/, "")))
+    .filter((customer) => !words || customer.name.toLowerCase().replace(/\s+/g, "").includes(words) || customer.phone.includes(words.replace(/^\+?91/, "")))
     .sort((a, b) => (b.lastVisit ?? 0) - (a.lastVisit ?? 0));
 
   async function copyPhone(customer: CustomerSummary) {
     try { await navigator.clipboard.writeText(`+91${customer.phone}`); showToast(`${customer.name}'s number copied`); }
-    catch { showToast("Couldn't copy. Select the number and copy it."); }
+    catch { showToast("Couldn't copy. Select the number and copy it.", "error"); }
+  }
+
+  async function showOrders(customer: CustomerSummary) {
+    setCustomerToShow(customer);
+    setCustomerOrders({ status: "loading" });
+    try { setCustomerOrders({ status: "ready", orders: await readCustomerOrders(customer.id) }); }
+    catch (problem) { setCustomerOrders({ status: "problem", message: problemMessage(problem) }); }
   }
 
   return (
     <>
       <StatCardRow>
         <StatCard label="Customers" value={summaries.length} Icon={UsersRound} note="Everyone who has ordered" />
-        <StatCard label="New this month" value={summaries.filter(isNew).length} Icon={UserPlus} note="First order this month" />
+        <StatCard label="New this month" value={summaries.filter(isNew).length} Icon={UserPlus} note="First logged in this month" />
         <StatCard label="Regulars" value={summaries.filter(isRegular).length} Icon={Repeat} note="4 or more orders this month" />
-        <StatCard label="Rewards waiting" value={summaries.filter((customer) => customer.rewards > 0).length} Icon={Gift} note={`${REWARD_PERCENT}% off their next order`} />
+        <StatCard
+          label="Rewards waiting" value={summaries.filter(hasRewardWaiting).length} Icon={Gift}
+          note={`${summaries.filter((customer) => customer.rewards > 0).length} gold, ${summaries.filter((customer) => customer.drinks > 0).length} free drink`}
+        />
       </StatCardRow>
 
       <SectionCard
         title="All customers"
-        subtitle={`One star for each order of ${rupees(STAR_MIN_ORDER)} or more. ${STARS_NEEDED} stars in a month = ${REWARD_PERCENT}% off one order. Stars restart on the 1st.`}
-        badge={<SampleDataBadge />}
+        subtitle={
+          `A drink star for each order of ${rupees(rules.drinkMinOrder)} or more, a gold star from ${rupees(rules.goldMinOrder)} (before discounts). ` +
+          `${rules.starsNeeded} drink stars in a month = a free drink; ${rules.starsNeeded} gold stars = ${rules.lowPercent}% off an order from ${rupees(rules.lowMin)}, ` +
+          `${rules.highPercent}% off from ${rupees(rules.highMin)}. Stars restart on the 1st.`
+        }
         tools={
           <FilterPills
             groupLabel="Show customers"
@@ -104,19 +114,21 @@ export function CustomersPage({ searchText }: { searchText: string }) {
         <DataTable
           caption="Customers"
           rows={visibleCustomers}
-          rowKey={(customer) => customer.phone}
-          emptyMessage={words ? `No customers match "${searchText.trim()}".` : "No customers here."}
+          rowKey={(customer) => customer.id}
+          emptyMessage={words ? `No customers match "${searchText.trim()}".` : summaries.length ? "No customers here." : "No customers yet. Everyone who orders on the site will appear here."}
           columns={[
             { key: "customer", header: "Customer", isMainColumn: true, render: (customer) => <span className={styles["customer-cell"]}><b>{customer.name}</b><small>{formatPhone(customer.phone)}</small></span> },
             {
               key: "stars", header: "Stars", render: (customer) => (
                 <span className={styles["stars-cell"]}>
-                  <StarRow stars={customer.stars} />
-                  {customer.rewards > 0 && <StatusPill tone="green">{customer.rewards > 1 ? `${customer.rewards} rewards waiting` : "Reward waiting"}</StatusPill>}
+                  <StarRow kind="drink" stars={customer.drinkStars} starsNeeded={rules.starsNeeded} />
+                  <StarRow kind="gold" stars={customer.stars} starsNeeded={rules.starsNeeded} />
+                  {customer.drinks > 0 && <StatusPill tone="green">{customer.drinks > 1 ? `${customer.drinks} free drinks waiting` : "Free drink waiting"}</StatusPill>}
+                  {customer.rewards > 0 && <StatusPill tone="green">{customer.rewards > 1 ? `${customer.rewards} gold rewards waiting` : "Gold reward waiting"}</StatusPill>}
                 </span>
               ),
             },
-            { key: "orders", header: "Orders", align: "end", isHiddenOnSmallTablet: true, render: (customer) => customer.orders.length },
+            { key: "orders", header: "Orders", align: "end", isHiddenOnSmallTablet: true, render: (customer) => customer.orderCount },
             { key: "spent", header: "Spent", align: "end", render: (customer) => rupees(customer.spent) },
             { key: "last", header: "Last order", render: (customer) => (customer.lastVisit ? dayAndTime(customer.lastVisit) : "—") },
             {
@@ -124,7 +136,7 @@ export function CustomersPage({ searchText }: { searchText: string }) {
                 <RowActionsMenu
                   menuLabel={`${customer.name} actions`}
                   actions={[
-                    { label: "See orders", Icon: ReceiptText, onSelect: () => setCustomerToShow(customer) },
+                    { label: "See orders", Icon: ReceiptText, onSelect: () => void showOrders(customer) },
                     { label: "Copy phone number", Icon: Copy, onSelect: () => copyPhone(customer) },
                     { label: "Call", Icon: Phone, onSelect: () => { window.location.href = `tel:+91${customer.phone}`; } },
                   ]}
@@ -144,27 +156,34 @@ export function CustomersPage({ searchText }: { searchText: string }) {
           footer={<AdminButton variant="secondary" onClick={() => setCustomerToShow(null)}>Close</AdminButton>}
         >
           <dl className={styles["customer-facts"]}>
-            <div><dt>Orders</dt><dd>{customerToShow.orders.length}</dd></div>
+            <div><dt>Orders</dt><dd>{customerToShow.orderCount}</dd></div>
             <div><dt>Spent</dt><dd>{rupees(customerToShow.spent)}</dd></div>
-            <div><dt>Average bill</dt><dd>{rupees(customerToShow.spent / customerToShow.orders.length)}</dd></div>
-            <div><dt>Stars this month</dt><dd>{customerToShow.stars} of {STARS_NEEDED}</dd></div>
+            <div><dt>Average bill</dt><dd>{rupees(customerToShow.orderCount ? customerToShow.spent / customerToShow.orderCount : 0)}</dd></div>
+            <div><dt>Drink stars this month</dt><dd>{customerToShow.drinkStars} of {rules.starsNeeded}</dd></div>
+            <div><dt>Gold stars this month</dt><dd>{customerToShow.stars} of {rules.starsNeeded}</dd></div>
           </dl>
-          <h3 className={styles["customer-orders-title"]}>Last {Math.min(10, customerToShow.orders.length)} orders</h3>
-          <ul className={styles["customer-order-list"]}>
-            {[...customerToShow.orders].reverse().slice(0, 10).map((order) => (
-              <li key={order.id}>
-                <span className={styles["customer-order-main"]}>
-                  <b>#{order.number}</b> · {dayAndTime(order.placedAt)} · Table {order.table}
-                  <small>{order.items.map((item) => `${item.qty} × ${item.name}`).join(", ")}</small>
-                </span>
-                <span className={styles["customer-order-total"]}>
-                  {rupees(order.total)}
-                  {order.usedReward && <small>star reward</small>}
-                  {order.total >= STAR_MIN_ORDER && !order.usedReward && <small>+1 star</small>}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <h3 className={styles["customer-orders-title"]}>Last {Math.min(10, customerToShow.orderCount)} orders</h3>
+          {customerOrders.status === "loading" && <p className={styles["customer-orders-note"]} role="status">Loading orders…</p>}
+          {customerOrders.status === "problem" && <p className={styles["customer-orders-note"]} role="alert">We couldn't load the orders. {customerOrders.message}</p>}
+          {customerOrders.status === "ready" && (
+            <ul className={styles["customer-order-list"]}>
+              {customerOrders.orders.map((order) => (
+                <li key={order.id}>
+                  <span className={styles["customer-order-main"]}>
+                    <b>#{order.number}</b> · {dayAndTime(order.placedAt)} · Table {order.table}
+                    <small>{order.items.map((item) => `${item.qty} × ${item.name}`).join(", ")}</small>
+                  </span>
+                  <span className={styles["customer-order-total"]}>
+                    {rupees(order.total)}
+                    {order.freeDrinkName && <small>free {order.freeDrinkName}</small>}
+                    {order.usedReward && <small>gold reward</small>}
+                    {order.drinkStarEarned && <small>+1 drink star</small>}
+                    {order.starEarned && <small>+1 gold star</small>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </AdminModal>
       )}
       {toast}
@@ -172,11 +191,13 @@ export function CustomersPage({ searchText }: { searchText: string }) {
   );
 }
 
-function StarRow({ stars }: { stars: number }) {
+/* One row of stars: cups for drink stars, stars for gold stars (like the two cards on the order page) */
+function StarRow({ kind, stars, starsNeeded }: { kind: "drink" | "gold"; stars: number; starsNeeded: number }) {
+  const Icon = kind === "drink" ? CupSoda : Star;
   return (
-    <span className={styles["star-row"]} aria-label={`${stars} of ${STARS_NEEDED} stars`}>
-      {Array.from({ length: STARS_NEEDED }, (_, index) => (
-        <Star key={index} aria-hidden="true" strokeWidth={1.8} className={index < stars ? styles["star-earned"] : styles["star-empty"]} />
+    <span className={styles["star-row"]} aria-label={`${stars} of ${starsNeeded} ${kind} stars`}>
+      {Array.from({ length: starsNeeded }, (_, index) => (
+        <Icon key={index} aria-hidden="true" strokeWidth={1.8} className={index < stars ? styles["star-earned"] : styles["star-empty"]} />
       ))}
     </span>
   );

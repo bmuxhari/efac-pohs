@@ -1,6 +1,11 @@
 .empty-tables-message { padding: var(--space-32) var(--space-16); text-align: center; color: var(--admin-text-muted); }
 .section-gap { height: var(--card-gap); }
 
+/* "Loading tables…" or a problem with a Try again button */
+.tables-status-message { display: grid; justify-items: center; gap: var(--space-12); padding: var(--space-32) var(--space-16); text-align: center; color: var(--admin-text-muted); }
+/* The connection dropped: what's on screen may be old */
+.tables-stale-note { margin-bottom: var(--space-16); padding: var(--space-12) var(--space-16); border-radius: 14px; background: var(--admin-orange-pale); color: #6b3c12; font-size: var(--text-body-size); }
+
 .table-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--card-gap); align-items: start; }
 .table-card {
   display: grid; gap: var(--space-8); justify-items: start;

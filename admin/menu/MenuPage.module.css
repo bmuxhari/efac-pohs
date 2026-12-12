@@ -1,4 +1,9 @@
 .section-gap { height: 1.2rem; }
+
+/* "Loading the menu…" or a problem with a Try again button */
+.menu-status-message { display: grid; justify-items: center; gap: var(--space-12); padding: var(--space-32) var(--space-16); text-align: center; color: var(--admin-text-muted); }
+/* For staff who can look but not change */
+.menu-read-only-note { margin-bottom: var(--space-16); padding: var(--space-12) var(--space-16); border-radius: 14px; background: var(--admin-sage-light); color: var(--admin-text-dark); font-size: var(--text-body-size); }
 .empty-menu-message { padding: var(--space-32) var(--space-16); text-align: center; color: var(--admin-text-muted); }
 
 /* Popular drinks: 4 numbered rows */

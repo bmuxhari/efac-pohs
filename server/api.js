@@ -1,17 +1,48 @@
-/* Kaapi ordering API. Plain Node, no framework. See .env.example for the keys. */
+/* Kaapi ordering API. Plain Node, no framework. See .env.example for the keys.
+   Customers, login sessions, orders, the menu and the cafe's rules are kept in Supabase (supabase/migrations).
+   Login codes stay in memory. */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { MENU, findItem, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, PRIZES, priceOrder } from "../menu-data.js";
+import { existsSync } from "node:fs";
+import { MENU, findItem, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, priceOrder, applyMenu } from "../menu-data.js";
+import { getSupabase, hasSupabase } from "./supabase-client.js";
+import { readMenuFromSupabase } from "./supabase-menu.js";
 
 const MIN = 60_000, DAY = 24 * 60 * MIN;
+const MENU_LIFE = 30_000; // a menu change in Supabase reaches the site within 30 seconds
 const OTP_LIFE = 5 * MIN, RESEND_WAIT = 30_000, SESSION_LIFE = 30 * DAY;
 const FLOW = ["placed", "preparing", "ready", "served"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const same = (a, b) => timingSafeEqual(Buffer.from(sha(String(a))), Buffer.from(sha(String(b))));
 const monthNow = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
 class Fail extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+
+/* ---------- Supabase rows → the same answers the pages have always had ---------- */
+const CUSTOMER_COLUMNS = "id, phone, name, stars, drink_stars, stars_month, rewards, drinks";
+const ORDER_COLUMNS = "id, order_number, customer_name, table_number, subtotal, free_drink_id, free_drink_name, drink_off, discount, discount_percent, used_reward, total, status, " +
+  "star_earned, reward_earned, drink_star_earned, drink_reward_earned, has_spin, prize, prize_given, created_at, placed_at, " +
+  "order_items(id, menu_item_id, item_name, unit_price, quantity)";
+
+// stars only count for this month; the next order resets them in the database (place_customer_order).
+// stars = gold stars, rewards = gold rewards waiting; drinkStars = drink stars, drinks = free drinks waiting
+const thisMonth = (c) => c.stars_month === monthNow();
+const publicUser = (c) => ({
+  name: c.name, phone: c.phone,
+  stars: thisMonth(c) ? c.stars : 0, rewards: c.rewards,
+  drinkStars: thisMonth(c) ? c.drink_stars : 0, drinks: c.drinks,
+});
+const time = (t) => (t ? Date.parse(t) : undefined);
+const publicOrder = (o) => ({
+  id: o.id, number: o.order_number, table: o.table_number,
+  items: [...o.order_items].sort((a, b) => a.id - b.id).map((i) => ({ id: i.menu_item_id, name: i.item_name, price: i.unit_price, qty: i.quantity })),
+  subtotal: o.subtotal,
+  freeDrink: o.free_drink_id ? { id: o.free_drink_id, name: o.free_drink_name, price: o.drink_off } : null, drinkOff: o.drink_off,
+  discount: o.discount, percent: o.discount_percent, usedReward: o.used_reward, total: o.total,
+  status: o.status, starEarned: o.star_earned, rewardEarned: o.reward_earned,
+  drinkStarEarned: o.drink_star_earned, drinkRewardEarned: o.drink_reward_earned, spin: o.has_spin, prize: o.prize,
+  createdAt: time(o.created_at), placedAt: time(o.placed_at),
+});
 
 export function createApi({ dev = false } = {}) {
   if (existsSync(".env")) process.loadEnvFile(".env");
@@ -19,17 +50,40 @@ export function createApi({ dev = false } = {}) {
   const allowDemo = dev || env.DEMO_MODE === "true";
   const whatsapp = Boolean(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID && env.WHATSAPP_TEMPLATE);
   const pin = env.KITCHEN_PIN || (allowDemo ? "1234" : "");
+  if (!hasSupabase()) console.warn("[kaapi] SUPABASE_URL and SUPABASE_SECRET_KEY are missing from .env, so logins and orders won't work.");
 
-  /* ---------- storage: one JSON file ---------- */
-  const file = resolve(env.DATA_FILE || "data/kaapi-db.json");
-  const db = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { users: {}, sessions: {}, orders: [], nextOrder: 101 };
-  for (const o of db.orders) if (o.paidAt) { o.placedAt = o.paidAt; delete o.paidAt; } // saved when orders were paid for on the site
-  function save() {
-    mkdirSync(dirname(file), { recursive: true });
-    const text = JSON.stringify(db, null, 1);
-    writeFileSync(file + ".tmp", text);
-    try { renameSync(file + ".tmp", file); } catch { writeFileSync(file, text); } // OneDrive can briefly lock the file
+  /* ---------- storage: Supabase ---------- */
+  function db() {
+    if (!hasSupabase()) throw new Fail(503, "Ordering isn't set up yet. Please ask our staff.");
+    return getSupabase();
   }
+  // a Supabase answer: its data, or a polite error for the guest (the real one goes to the server log)
+  function must({ data, error }, what) {
+    if (error) {
+      console.error(`[kaapi] Supabase (${what}):`, error.message);
+      throw new Fail(503, "We can't reach the café's system right now. Please try again in a minute.");
+    }
+    return data;
+  }
+  /* ---------- the menu and rules, from Supabase, kept for MENU_LIFE ---------- */
+  let menu = null, menuReadAt = 0, menuReading = null;
+  // Makes sure menu-data.js holds the Supabase menu. If Supabase can't be read, the last good copy is kept;
+  // with no good copy at all, ordering stops rather than charge prices that may be out of date.
+  async function freshMenu() {
+    if (menu && Date.now() - menuReadAt < MENU_LIFE) return menu;
+    menuReading ||= readMenuFromSupabase(db())
+      .then((m) => { if (!applyMenu(m)) throw new Error("the menu is empty"); menu = m; menuReadAt = Date.now(); })
+      .catch((e) => {
+        console.error("[kaapi] Supabase (read menu):", e.message);
+        if (!menu) throw new Fail(503, "We can't load the menu right now. Please try again in a minute.");
+      })
+      .finally(() => { menuReading = null; });
+    await menuReading;
+    return menu;
+  }
+
+  // one order with its items; "filter" narrows it down, e.g. (q) => q.eq("id", id)
+  const findOrder = async (filter, what) => must(await filter(db().from("orders").select(ORDER_COLUMNS)).maybeSingle(), what);
 
   /* ---------- rate limits (memory) ---------- */
   const hits = new Map();
@@ -40,22 +94,25 @@ export function createApi({ dev = false } = {}) {
     if (hits.size > 5000) hits.clear();
   }
 
-  /* ---------- users, stars ---------- */
+  /* ---------- customers and their logins ---------- */
   const otps = new Map();
   const cookieToken = (req) => /(?:^|;\s*)kaapi=([a-f0-9]{64})/.exec(req.headers.cookie || "")?.[1];
-  function currentUser(req) {
-    const t = cookieToken(req), s = t && db.sessions[sha(t)];
-    return s && s.until > Date.now() ? db.users[s.phone] : null;
+  async function currentUser(req) {
+    const token = cookieToken(req);
+    if (!token) return null;
+    const session = must(await db().from("customer_sessions")
+      .select(`customers(${CUSTOMER_COLUMNS})`)
+      .eq("token_hash", sha(token))
+      .gt("expires_at", new Date().toISOString())
+      .maybeSingle(), "read login");
+    return session?.customers ?? null;
   }
-  function needUser(req) {
-    const u = currentUser(req);
+  async function needUser(req) {
+    const u = await currentUser(req);
     if (!u) throw new Fail(401, "Please log in again.");
     return u;
   }
-  function rollMonth(u) { if (u.month !== monthNow()) { u.month = monthNow(); u.stars = 0; u.drinkStars = 0; } }
-  const publicUser = (u) => { rollMonth(u); return { name: u.name, phone: u.phone, stars: u.stars, rewards: u.rewards, drinkStars: u.drinkStars || 0, drinks: u.drinks || 0 }; };
-  const publicOrder = ({ id, number, table, items, subtotal, freeDrink, drinkOff, discount, percent, usedReward, total, status, starEarned, rewardEarned, drinkStarEarned, drinkRewardEarned, spin, prize, createdAt, placedAt }) =>
-    ({ id, number, table, items, subtotal, freeDrink, drinkOff, discount, percent, usedReward, total, status, starEarned, rewardEarned, drinkStarEarned, drinkRewardEarned, spin, prize, createdAt, placedAt });
+  const reloadUser = async (id) => must(await db().from("customers").select(CUSTOMER_COLUMNS).eq("id", id).single(), "read customer");
 
   async function sendWhatsApp(phone, code) {
     const r = await fetch(`https://graph.facebook.com/${env.WHATSAPP_API_VERSION || "v23.0"}/${env.WHATSAPP_PHONE_ID}/messages`, {
@@ -84,24 +141,23 @@ export function createApi({ dev = false } = {}) {
     return p;
   };
 
-  function place(order, user) {
-    order.status = "placed"; order.placedAt = Date.now();
-    if (order.usedReward) user.rewards--;
-    if (order.freeDrink) user.drinks--;
-    rollMonth(user);
-    order.spin = order.subtotal >= SPIN_MIN_ORDER;
-    // stars go by the food and drink total, before discounts; an order of 1,999 or more earns both kinds
-    if (order.subtotal >= DRINK_MIN_ORDER) {
-      order.drinkStarEarned = true;
-      user.drinkStars = (user.drinkStars || 0) + 1;
-      if (user.drinkStars >= STARS_NEEDED) { user.drinkStars = 0; user.drinks = (user.drinks || 0) + 1; order.drinkRewardEarned = true; }
-    }
-    if (order.subtotal >= STAR_MIN_ORDER) {
-      order.starEarned = true;
-      user.stars++;
-      if (user.stars >= STARS_NEEDED) { user.stars = 0; user.rewards++; order.rewardEarned = true; }
-    }
-    save();
+  /* Saves the order, its items and both kinds of stars in one step (supabase/migrations/006_drink-stars.sql).
+     The bill comes from priceOrder: a free drink waiting takes off the dearest drink, a gold reward beats the order offers.
+     Stars go by the food and drink total before discounts; an order of ₹1,999 or more earns both kinds. */
+  async function placeOrder(u, table, items, key) {
+    const save = (customer) => {
+      const bill = priceOrder(items, { rewards: customer.rewards, drinks: customer.drinks });
+      return db().rpc("place_customer_order", {
+        p_customer_id: u.id, p_table_number: table, p_items: items, p_request_key: key,
+        p_subtotal: bill.subtotal, p_free_drink: bill.freeDrink, p_discount: bill.discount, p_discount_percent: bill.percent, p_used_reward: bill.usedReward,
+        p_has_spin: WHEEL_IS_ON && bill.subtotal >= SPIN_MIN_ORDER,
+        p_drink_min_order: DRINK_MIN_ORDER, p_star_min_order: STAR_MIN_ORDER, p_stars_needed: STARS_NEEDED, p_month: monthNow(),
+      });
+    };
+    let answer = await save(u);
+    // another order from them used the reward or free drink a moment ago: work the bill out again as they are now
+    if (/(reward|drink)_already_used/.test(answer.error?.message || "")) answer = await save(await reloadUser(u.id));
+    return must(answer, "place order");
   }
 
   function needPin(req) {
@@ -117,7 +173,9 @@ export function createApi({ dev = false } = {}) {
   const routes = {
     "GET /api/config": () => ({ demoOtp: !whatsapp && allowDemo }),
 
-    "GET /api/me": (req) => { const u = currentUser(req); return { user: u ? publicUser(u) : null }; },
+    "GET /api/menu": async () => ({ menu: await freshMenu() }),
+
+    "GET /api/me": async (req) => { const u = await currentUser(req); return { user: u ? publicUser(u) : null }; },
 
     "POST /api/otp": async (req, body) => {
       const name = String(body.name || "").trim().slice(0, 40), phone = readPhone(body.phone);
@@ -134,41 +192,47 @@ export function createApi({ dev = false } = {}) {
       return { sent: true };
     },
 
-    "POST /api/verify": (req, body, res) => {
+    "POST /api/verify": async (req, body, res) => {
       const phone = readPhone(body.phone), o = otps.get(phone);
       if (!o || Date.now() - o.sentAt > OTP_LIFE) throw new Fail(400, "That code has expired. Please ask for a new one.");
       if (o.tries >= 5) throw new Fail(429, "Too many wrong tries. Please ask for a new code.");
       o.tries++;
       if (!same(o.hash, sha(phone + String(body.code || "")))) throw new Fail(400, "That code isn't right. Please check and try again.");
       otps.delete(phone);
-      const u = db.users[phone] ||= { phone, stars: 0, rewards: 0, month: monthNow(), since: Date.now() };
-      u.name = o.name;
-      const token = randomBytes(32).toString("hex");
-      for (const k in db.sessions) if (db.sessions[k].until < Date.now()) delete db.sessions[k];
-      db.sessions[sha(token)] = { phone, until: Date.now() + SESSION_LIFE };
-      save();
+      // new customers are added; returning ones keep their stars and get their name updated
+      const u = must(await db().from("customers").upsert({ phone, name: o.name }, { onConflict: "phone" }).select(CUSTOMER_COLUMNS).single(), "save customer");
+      const token = randomBytes(32).toString("hex"), now = new Date();
+      must(await db().from("customer_sessions").delete().lt("expires_at", now.toISOString()), "clear old logins");
+      must(await db().from("customer_sessions").insert({ token_hash: sha(token), customer_id: u.id, expires_at: new Date(now.getTime() + SESSION_LIFE).toISOString() }), "save login");
       const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
       res.setHeader("Set-Cookie", `kaapi=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_LIFE / 1000}${secure}`);
       return { user: publicUser(u) };
     },
 
-    "POST /api/logout": (req, body, res) => {
+    "POST /api/logout": async (req, body, res) => {
       const t = cookieToken(req);
-      if (t) { delete db.sessions[sha(t)]; save(); }
+      if (t) must(await db().from("customer_sessions").delete().eq("token_hash", sha(t)), "log out");
       res.setHeader("Set-Cookie", "kaapi=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
       return { ok: true };
     },
 
-    "GET /api/orders": (req) => {
-      const u = needUser(req);
-      return { user: publicUser(u), orders: db.orders.filter((o) => o.phone === u.phone && o.placedAt).slice(-10).reverse().map(publicOrder) };
+    "GET /api/orders": async (req) => {
+      const u = await needUser(req);
+      const orders = must(await db().from("orders").select(ORDER_COLUMNS)
+        .eq("customer_id", u.id).not("placed_at", "is", null)
+        .order("created_at", { ascending: false }).limit(10), "read orders");
+      return { user: publicUser(u), orders: orders.map(publicOrder) };
     },
 
-    "POST /api/orders": (req, body) => {
-      const u = needUser(req), table = Number(body.table);
+    "POST /api/orders": async (req, body) => {
+      await freshMenu(); // prices, tables and rules as they are in Supabase right now
+      const u = await needUser(req), table = Number(body.table);
       if (!Number.isInteger(table) || table < 1 || table > TABLES) throw new Fail(400, "Please choose your table first.");
-      const sent = body.key && db.orders.find((o) => o.phone === u.phone && o.key === String(body.key)); // the same tap sent twice
-      if (sent) return { order: publicOrder(sent), user: publicUser(u) };
+      const key = String(body.key || "").slice(0, 60) || null;
+      if (key) { // the same tap sent twice
+        const sent = await findOrder((q) => q.eq("customer_id", u.id).eq("request_key", key), "read order");
+        if (sent) return { order: publicOrder(sent), user: publicUser(u) };
+      }
       if (!Array.isArray(body.items) || !body.items.length || body.items.length > MENU.length * 3) throw new Fail(400, "Your order is empty.");
       const items = [...new Map(body.items.map((i) => [i?.id, i])).values()].map((i) => {
         const m = findItem(i?.id), qty = Number(i?.qty);
@@ -177,34 +241,46 @@ export function createApi({ dev = false } = {}) {
         return { id: m.id, name: m.name, price: m.price, qty };
       });
       limit("order" + u.phone, 20, 60 * MIN, "Too many orders. Please wait a while.");
-      rollMonth(u);
-      const order = { id: randomBytes(8).toString("hex"), number: db.nextOrder++, phone: u.phone, name: u.name, table, items, ...priceOrder(items, u), key: String(body.key || "").slice(0, 60), createdAt: Date.now() };
-      db.orders.push(order);
-      place(order, u);
-      return { order: publicOrder(order), user: publicUser(u) };
+      const orderId = await placeOrder(u, table, items, key);
+      const order = await findOrder((q) => q.eq("id", orderId), "read order");
+      return { order: publicOrder(order), user: publicUser(await reloadUser(u.id)) };
     },
 
-    "POST /api/spin": (req, body) => {
-      const u = needUser(req), order = db.orders.find((o) => o.id === body.orderId && o.phone === u.phone && o.placedAt);
-      if (!order?.spin) throw new Fail(400, "This order doesn't have a spin.");
-      if (!order.prize) { order.prize = PRIZES[randomInt(PRIZES.length)]; save(); } // one spin only: asking again gives the same treat
+    "POST /api/spin": async (req, body) => {
+      const u = await needUser(req), id = String(body.orderId || "");
+      const mine = (q) => q.eq("id", id).eq("customer_id", u.id).not("placed_at", "is", null);
+      let order = UUID.test(id) ? await findOrder(mine, "read order") : null;
+      if (!order?.has_spin) throw new Fail(400, "This order doesn't have a spin.");
+      if (!order.prize) { // one spin only: asking again gives the same treat
+        await freshMenu();
+        if (!PRIZES.length) throw new Fail(503, "The treat wheel has no prizes right now. Please ask our staff.");
+        must(await db().from("orders").update({ prize: PRIZES[randomInt(PRIZES.length)] }).eq("id", id).is("prize", null), "save prize");
+        order = await findOrder(mine, "read order");
+      }
       return { order: publicOrder(order) };
     },
 
-    "GET /api/kitchen": (req) => {
+    "GET /api/kitchen": async (req) => {
       needPin(req);
-      return { orders: db.orders.filter((o) => (o.placedAt && o.status !== "served") || (o.prize && !o.prizeGiven)).map((o) => ({ ...publicOrder(o), name: o.name })) };
+      const orders = must(await db().from("orders").select(ORDER_COLUMNS)
+        .not("placed_at", "is", null)
+        .or("status.neq.served,and(prize.not.is.null,prize_given.is.false)")
+        .order("created_at", { ascending: true }), "read kitchen orders");
+      return { orders: orders.map((o) => ({ ...publicOrder(o), name: o.customer_name })) };
     },
-    "POST /api/kitchen": (req, body) => {
+    "POST /api/kitchen": async (req, body) => {
       needPin(req);
-      const o = db.orders.find((x) => x.id === body.id), i = o ? FLOW.indexOf(o.status) : -1;
-      if (o?.status === "served" && o.prize && !o.prizeGiven) o.prizeGiven = true; // they spun after the food was served
-      else if (i < 0 || i === FLOW.length - 1) throw new Fail(400, "That order can't be moved on.");
+      const id = String(body.id || "");
+      const o = UUID.test(id) ? must(await db().from("orders").select("status, prize, prize_given").eq("id", id).maybeSingle(), "read order") : null;
+      const i = o ? FLOW.indexOf(o.status) : -1;
+      if (o?.status === "served" && o.prize && !o.prize_given) { // they spun after the food was served
+        must(await db().from("orders").update({ prize_given: true }).eq("id", id), "give prize");
+      } else if (i < 0 || i === FLOW.length - 1) throw new Fail(400, "That order can't be moved on.");
       else if (o.status === body.from) { // a double tap won't skip a step
-        o.status = FLOW[i + 1];
-        if (o.status === "served" && o.prize) o.prizeGiven = body.prize === o.prize;
+        const change = { status: FLOW[i + 1] };
+        if (change.status === "served" && o.prize) change.prize_given = body.prize === o.prize;
+        must(await db().from("orders").update(change).eq("id", id).eq("status", o.status), "move order on");
       }
-      save();
       return { ok: true };
     },
   };

@@ -1,31 +1,24 @@
-/* Offers: the three ways customers save today, all from menu-data.js —
-   bill offers (5% off from ₹1,000, 10% off from ₹2,000), star rewards, and the treat wheel for big orders.
-   Changes here stay in the admin until Supabase is connected; her site still reads menu-data.js. */
-import { useState } from "react";
+/* Offers, from Supabase: the ways customers save —
+   bill offers (e.g. 5% off from ₹1,000), star rewards (drink stars and gold stars), and the treat wheel for big orders.
+   Owners and managers can change them; the customer site follows within 30 seconds. The numbers are this month's real orders. */
+import { useState, type ChangeEvent } from "react";
 import { Disc3, Gift, Pencil, Percent, Plus, Star, TicketPercent, Trash2, X } from "lucide-react";
-import { OFFERS, PRIZES, REWARD_PERCENT, SPIN_MIN_ORDER, STARS_NEEDED, STAR_MIN_ORDER } from "../../menu-data.js";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
-import { SampleDataBadge } from "../components/StatusPill";
 import { DataTable } from "../components/DataTable";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { AdminButton } from "../components/AdminButton";
 import { AdminModal, FormField, ModalSection, formInputClass, formTwoColumnClass } from "../components/AdminModal";
 import { useAdminToast } from "../components/useAdminToast";
-import { createSampleStore } from "../sample-data/sampleStore";
-import { rupees, sampleHistoryStore } from "../sample-data/sampleCafeHistory";
+import { rupees } from "../sample-data/sampleCafeHistory";
+import { canChangeMenu, useStaffMember } from "../supabase/useAdminSession";
+import { problemMessage } from "../supabase/adminSupabaseRequests";
+import {
+  removeBillOffer, saveBillOffer, saveStarRules, saveTreatWheel, setBillOfferOn, useOffersData,
+  type BillOffer, type OffersData, type StarRules, type TreatWheel,
+} from "./useOffersData";
 import styles from "./OffersPage.module.css";
-
-type BillOffer = { id: string; minSpend: number; percent: number; isOn: boolean };
-type StarRules = { starsNeeded: number; minOrder: number; rewardPercent: number };
-type TreatWheel = { minOrder: number; prizes: string[]; isOn: boolean };
-
-const sampleOffersStore = createSampleStore(() => ({
-  billOffers: OFFERS.map(([minSpend, percent]): BillOffer => ({ id: `offer-${minSpend}`, minSpend, percent, isOn: true })),
-  starRules: { starsNeeded: STARS_NEEDED, minOrder: STAR_MIN_ORDER, rewardPercent: REWARD_PERCENT } as StarRules,
-  treatWheel: { minOrder: SPIN_MIN_ORDER, prizes: [...PRIZES], isOn: true } as TreatWheel,
-}));
 
 const wholeNumberIn = (text: string, min: number, max: number) => {
   const value = Number(text);
@@ -33,45 +26,74 @@ const wholeNumberIn = (text: string, min: number, max: number) => {
 };
 
 export function OffersPage() {
-  const { billOffers, starRules, treatWheel } = sampleOffersStore.useValue();
-  const { orders } = sampleHistoryStore.useValue();
+  const { state, reload } = useOffersData();
+  if (state.status === "loading") return <p className={styles["offers-status-message"]} role="status">Loading offers…</p>;
+  if (state.status === "problem") {
+    return (
+      <div className={styles["offers-status-message"]} role="alert">
+        <p>We couldn't load the offers. {state.message}</p>
+        <AdminButton variant="secondary" onClick={() => void reload()}>Try again</AdminButton>
+      </div>
+    );
+  }
+  return <OffersEditor offers={state.offers} reload={reload} />;
+}
+
+function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Promise<void> }) {
+  const { billOffers, starRules, treatWheel, oldPrizes, ordersThisMonth } = offers;
+  const canEdit = canChangeMenu(useStaffMember());
   const [offerBeingEdited, setOfferBeingEdited] = useState<BillOffer | "new" | null>(null);
   const [isStarRulesOpen, setIsStarRulesOpen] = useState(false);
   const [isWheelOpen, setIsWheelOpen] = useState(false);
+  const [busyKey, setBusyKey] = useState(""); // what is being saved right now, so it can't be pressed twice
   const { toast, showToast } = useAdminToast();
 
-  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
-  const ordersThisMonth = orders.filter((order) => order.placedAt >= monthStart);
   const sortedOffers = [...billOffers].sort((a, b) => a.minSpend - b.minSpend);
 
-  function changeOffers(update: (offers: BillOffer[]) => BillOffer[]) {
-    sampleOffersStore.change((current) => ({ ...current, billOffers: update(current.billOffers) }));
+  // Runs one save: shows the problem if it fails, otherwise the done message, then fetches everything again
+  async function runSave(key: string, save: () => Promise<void>, doneMessage: string) {
+    if (busyKey) return false;
+    setBusyKey(key);
+    try {
+      await save();
+      await reload();
+      showToast(doneMessage);
+      return true;
+    } catch (problem) {
+      showToast(problemMessage(problem), "error");
+      return false;
+    } finally {
+      setBusyKey("");
+    }
   }
-  function saveOffer(offer: BillOffer) {
-    changeOffers((offers) => (offers.some((candidate) => candidate.id === offer.id) ? offers.map((candidate) => (candidate.id === offer.id ? offer : candidate)) : [...offers, offer]));
-    showToast(`${offer.percent}% off from ${rupees(offer.minSpend)} saved`);
-    setOfferBeingEdited(null);
+  async function saveOffer(offer: BillOffer) {
+    if (await runSave("offer", () => saveBillOffer(offer), `${offer.percent}% off from ${rupees(offer.minSpend)} saved`)) setOfferBeingEdited(null);
   }
 
   return (
     <>
+      {!canEdit && <p className={styles["offers-read-only-note"]}>You can look at the offers here. Only the owner or a manager can change them.</p>}
+
       <StatCardRow>
-        <StatCard label="Discounts given" value={rupees(ordersThisMonth.reduce((sum, order) => sum + order.discount, 0))} Icon={TicketPercent} note="This month, all offers" />
+        <StatCard label="Discounts given" value={rupees(ordersThisMonth.reduce((sum, order) => sum + order.discount + order.drinkOff, 0))} Icon={TicketPercent} note="This month: offers, rewards, free drinks" />
         <StatCard label="Bill offers used" value={ordersThisMonth.filter((order) => order.percent > 0 && !order.usedReward).length} Icon={Percent} note="Orders this month" />
-        <StatCard label="Star rewards used" value={ordersThisMonth.filter((order) => order.usedReward).length} Icon={Star} note={`${starRules.rewardPercent}% off each`} />
-        <StatCard label="Wheel spins" value={ordersThisMonth.filter((order) => order.subtotal >= treatWheel.minOrder).length} Icon={Disc3} note={`Orders of ${rupees(treatWheel.minOrder)} or more`} />
+        <StatCard
+          label="Star rewards used" Icon={Star}
+          value={ordersThisMonth.filter((order) => order.usedReward).length + ordersThisMonth.filter((order) => order.hadFreeDrink).length}
+          note={`${ordersThisMonth.filter((order) => order.usedReward).length} gold, ${ordersThisMonth.filter((order) => order.hadFreeDrink).length} free drinks`}
+        />
+        <StatCard label="Wheel spins" value={ordersThisMonth.filter((order) => order.hasSpin).length} Icon={Disc3} note={treatWheel.isOn ? `Orders of ${rupees(treatWheel.minOrder)} or more` : "The wheel is off"} />
       </StatCardRow>
 
       <SectionCard
         title="Bill offers"
-        subtitle="Money off when the order is big enough. Only the biggest offer that fits is given, and a star reward replaces it; they never add up."
-        badge={<SampleDataBadge />}
-        tools={<AdminButton Icon={Plus} isSmall onClick={() => setOfferBeingEdited("new")}>Add offer</AdminButton>}
+        subtitle="Money off when the order is big enough. Only the biggest offer that fits is given, and a gold reward replaces it; they never add up."
+        tools={canEdit && <AdminButton Icon={Plus} isSmall onClick={() => setOfferBeingEdited("new")}>Add offer</AdminButton>}
       >
         <DataTable
           caption="Bill offers"
           rows={sortedOffers}
-          rowKey={(offer) => offer.id}
+          rowKey={(offer) => String(offer.id)}
           emptyMessage="No bill offers. Add one to give money off big orders."
           columns={[
             { key: "offer", header: "Offer", isMainColumn: true, render: (offer) => <b>{offer.percent}% off</b> },
@@ -81,17 +103,18 @@ export function OffersPage() {
               key: "on", header: "On / off", render: (offer) => (
                 <ToggleSwitch
                   isOn={offer.isOn} label={`${offer.percent}% off offer on`} onText="On" offText="Off"
-                  onChange={(isOn) => { changeOffers((offers) => offers.map((candidate) => (candidate.id === offer.id ? { ...candidate, isOn } : candidate))); showToast(`${offer.percent}% off turned ${isOn ? "on" : "off"}`); }}
+                  isDisabled={!canEdit || busyKey === `offer-on-${offer.id}`}
+                  onChange={(isOn) => void runSave(`offer-on-${offer.id}`, () => setBillOfferOn(offer.id!, isOn), `${offer.percent}% off turned ${isOn ? "on" : "off"}`)}
                 />
               ),
             },
             {
-              key: "actions", header: "", render: (offer) => (
+              key: "actions", header: "", render: (offer) => canEdit && (
                 <RowActionsMenu
                   menuLabel={`${offer.percent}% off offer actions`}
                   actions={[
                     { label: "Edit offer", Icon: Pencil, onSelect: () => setOfferBeingEdited(offer) },
-                    { label: "Remove offer", Icon: Trash2, isDanger: true, onSelect: () => { changeOffers((offers) => offers.filter((candidate) => candidate.id !== offer.id)); showToast(`${offer.percent}% off removed`); } },
+                    { label: "Remove offer", Icon: Trash2, isDanger: true, onSelect: () => void runSave(`offer-remove-${offer.id}`, () => removeBillOffer(offer.id!), `${offer.percent}% off removed`) },
                   ]}
                 />
               ),
@@ -101,19 +124,23 @@ export function OffersPage() {
       </SectionCard>
 
       <div className={styles["offer-card-grid"]}>
-        <SectionCard title="Star rewards" subtitle="Brings regulars back every month." tools={<AdminButton variant="secondary" Icon={Pencil} isSmall onClick={() => setIsStarRulesOpen(true)}>Edit rules</AdminButton>}>
+        <SectionCard title="Star rewards" subtitle="Brings regulars back every month." tools={canEdit && <AdminButton variant="secondary" Icon={Pencil} isSmall onClick={() => setIsStarRulesOpen(true)}>Edit rules</AdminButton>}>
           <dl className={styles["offer-fact-list"]}>
-            <div><dt>Stars for a reward</dt><dd>{starRules.starsNeeded} in one month</dd></div>
-            <div><dt>An order earns a star from</dt><dd>{rupees(starRules.minOrder)}</dd></div>
-            <div><dt>The reward</dt><dd>{starRules.rewardPercent}% off one order</dd></div>
+            <div><dt>Stars for a reward</dt><dd>{starRules.starsNeeded} of a kind in one month</dd></div>
+            <div><dt>A drink star from</dt><dd>{rupees(starRules.drinkMinOrder)} · reward: one free drink</dd></div>
+            <div><dt>A gold star from</dt><dd>{rupees(starRules.goldMinOrder)} · earns a drink star too</dd></div>
+            <div><dt>The gold reward</dt><dd>{goldRewardText(starRules)}</dd></div>
           </dl>
-          <p className={styles["offer-rule-note"]}>Stars restart on the 1st of each month. Rewards don't run out.</p>
+          <p className={styles["offer-rule-note"]}>
+            Stars go by the food and drink total, before any discount. The free drink is the dearest drink in the order.
+            A gold reward waits for an order big enough to use it. Stars restart on the 1st of each month; rewards don't run out.
+          </p>
         </SectionCard>
 
         <SectionCard
           title="Treat wheel"
           subtitle="Big orders get one spin. Every spin wins a free treat."
-          tools={<AdminButton variant="secondary" Icon={Pencil} isSmall onClick={() => setIsWheelOpen(true)}>Edit wheel</AdminButton>}
+          tools={canEdit && <AdminButton variant="secondary" Icon={Pencil} isSmall onClick={() => setIsWheelOpen(true)}>Edit wheel</AdminButton>}
         >
           <dl className={styles["offer-fact-list"]}>
             <div><dt>One spin for orders from</dt><dd>{rupees(treatWheel.minOrder)}</dd></div>
@@ -129,21 +156,25 @@ export function OffersPage() {
         <BillOfferModal
           offer={offerBeingEdited === "new" ? null : offerBeingEdited}
           otherOffers={billOffers.filter((offer) => offerBeingEdited === "new" || offer.id !== offerBeingEdited.id)}
-          onSave={saveOffer}
+          isSaving={Boolean(busyKey)}
+          onSave={(offer) => void saveOffer(offer)}
           onClose={() => setOfferBeingEdited(null)}
         />
       )}
       {isStarRulesOpen && (
         <StarRulesModal
           rules={starRules}
-          onSave={(rules) => { sampleOffersStore.change((current) => ({ ...current, starRules: rules })); setIsStarRulesOpen(false); showToast("Star reward rules saved"); }}
+          isSaving={Boolean(busyKey)}
+          onSave={async (rules) => { if (await runSave("stars", () => saveStarRules(rules), "Star reward rules saved")) setIsStarRulesOpen(false); }}
           onClose={() => setIsStarRulesOpen(false)}
         />
       )}
       {isWheelOpen && (
         <TreatWheelModal
           wheel={treatWheel}
-          onSave={(wheel) => { sampleOffersStore.change((current) => ({ ...current, treatWheel: wheel })); setIsWheelOpen(false); showToast("Treat wheel saved"); }}
+          oldPrizes={oldPrizes}
+          isSaving={Boolean(busyKey)}
+          onSave={async (wheel) => { if (await runSave("wheel", () => saveTreatWheel(wheel, offers), "Treat wheel saved")) setIsWheelOpen(false); }}
           onClose={() => setIsWheelOpen(false)}
         />
       )}
@@ -152,7 +183,7 @@ export function OffersPage() {
   );
 }
 
-function BillOfferModal({ offer, otherOffers, onSave, onClose }: { offer: BillOffer | null; otherOffers: BillOffer[]; onSave: (offer: BillOffer) => void; onClose: () => void }) {
+function BillOfferModal({ offer, otherOffers, isSaving, onSave, onClose }: { offer: BillOffer | null; otherOffers: BillOffer[]; isSaving: boolean; onSave: (offer: BillOffer) => void; onClose: () => void }) {
   const [minSpendText, setMinSpendText] = useState(offer ? String(offer.minSpend) : "");
   const [percentText, setPercentText] = useState(offer ? String(offer.percent) : "");
   const [errors, setErrors] = useState<Partial<Record<"min" | "percent", string>>>({});
@@ -166,7 +197,8 @@ function BillOfferModal({ offer, otherOffers, onSave, onClose }: { offer: BillOf
     if (percent === null) nextErrors.percent = "Enter a number from 1 to 50.";
     setErrors(nextErrors);
     if (nextErrors.min || nextErrors.percent) { document.getElementById(nextErrors.min ? "offer-min-spend" : "offer-percent")?.focus(); return; }
-    onSave({ id: offer?.id ?? `offer-${minSpend}`, minSpend: minSpend!, percent: percent!, isOn: offer?.isOn ?? true });
+    if (isSaving) return;
+    onSave({ id: offer?.id ?? null, minSpend: minSpend!, percent: percent!, isOn: offer?.isOn ?? true });
   }
 
   return (
@@ -174,7 +206,7 @@ function BillOfferModal({ offer, otherOffers, onSave, onClose }: { offer: BillOf
       title={offer ? "Edit bill offer" : "Add a bill offer"}
       onClose={onClose}
       onSubmit={save}
-      footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit">{offer ? "Save offer" : "Add offer"}</AdminButton></>}
+      footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" disabled={isSaving}>{isSaving ? "Saving…" : offer ? "Save offer" : "Add offer"}</AdminButton></>}
     >
       <div className={formTwoColumnClass}>
         <FormField label="Order of at least (₹)" htmlFor="offer-min-spend" error={errors.min} hint="Before any discount.">
@@ -188,22 +220,44 @@ function BillOfferModal({ offer, otherOffers, onSave, onClose }: { offer: BillOf
   );
 }
 
-function StarRulesModal({ rules, onSave, onClose }: { rules: StarRules; onSave: (rules: StarRules) => void; onClose: () => void }) {
-  const [starsText, setStarsText] = useState(String(rules.starsNeeded));
-  const [minOrderText, setMinOrderText] = useState(String(rules.minOrder));
-  const [rewardText, setRewardText] = useState(String(rules.rewardPercent));
-  const [errors, setErrors] = useState<Partial<Record<"stars" | "min" | "reward", string>>>({});
+/* "25% off an order from ₹2,000, 50% off from ₹4,000" */
+const goldRewardText = (rules: StarRules) =>
+  `${rules.lowPercent}% off an order from ${rupees(rules.lowMin)}, ${rules.highPercent}% off from ${rupees(rules.highMin)}`;
+
+type StarRuleField = "stars" | "drink" | "gold" | "low-min" | "low-percent" | "high-min" | "high-percent";
+
+function StarRulesModal({ rules, isSaving, onSave, onClose }: { rules: StarRules; isSaving: boolean; onSave: (rules: StarRules) => void; onClose: () => void }) {
+  const [texts, setTexts] = useState<Record<StarRuleField, string>>({
+    stars: String(rules.starsNeeded), drink: String(rules.drinkMinOrder), gold: String(rules.goldMinOrder),
+    "low-min": String(rules.lowMin), "low-percent": String(rules.lowPercent), "high-min": String(rules.highMin), "high-percent": String(rules.highPercent),
+  });
+  const [errors, setErrors] = useState<Partial<Record<StarRuleField, string>>>({});
+  const typeNumber = (field: StarRuleField) => (event: ChangeEvent<HTMLInputElement>) => setTexts({ ...texts, [field]: event.target.value.replace(/[^\d]/g, "") });
+  const numberInput = (field: StarRuleField) => (
+    <input id={`star-rules-${field}`} className={formInputClass} inputMode="numeric" value={texts[field]} onChange={typeNumber(field)} aria-invalid={Boolean(errors[field])} autoComplete="off" />
+  );
 
   function save() {
-    const starsNeeded = wholeNumberIn(starsText, 2, 20), minOrder = wholeNumberIn(minOrderText, 0, 5000), rewardPercent = wholeNumberIn(rewardText, 5, 100);
+    const starsNeeded = wholeNumberIn(texts.stars, 2, 20);
+    const drinkMinOrder = wholeNumberIn(texts.drink, 0, 20_000), goldMinOrder = wholeNumberIn(texts.gold, 0, 50_000);
+    const lowMin = wholeNumberIn(texts["low-min"], 100, 100_000), lowPercent = wholeNumberIn(texts["low-percent"], 5, 100);
+    const highMin = wholeNumberIn(texts["high-min"], 100, 100_000), highPercent = wholeNumberIn(texts["high-percent"], 5, 100);
     const nextErrors: typeof errors = {};
     if (starsNeeded === null) nextErrors.stars = "Enter a number from 2 to 20.";
-    if (minOrder === null) nextErrors.min = "Enter an amount from ₹0 to ₹5,000.";
-    if (rewardPercent === null) nextErrors.reward = "Enter a number from 5 to 100.";
+    if (drinkMinOrder === null) nextErrors.drink = "Enter an amount from ₹0 to ₹20,000.";
+    if (goldMinOrder === null) nextErrors.gold = "Enter an amount from ₹0 to ₹50,000.";
+    else if (drinkMinOrder !== null && goldMinOrder < drinkMinOrder) nextErrors.gold = "A gold star needs at least as big an order as a drink star.";
+    if (lowMin === null) nextErrors["low-min"] = "Enter an amount from ₹100 to ₹1,00,000.";
+    if (lowPercent === null) nextErrors["low-percent"] = "Enter a number from 5 to 100.";
+    if (highMin === null) nextErrors["high-min"] = "Enter an amount from ₹100 to ₹1,00,000.";
+    else if (lowMin !== null && highMin <= lowMin) nextErrors["high-min"] = "Make this bigger than the first order amount.";
+    if (highPercent === null) nextErrors["high-percent"] = "Enter a number from 5 to 100.";
+    else if (lowPercent !== null && highPercent < lowPercent) nextErrors["high-percent"] = "The bigger order should get at least as much off.";
     setErrors(nextErrors);
-    const firstError = (["stars", "min", "reward"] as const).find((field) => nextErrors[field]);
+    const firstError = (["stars", "drink", "gold", "low-min", "low-percent", "high-min", "high-percent"] as const).find((field) => nextErrors[field]);
     if (firstError) { document.getElementById(`star-rules-${firstError}`)?.focus(); return; }
-    onSave({ starsNeeded: starsNeeded!, minOrder: minOrder!, rewardPercent: rewardPercent! });
+    if (isSaving) return;
+    onSave({ starsNeeded: starsNeeded!, drinkMinOrder: drinkMinOrder!, goldMinOrder: goldMinOrder!, lowMin: lowMin!, lowPercent: lowPercent!, highMin: highMin!, highPercent: highPercent! });
   }
 
   return (
@@ -212,28 +266,36 @@ function StarRulesModal({ rules, onSave, onClose }: { rules: StarRules; onSave: 
       subtitle="New rules count from the next order. Stars already earned stay."
       onClose={onClose}
       onSubmit={save}
-      footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit">Save rules</AdminButton></>}
+      footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" disabled={isSaving}>{isSaving ? "Saving…" : "Save rules"}</AdminButton></>}
     >
-      <ModalSection number={1} title="Earning stars">
+      <ModalSection number={1} title="Earning stars" note="Orders count by their food and drink total, before any discount.">
+        <FormField label="Stars for a reward" htmlFor="star-rules-stars" error={errors.stars} hint="Of one kind, in one calendar month.">
+          {numberInput("stars")}
+        </FormField>
         <div className={formTwoColumnClass}>
-          <FormField label="Stars for a reward" htmlFor="star-rules-stars" error={errors.stars} hint="In one calendar month.">
-            <input id="star-rules-stars" className={formInputClass} inputMode="numeric" value={starsText} onChange={(event) => setStarsText(event.target.value.replace(/[^\d]/g, ""))} aria-invalid={Boolean(errors.stars)} autoComplete="off" />
+          <FormField label="Drink star from (₹)" htmlFor="star-rules-drink" error={errors.drink} hint="Reward: one free drink.">
+            {numberInput("drink")}
           </FormField>
-          <FormField label="Order needed for a star (₹)" htmlFor="star-rules-min" error={errors.min} hint="After discounts.">
-            <input id="star-rules-min" className={formInputClass} inputMode="numeric" value={minOrderText} onChange={(event) => setMinOrderText(event.target.value.replace(/[^\d]/g, ""))} aria-invalid={Boolean(errors.min)} autoComplete="off" />
+          <FormField label="Gold star from (₹)" htmlFor="star-rules-gold" error={errors.gold} hint="Earns a drink star too.">
+            {numberInput("gold")}
           </FormField>
         </div>
       </ModalSection>
-      <ModalSection number={2} title="The reward">
-        <FormField label="Money off one order (%)" htmlFor="star-rules-reward" error={errors.reward}>
-          <input id="star-rules-reward" className={formInputClass} inputMode="numeric" value={rewardText} onChange={(event) => setRewardText(event.target.value.replace(/[^\d]/g, ""))} aria-invalid={Boolean(errors.reward)} autoComplete="off" />
-        </FormField>
+      <ModalSection number={2} title="The gold reward" note="Used on the next order big enough for it. A smaller order keeps it for later.">
+        <div className={formTwoColumnClass}>
+          <FormField label="Order from (₹)" htmlFor="star-rules-low-min" error={errors["low-min"]}>{numberInput("low-min")}</FormField>
+          <FormField label="Money off (%)" htmlFor="star-rules-low-percent" error={errors["low-percent"]}>{numberInput("low-percent")}</FormField>
+        </div>
+        <div className={formTwoColumnClass}>
+          <FormField label="Bigger order from (₹)" htmlFor="star-rules-high-min" error={errors["high-min"]}>{numberInput("high-min")}</FormField>
+          <FormField label="Money off (%)" htmlFor="star-rules-high-percent" error={errors["high-percent"]}>{numberInput("high-percent")}</FormField>
+        </div>
       </ModalSection>
     </AdminModal>
   );
 }
 
-function TreatWheelModal({ wheel, onSave, onClose }: { wheel: TreatWheel; onSave: (wheel: TreatWheel) => void; onClose: () => void }) {
+function TreatWheelModal({ wheel, oldPrizes, isSaving, onSave, onClose }: { wheel: TreatWheel; oldPrizes: string[]; isSaving: boolean; onSave: (wheel: TreatWheel) => void; onClose: () => void }) {
   const [minOrderText, setMinOrderText] = useState(String(wheel.minOrder));
   const [prizes, setPrizes] = useState(wheel.prizes);
   const [isOn, setIsOn] = useState(wheel.isOn);
@@ -241,7 +303,9 @@ function TreatWheelModal({ wheel, onSave, onClose }: { wheel: TreatWheel; onSave
   const [errors, setErrors] = useState<Partial<Record<"min" | "prize", string>>>({});
 
   function addPrize() {
-    const prize = newPrize.trim();
+    const typed = newPrize.trim();
+    // a treat that was on the wheel before comes back under its old name, so its photo comes back too
+    const prize = oldPrizes.find((old) => old.toLowerCase() === typed.toLowerCase()) ?? typed;
     const showPrizeError = (message: string) => { setErrors({ ...errors, prize: message }); document.getElementById("wheel-new-prize")?.focus(); };
     if (!prize) { showPrizeError("Write the treat's name."); return; }
     if (prizes.some((existing) => existing.toLowerCase() === prize.toLowerCase())) { showPrizeError("That treat is already on the wheel."); return; }
@@ -257,6 +321,7 @@ function TreatWheelModal({ wheel, onSave, onClose }: { wheel: TreatWheel; onSave
     if (prizes.length < 2) nextErrors.prize = "Keep at least 2 treats on the wheel.";
     setErrors(nextErrors);
     if (nextErrors.min || nextErrors.prize) { document.getElementById(nextErrors.min ? "wheel-min-order" : "wheel-new-prize")?.focus(); return; }
+    if (isSaving) return;
     onSave({ minOrder: minOrder!, prizes, isOn });
   }
 
@@ -265,7 +330,7 @@ function TreatWheelModal({ wheel, onSave, onClose }: { wheel: TreatWheel; onSave
       title="Treat wheel"
       onClose={onClose}
       onSubmit={save}
-      footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit">Save wheel</AdminButton></>}
+      footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" disabled={isSaving}>{isSaving ? "Saving…" : "Save wheel"}</AdminButton></>}
     >
       <ModalSection number={1} title="Who gets a spin">
         <FormField label="Orders from (₹)" htmlFor="wheel-min-order" error={errors.min} hint="Before any discount. One spin per order.">

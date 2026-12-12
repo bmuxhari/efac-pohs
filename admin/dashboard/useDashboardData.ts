@@ -1,0 +1,31 @@
+/* The Dashboard's real numbers from Supabase: the last 14 days of orders (plus any older one still open),
+   the number of tables, and which of today's customers had ordered before today. */
+import { adminRead, adminReadAll, needAdminSupabase } from "../supabase/adminSupabaseRequests";
+import { DAY, startOfDay } from "../sample-data/sampleCafeHistory";
+import { readOrders, type LiveOrder } from "../live-orders/useLiveOrders";
+
+export type DashboardData = {
+  orders: LiveOrder[];
+  tableCount: number;
+  returningCustomerIds: Set<string>; // today's customers who had ordered before today
+};
+
+export async function readDashboard(): Promise<DashboardData> {
+  const supabase = needAdminSupabase();
+  const todayStart = startOfDay(Date.now());
+  const fourteenDaysAgo = new Date(todayStart - 13 * DAY).toISOString();
+  const [orders, settings] = await Promise.all([
+    readOrders((query) => query.or(`placed_at.gte.${fourteenDaysAgo},status.neq.served`)),
+    adminRead(supabase.from("cafe_settings").select("table_count").maybeSingle()),
+  ]);
+  const todaysCustomerIds = [...new Set(orders.filter((order) => order.placedAt >= todayStart).map((order) => order.customerId))];
+  const earlierOrders = todaysCustomerIds.length
+    ? await adminReadAll<{ customer_id: string }>((from, to) => supabase.from("orders").select("customer_id")
+      .in("customer_id", todaysCustomerIds).lt("placed_at", new Date(todayStart).toISOString()).order("id").range(from, to))
+    : [];
+  return {
+    orders,
+    tableCount: (settings as { table_count: number } | null)?.table_count ?? 0,
+    returningCustomerIds: new Set(earlierOrders.map((row) => row.customer_id)),
+  };
+}

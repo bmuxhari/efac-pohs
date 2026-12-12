@@ -22,6 +22,7 @@ export function demoApi(path, body, headers) {
 
   switch (path + (body ? " post" : "")) {
     case "config": return { demoOtp: true };
+    case "menu": return { menu: null }; // the demo keeps the starting menu in menu-data.js
     case "me": return { user: u ? me() : null };
     case "otp post": {
       const name = String(body.name || "").trim().slice(0, 40), phone = readPhone(body.phone);

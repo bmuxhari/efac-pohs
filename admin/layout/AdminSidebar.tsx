@@ -3,6 +3,7 @@ import {
   Armchair, ChartColumn, CircleArrowLeft, ClipboardList, Coffee, CreditCard, LayoutDashboard,
   LogOut, Settings, ShieldCheck, TicketPercent, UserRound, UsersRound, type LucideIcon,
 } from "lucide-react";
+import type { StaffMember, StaffRole } from "../supabase/useAdminSession";
 import styles from "./AdminSidebar.module.css";
 
 export type AdminPageKey =
@@ -43,14 +44,25 @@ export function BrandLogo() {
   return <img src="images/logo.png" alt="" width="450" height="450" />;
 }
 
+// Shown under the name in the user card
+const ROLE_LABELS: Record<StaffRole, { label: string; access: string }> = {
+  owner: { label: "Owner", access: "Full access" },
+  manager: { label: "Manager", access: "Runs the cafe day to day" },
+  cashier: { label: "Cashier", access: "Orders and payments" },
+  kitchen: { label: "Kitchen", access: "Orders to prepare" },
+};
+
 type AdminSidebarProps = {
   activePageKey: AdminPageKey;
   isOpenOnPhone: boolean;
   onNavigate: () => void;
+  staffMember: StaffMember;
   onLogOut: () => void;
 };
 
-export function AdminSidebar({ activePageKey, isOpenOnPhone, onNavigate, onLogOut }: AdminSidebarProps) {
+export function AdminSidebar({ activePageKey, isOpenOnPhone, onNavigate, staffMember, onLogOut }: AdminSidebarProps) {
+  const role = ROLE_LABELS[staffMember.role] ?? { label: staffMember.role, access: "" };
+  const initial = staffMember.fullName.trim().charAt(0).toUpperCase() || "?";
   return (
     <aside
       id="admin-sidebar"
@@ -92,12 +104,12 @@ export function AdminSidebar({ activePageKey, isOpenOnPhone, onNavigate, onLogOu
         ))}
       </nav>
 
-      {/* Sample person until the real staff login (Supabase) is connected */}
-      <div className={styles["sidebar-user-card"]} title="Owner, full access">
-        <span className={styles["sidebar-user-avatar"]} aria-hidden="true">O</span>
+      {/* The staff member who is logged in (from staff_members in Supabase) */}
+      <div className={styles["sidebar-user-card"]} title={`${staffMember.fullName}: ${role.label}. ${staffMember.email}`}>
+        <span className={styles["sidebar-user-avatar"]} aria-hidden="true">{initial}</span>
         <span className={styles["sidebar-user-text"]}>
-          <b className={styles["sidebar-user-name"]}>Owner</b>
-          <small className={styles["sidebar-user-role"]}>Full access</small>
+          <b className={styles["sidebar-user-name"]}>{staffMember.fullName}</b>
+          <small className={styles["sidebar-user-role"]}>{role.label}{role.access && ` · ${role.access}`}</small>
         </span>
         <button type="button" className={styles["sidebar-logout-button"]} onClick={onLogOut} aria-label="Log out" title="Log out">
           <LogOut aria-hidden="true" strokeWidth={1.8} />

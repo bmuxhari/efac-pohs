@@ -25,7 +25,11 @@
 .login-title { font-size: var(--text-page-title-size); font-weight: var(--weight-bold); letter-spacing: -.035em; }
 .login-intro { margin-top: var(--space-4); color: var(--admin-text-muted); }
 
-.login-demo-note { padding: var(--space-12) var(--space-16); border-radius: 14px; background: var(--admin-orange-pale); color: #6b3c12; font-size: var(--text-body-size); }
+/* Only shown when the Supabase keys are missing from .env */
+.login-setup-note { padding: var(--space-12) var(--space-16); border-radius: 14px; background: var(--admin-orange-pale); color: #6b3c12; font-size: var(--text-body-size); }
+
+/* "Checking your login…" after a reload */
+.login-checking-text { color: var(--admin-text-muted); font-size: var(--text-body-size); font-weight: var(--weight-semibold); }
 
 .login-form { display: grid; gap: var(--space-8); }
 .login-field-label { margin-top: var(--space-8); font-size: var(--text-body-size); font-weight: var(--weight-semibold); color: var(--admin-text-dark); }
@@ -59,6 +63,7 @@
   transition: background .25s, transform .25s;
 }
 .login-submit-button:hover { background: var(--admin-green-dark); transform: translateY(-2px); }
+.login-submit-button:disabled { opacity: .75; cursor: progress; transform: none; }
 
 .login-help-text { font-size: var(--text-body-size); color: var(--admin-text-muted); text-align: center; }
 

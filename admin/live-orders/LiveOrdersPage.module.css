@@ -1,5 +1,10 @@
 .empty-orders-message { padding: var(--space-32) var(--space-16); text-align: center; color: var(--admin-text-muted); }
 
+/* "Loading orders…" or a problem with a Try again button */
+.live-orders-status-message { display: grid; justify-items: center; gap: var(--space-12); padding: var(--space-32) var(--space-16); text-align: center; color: var(--admin-text-muted); }
+/* The connection dropped: the list on screen may be old */
+.live-orders-stale-note { margin-bottom: var(--space-16); padding: var(--space-12) var(--space-16); border-radius: 14px; background: var(--admin-orange-pale); color: #6b3c12; font-size: var(--text-body-size); }
+
 /* One card per table */
 .table-group-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--card-gap); align-items: start; }
 .table-group-card {
@@ -55,7 +60,8 @@
   background: var(--admin-green); color: #fff; font-weight: var(--weight-bold); font-size: var(--text-body-size);
   transition: background .2s, transform .2s;
 }
-.order-next-step-button:hover { background: var(--admin-green-dark); transform: translateY(-1px); }
+.order-next-step-button:hover:not(:disabled) { background: var(--admin-green-dark); transform: translateY(-1px); }
+.order-next-step-button:disabled { opacity: .6; cursor: progress; }
 
 @media (max-width: 720px) {
   .table-group-grid { grid-template-columns: 1fr; }

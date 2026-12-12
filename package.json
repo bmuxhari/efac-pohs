@@ -7,7 +7,9 @@
     "dev": "node server/dev.js",
     "build": "vite build",
     "preview": "vite preview --open",
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "supabase:check": "node server/supabase-check.js",
+    "supabase:seed-menu": "node server/supabase-seed-menu.js"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
@@ -21,6 +23,7 @@
     "node": ">=20.12"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "lucide-react": "^1.90.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

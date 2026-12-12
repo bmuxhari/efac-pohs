@@ -1,13 +1,20 @@
-/* Live orders: every order, grouped by table, moving New → Preparing → Ready → Served with one tap.
-   The same steps as her kitchen screen (kitchen.js), so staff see the same thing in both places. */
+/* Live orders, from Supabase: today's orders and any still being looked after, grouped by table,
+   moving New → Preparing → Ready → Served with one tap. The same steps as her kitchen screen (kitchen.js),
+   so staff see the same thing in both places. Fetched again every 5 seconds, like the kitchen screen. */
 import { useEffect, useMemo, useState } from "react";
-import { BellRing, ChefHat, CircleCheck, ConciergeBell, Gift } from "lucide-react";
+import { BellRing, ChefHat, CircleCheck, ConciergeBell, CupSoda, Gift } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
-import { SampleDataBadge } from "../components/StatusPill";
 import { FilterPills } from "../components/FilterPills";
-import { changeSampleLiveState, useSampleLiveState, type LiveOrder, type LiveOrderStatus } from "./sampleLiveOrders";
+import { AdminButton } from "../components/AdminButton";
+import { useAdminToast } from "../components/useAdminToast";
+import { problemMessage } from "../supabase/adminSupabaseRequests";
+import { useSupabaseData } from "../supabase/useSupabaseData";
+import { startOfDay } from "../sample-data/sampleCafeHistory";
+import { moveOrderOn, readLiveOrders, type LiveOrder, type LiveOrderStatus } from "./useLiveOrders";
 import styles from "./LiveOrdersPage.module.css";
+
+const REFRESH_EVERY_MS = 5_000;
 
 type OrderFilterKey = "active" | "placed" | "preparing" | "ready" | "served";
 
@@ -43,9 +50,24 @@ function orderMatchesSearch(order: LiveOrder, searchText: string) {
 }
 
 export function LiveOrdersPage({ searchText }: { searchText: string }) {
-  const { orders } = useSampleLiveState();
+  const { state, reload } = useSupabaseData(readLiveOrders, REFRESH_EVERY_MS);
+  if (state.status === "loading") return <p className={styles["live-orders-status-message"]} role="status">Loading orders…</p>;
+  if (state.status === "problem") {
+    return (
+      <div className={styles["live-orders-status-message"]} role="alert">
+        <p>We couldn't load the orders. {state.message}</p>
+        <AdminButton variant="secondary" onClick={() => void reload()}>Try again</AdminButton>
+      </div>
+    );
+  }
+  return <LiveOrdersBoard orders={state.data} isStale={state.isStale} reload={reload} searchText={searchText} />;
+}
+
+function LiveOrdersBoard({ orders, isStale, reload, searchText }: { orders: LiveOrder[]; isStale: boolean; reload: () => Promise<void>; searchText: string }) {
   const [activeFilter, setActiveFilter] = useState<OrderFilterKey>("active");
   const [now, setNow] = useState(Date.now());
+  const [movingOrderId, setMovingOrderId] = useState(""); // the order being moved on, so its button can't be pressed twice
+  const { toast, showToast } = useAdminToast();
 
   // Keep "3 min ago" up to date
   useEffect(() => {
@@ -56,11 +78,14 @@ export function LiveOrdersPage({ searchText }: { searchText: string }) {
   const countOf = (status: LiveOrderStatus) => orders.filter((order) => order.status === status).length;
   const newOrders = orders.filter((order) => order.status === "placed");
   const oldestNewOrder = newOrders.reduce<LiveOrder | null>((oldest, order) => (!oldest || order.placedAt < oldest.placedAt ? order : oldest), null);
-  const todaysSales = orders.reduce((sum, order) => sum + order.total, 0);
+  const todayStart = startOfDay(now);
+  const todaysOrders = orders.filter((order) => order.placedAt >= todayStart);
+  const todaysSales = todaysOrders.reduce((sum, order) => sum + order.total, 0);
+  const servedToday = todaysOrders.filter((order) => order.status === "served").length;
 
   const tableGroups = useMemo(() => {
     const visibleOrders = orders
-      .filter((order) => (activeFilter === "active" ? isStillActive(order) : order.status === activeFilter))
+      .filter((order) => (activeFilter === "active" ? isStillActive(order) : order.status === activeFilter && (activeFilter !== "served" || order.placedAt >= todayStart)))
       .filter((order) => orderMatchesSearch(order, searchText))
       .sort((a, b) => a.placedAt - b.placedAt);
     const ordersByTable = new Map<number, LiveOrder[]>();
@@ -73,17 +98,20 @@ export function LiveOrdersPage({ searchText }: { searchText: string }) {
         firstPlacedAt: tableOrders[0].placedAt,
       }))
       .sort((a, b) => a.urgency - b.urgency || a.firstPlacedAt - b.firstPlacedAt);
-  }, [orders, activeFilter, searchText]);
+  }, [orders, activeFilter, searchText, todayStart]);
 
-  function moveOrderOn(orderId: string) {
-    changeSampleLiveState((state) => ({ ...state, orders: state.orders.map((order) => {
-      if (order.id !== orderId) return order;
-      if (order.status === "served" && order.prize && !order.prizeGiven) return { ...order, prizeGiven: true };
-      const step = NEXT_STEP[order.status];
-      if (!step) return order;
-      // Serving the food with a won treat serves the treat too
-      return { ...order, status: step.nextStatus, prizeGiven: step.nextStatus === "served" && order.prize ? true : order.prizeGiven };
-    }) }));
+  async function moveOn(order: LiveOrder) {
+    if (movingOrderId) return;
+    setMovingOrderId(order.id);
+    try {
+      const moved = await moveOrderOn(order);
+      if (!moved) showToast(`Order #${order.number} had already moved on. Showing it as it is now.`);
+      await reload();
+    } catch (problem) {
+      showToast(problemMessage(problem), "error");
+    } finally {
+      setMovingOrderId("");
+    }
   }
 
   const filterOptions: { key: OrderFilterKey; label: string; count: number }[] = [
@@ -91,7 +119,7 @@ export function LiveOrdersPage({ searchText }: { searchText: string }) {
     { key: "placed", label: "New", count: countOf("placed") },
     { key: "preparing", label: "Preparing", count: countOf("preparing") },
     { key: "ready", label: "Ready", count: countOf("ready") },
-    { key: "served", label: "Served", count: countOf("served") },
+    { key: "served", label: "Served today", count: servedToday },
   ];
 
   return (
@@ -103,13 +131,14 @@ export function LiveOrdersPage({ searchText }: { searchText: string }) {
         />
         <StatCard label="Preparing" value={countOf("preparing")} Icon={ChefHat} note="In the kitchen now" />
         <StatCard label="Ready to serve" value={countOf("ready")} Icon={ConciergeBell} note="Take these to the table" />
-        <StatCard label="Served today" value={countOf("served")} Icon={CircleCheck} note={`${rupees(todaysSales)} in orders today`} />
+        <StatCard label="Served today" value={servedToday} Icon={CircleCheck} note={`${rupees(todaysSales)} in ${todaysOrders.length} ${todaysOrders.length === 1 ? "order" : "orders"} today`} />
       </StatCardRow>
+
+      {isStale && <p className={styles["live-orders-stale-note"]} role="status">We can't reach the server right now, so this list may be out of date. It will catch up by itself.</p>}
 
       <SectionCard
         title="Orders by table"
-        subtitle="Oldest first inside each table. Tap the button to move an order on."
-        badge={<SampleDataBadge text="Sample orders" />}
+        subtitle="Oldest first inside each table. Tap the button to move an order on. Updates by itself every few seconds."
         tools={<FilterPills options={filterOptions} activeKey={activeFilter} onChange={setActiveFilter} groupLabel="Show orders" />}
       >
         {tableGroups.length === 0 ? (
@@ -157,6 +186,13 @@ export function LiveOrdersPage({ searchText }: { searchText: string }) {
                           ))}
                         </ul>
 
+                        {order.freeDrinkName && (
+                          <p className={styles["order-note-treat"]}>
+                            <CupSoda aria-hidden="true" strokeWidth={1.8} />
+                            Free with drink stars: <b>{order.freeDrinkName}</b> (−{rupees(order.drinkOff)})
+                          </p>
+                        )}
+
                         {(order.prize || order.spin) && (
                           <p className={styles["order-note-treat"]}>
                             <Gift aria-hidden="true" strokeWidth={1.8} />
@@ -167,11 +203,11 @@ export function LiveOrdersPage({ searchText }: { searchText: string }) {
                         <div className={styles["order-block-bottom"]}>
                           <p className={styles["order-total"]}>
                             Total <b>{rupees(order.total)}</b>
-                            {order.discount > 0 && <span> · {order.usedReward ? `star reward ${order.percent}% off` : `${order.percent}% off`}</span>}
+                            {order.discount > 0 && <span> · {order.usedReward ? `gold reward ${order.percent}% off` : `${order.percent}% off`}</span>}
                           </p>
                           {(step || treatToServe) && (
-                            <button type="button" className={styles["order-next-step-button"]} onClick={() => moveOrderOn(order.id)}>
-                              {treatToServe ? "Treat served" : step?.buttonLabel}
+                            <button type="button" className={styles["order-next-step-button"]} disabled={Boolean(movingOrderId)} aria-busy={movingOrderId === order.id} onClick={() => void moveOn(order)}>
+                              {movingOrderId === order.id ? "Saving…" : treatToServe ? "Treat served" : step?.buttonLabel}
                             </button>
                           )}
                         </div>
@@ -184,6 +220,7 @@ export function LiveOrdersPage({ searchText }: { searchText: string }) {
           </div>
         )}
       </SectionCard>
+      {toast}
     </>
   );
 }
