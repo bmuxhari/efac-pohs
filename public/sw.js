@@ -16,6 +16,7 @@ async function show(d) {
     body: d.body || "Your order has an update.",
     icon: "/images/logo.png",
     badge: "/images/logo.png",
+    image: d.image,
     tag: d.tag || "order",
     renotify: true,
     vibrate: [120, 60, 120],

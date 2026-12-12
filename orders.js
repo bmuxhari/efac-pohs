@@ -1,6 +1,6 @@
 import { api } from "./api-client.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
-import { MENU, CATEGORIES, POPULAR, addOnsFor, findItem, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, REWARD_TIERS, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, PRIZES, PRIZE_PHOTOS, priceOrder, getCart, saveCart } from "./menu-data.js";
+import { MENU, CATEGORIES, POPULAR, addOnsFor, findItem, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, REWARD_TIERS, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, PRIZES, PRIZE_PHOTOS, ORDER_NEWS, stageOf, priceOrder, getCart, saveCart } from "./menu-data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -46,7 +46,7 @@ function starTracks() {
 function starCard() {
   return `<section class="stars"><div class="stars__intro"><h2>Your rewards</h2><p>Stars start fresh each month.</p></div>
     ${starTracks().map((t) => { const left = STARS_NEEDED - t.have; return `<div class="reward reward--${t.kind}${t.ready ? " reward--ready" : ""}">
-      <div class="reward__text"><b>${t.ready ? t.done : `${left} more ${left === 1 ? "order" : "orders"} to ${t.goal}`}</b><small>${t.ready ? t.note : `Each order of ${rs(t.min)} or more, excluding taxes and service charge, earns one.`}</small></div>
+      <div class="reward__text"><b>${t.ready ? t.done : `${left} more ${left === 1 ? "order" : "orders"} to ${t.goal}`}</b><small>${t.ready ? t.note : `Each order of ${rs(t.min)} or more, ${t.kind === "gold" ? "including" : "excluding"} taxes and service charge, earns one.`}</small></div>
       <div class="stars__row" style="--n:${t.have}" role="img" aria-label="${t.have} of ${STARS_NEEDED} ${t.kind} stars this month">${Array.from({ length: STARS_NEEDED }, (_, i) => `<span class="${i < t.have ? "on" : i === t.have ? "next" : ""}" style="--i:${i}">${t.icon}</span>`).join("")}</div></div>`; }).join("")}
   </section>`;
 }
@@ -153,8 +153,8 @@ function wheel() {
 /* iPhones only allow order alerts for sites added to the Home Screen */
 const onIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const installed = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
-const alertsHint = () => onIphone() && !installed() ? `<section class="card hint"><h2>Get a ping when it's ready</h2>
-    <p>On iPhone, tap <b>Share</b> then <b>Add to Home Screen</b>. Open Social Crust from your Home Screen, log in, and allow notifications. We'll alert you when your order is being prepared and when it's ready, even with the app closed.</p></section>` : "";
+const alertsHint = () => onIphone() && !installed() ? `<section class="card hint"><h2>Want order alerts on iPhone?</h2>
+    <p>iPhone only shows website alerts for sites on your Home Screen. Tap <b>Share</b>, then <b>Add to Home Screen</b>. Open Social Crust from there, log in, and allow notifications.</p></section>` : "";
 /* after the bill: a link straight to the café's "write a review" box on Google */
 const GOOGLE_G = '<svg class="g" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.6 12.2c0-.8-.1-1.5-.2-2.2H12v4.2h5.9a5 5 0 0 1-2.2 3.3v2.7h3.6c2.1-1.9 3.3-4.8 3.3-8z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.8c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.8A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.1a6.6 6.6 0 0 1 0-4.2V7.1H2.1a11 11 0 0 0 0 9.8z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.1 7.1l3.7 2.8C6.7 7.3 9.1 5.4 12 5.4z"/></svg>';
 const reviewCard = () => `<section class="card review" id="review">
@@ -257,7 +257,7 @@ const views = {
   },
 
   profile() {
-    const u = state.user, label = { placed: "Placed", preparing: "Being prepared", ready: "Ready", served: "Served", review: "Ask our staff" };
+    const u = state.user;
     const day = (o) => new Date(o.placedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
     const what = (o) => o.items.map((i) => `${i.qty} × ${esc(i.name)}`).join(", ");
     const last = state.orders[0], C = 2 * Math.PI * 25;
@@ -272,12 +272,9 @@ const views = {
           <div><h3>${t.kind === "drink" ? "Free drink" : `Up to ${TOP_REWARD}% off`}</h3>
             <p>${t.ready ? (t.kind === "drink" ? "Ready. Your dearest drink is free on the next order." : `Ready. 25% off at ${rs(REWARD_TIERS[0][0])}, 50% at ${rs(REWARD_TIERS.at(-1)[0])}.`) : `${left} more ${left === 1 ? "order" : "orders"} of ${rs(t.min)} or more`}</p></div>
         </article>`; }).join("")}</div>
-        <p class="me__fine">Rewards apply by themselves at checkout. Counted before tax and service; stars reset each month.</p>
+        <p class="me__fine">Rewards apply by themselves at checkout. Stars reset each month.</p>
       </section>
-      ${last ? `<section class="last"><div class="last__head"><h2 class="me__label">Last order</h2><span class="last__status">${label[last.status] || ""}</span></div>
-        <p class="last__items">${what(last)}</p>
-        <div class="last__foot"><span>#${last.number} · ${day(last)} · Table ${last.table} · <b>${rs(last.total)}</b></span><button class="last__again" data-act="reorder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4"/></svg>Order again</button></div></section>` : ""}
-      ${state.orders.length > 1 ? `<details class="card history"><summary><span>All recent orders</span><b>${state.orders.length}</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg></summary>${state.orders.map((o) => `<div class="past"><b>${what(o)}</b><b>${rs(o.total)}</b><small>#${o.number}, ${day(o)}, table ${o.table}</small><small>${label[o.status] || ""}</small></div>`).join("")}</details>` : ""}
+      ${last ? `<details class="card history"><summary><span>All recent orders</span><b>${state.orders.length}</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg></summary>${state.orders.map((o) => `<div class="past"><b>${what(o)}</b><b>${rs(o.total)}</b><small>#${o.number}, ${day(o)}, table ${o.table}</small></div>`).join("")}</details>` : ""}
       ${last ? "" : '<p class="me__empty">No orders yet. Your first one will show up here.</p>'}
       <button class="btn btn--green me__order" data-act="browse">Order now<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
       ${state.sure ? `<section class="bye" role="alertdialog" aria-labelledby="byeTitle" aria-describedby="byeText">
@@ -289,15 +286,15 @@ const views = {
 
   status() {
     const o = state.order;
-    const flow = [["placed", "Order placed", "Our kitchen has it."], ["preparing", "Being prepared", "Our baristas are on it."], ["ready", "Ready", `On its way to table ${o.table}.`], ["served", "Served", ""]];
-    const at = flow.findIndex(([s]) => s === o.status);
+    const flow = [["placed", "Order placed", "We've got it. Our baristas start in a moment."], ["preparing", "Being prepared", "Made fresh for you, about 10 mins to go."], ["ready", "Ready", `On its way to table ${o.table}.`]];
+    const at = o.status === "served" ? 3 : flow.findIndex(([s]) => s === o.status);
     const title = ["Thank you, your order is placed", "We're making it now", "Your order is ready", "Enjoy your order"][at];
-    return `<div class="narrow"><div><h1>${title}</h1><p class="lede">${at === 3 ? "" : "Here's your bill. You can follow your order below it."}</p></div>
+    return `<div class="narrow"><div><h1>${title}</h1><p class="lede">Here's your bill. Your order will be served within 10–15 mins.</p></div>
       ${earnedNote(o)}
       ${billSlip(o)}
       ${spinCard(o)}
-      <section class="card"><h2>Track your order</h2><ol class="track-list">${flow.map(([, l, d], i) => `<li class="${i < at || o.status === "served" ? "done" : i === at ? "now" : ""}"><i></i><div><b>${l}</b><small>${i <= at ? d : ""}</small></div></li>`).join("")}</ol></section>
-      ${o.status === "served" ? "" : alertsHint()}
+      <section class="card"><h2>Track your order</h2><ol class="track-list">${flow.map(([, l, d], i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}"><i></i><div><b>${l}</b><small>${i <= at ? d : ""}</small></div></li>`).join("")}</ol></section>
+      ${at === 3 ? "" : alertsHint()}
       ${reviewCard()}
       <div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div></div>`;
   },
@@ -458,7 +455,7 @@ function readyAlerts() { // runs inside the "Place order" tap, which browsers re
   try {
     if (!("Notification" in window)) return;
     const asked = Notification.permission === "default" ? Notification.requestPermission() : Promise.resolve(Notification.permission);
-    asked.then((p) => p === "granted" && listenForPush()).catch(() => {});
+    asked.then((p) => { if (p !== "granted") return; if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); listenForPush(); }).catch(() => {});
   } catch {}
 }
 /* web push: the server can reach this browser even after the site is closed */
@@ -475,12 +472,14 @@ async function subscribe() {
     const reg = await navigator.serviceWorker.register("/sw.js");
     await navigator.serviceWorker.ready;
     const key = Uint8Array.from(atob(pushKey.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    // the browser's push service can be slow to answer: give up after a while and try again on the next check
+    const join = () => Promise.race([reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 15000))]);
     let sub = await reg.pushManager.getSubscription();
-    try { sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); }
-    catch { await sub?.unsubscribe(); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); } // made with an old key
+    if (sub && new Uint8Array(sub.options.applicationServerKey || []).join() !== key.join()) { await sub.unsubscribe(); sub = null; } // made with an old key
+    sub ||= await join();
     await call("push", sub.toJSON());
     state.push = true;
-  } catch (e) { console.warn("PUSHDBG", e?.name, e?.message); }
+  } catch {}
 }
 async function stopPush() { // on log out: this browser stops hearing about the orders
   const sub = await pushSub();
@@ -488,29 +487,46 @@ async function stopPush() { // on log out: this browser stops hearing about the 
   try { await sub?.unsubscribe(); } catch {}
   return sub?.endpoint;
 }
-function chime() {
+function chime() { // a bright two-note bell, "ding-dong"
   if (!sound) return;
   const t = sound.currentTime;
-  [[784, 0], [988, .16], [1319, .32]].forEach(([hz, at]) => {
-    const tone = sound.createOscillator(), vol = sound.createGain();
-    tone.type = "sine"; tone.frequency.value = hz;
-    vol.gain.setValueAtTime(0, t + at);
-    vol.gain.linearRampToValueAtTime(.22, t + at + .02);
-    vol.gain.exponentialRampToValueAtTime(.001, t + at + .7);
-    tone.connect(vol).connect(sound.destination);
-    tone.start(t + at); tone.stop(t + at + .75);
+  [[1318.5, 0], [1046.5, .22]].forEach(([hz, at]) => {
+    [[1, "triangle", .2], [2.76, "sine", .05], [5.4, "sine", .02]].forEach(([k, type, peak]) => { // a bell's overtones
+      const tone = sound.createOscillator(), vol = sound.createGain();
+      tone.type = type; tone.frequency.value = hz * k;
+      vol.gain.setValueAtTime(0, t + at);
+      vol.gain.linearRampToValueAtTime(peak, t + at + .008);
+      vol.gain.exponentialRampToValueAtTime(.0005, t + at + (k === 1 ? 1.1 : .5));
+      tone.connect(vol).connect(sound.destination);
+      tone.start(t + at); tone.stop(t + at + 1.15);
+    });
   });
 }
-const AWAY = { preparing: "Your order is being prepared", ready: "Your order is ready" };
-function tellAway(o) {
-  if (!document.hidden || !AWAY[o.status]) return;
-  chime();
-  try {
-    if (state.push || Notification.permission !== "granted") return; // with push on, the system notification comes from the server
-    const n = new Notification(AWAY[o.status], { body: `Order #${o.number}, table ${o.table}. Social Crust`, icon: "images/logo.png", tag: "order-" + o.id, renotify: true });
-    n.onclick = () => { window.focus(); n.close(); go("status"); };
+/* a system notification (and chime) the moment the customer leaves the site with an order on its way */
+const OPEN_FOR = 20 * 60 * 1000; // an order counts as on its way for 20 minutes after it's placed
+async function notify(title, body, tag, step, image) {
+  const opts = { body, image, icon: "/images/logo.png", badge: "/images/logo.png", tag, renotify: true, vibrate: [90, 50, 90, 50, 200], data: { url: "/orders.html#order", step } };
+  try { // phones only allow notifications through the service worker
+    const reg = "serviceWorker" in navigator && (await navigator.serviceWorker.getRegistration("/"));
+    if (reg) return await reg.showNotification(title, opts);
   } catch {}
+  try { const n = new Notification(title, opts); n.onclick = () => { window.focus(); n.close(); }; } catch {}
 }
+function tellAway() { // once per step of each open order, while the customer is away from the page
+  const o = state.order;
+  if (!document.hidden || !o || !ORDER_NEWS[o.status] || Date.now() - new Date(o.placedAt) > OPEN_FOR) return;
+  const key = "told-" + o.id;
+  if (localStorage.getItem(key) === o.status) return;
+  localStorage.setItem(key, o.status);
+  chime();
+  if (o.status !== "placed" && state.push) return; // with push on, the server sends this one, photo and all
+  if (window.Notification?.permission !== "granted") return;
+  const [title, body] = ORDER_NEWS[o.status](o), step = ["placed", "preparing", "ready"].indexOf(o.status);
+  notify(title, body, "order-" + o.id, step, photoFor(o));
+}
+const photoFor = (o) => { const m = o.items.map((i) => findItem(i.id)).find((m) => m && !m.dish); return m ? "/images/" + m.img : undefined; };
+document.addEventListener("visibilitychange", tellAway);
+addEventListener("pagehide", tellAway);
 async function place() {
   readyAlerts();
   orderKey ||= crypto.getRandomValues(new Uint32Array(4)).join("-");
@@ -522,16 +538,18 @@ async function place() {
 }
 async function loadOrders() {
   const r = await call("orders");
+  for (const o of r.orders) if (o.placedAt) o.status = stageOf(o); // the clock moves orders on, even before the server has
   state.user = r.user; state.orders = r.orders;
   const id = state.order?.id;
   state.order = r.orders.find((o) => o.id === id) || r.orders.find((o) => ["placed", "preparing", "ready"].includes(o.status) || (o.spin && !o.prize)) || null;
 }
 async function refresh() {
   if (state.spinning) return;
+  if (!state.push && window.Notification?.permission === "granted") listenForPush(); // keeps trying until this browser can take pushes
   const before = state.order?.status;
   try { await loadOrders(); } catch { return; }
   if (state.spinning || !state.order || state.order.status === before) return;
-  tellAway(state.order);
+  tellAway();
   if (state.view === "status") render();
   if (state.view === "menu") {
     const bar = $(".track");
@@ -662,3 +680,4 @@ async function start() {
   history.replaceState({ view: state.view }, "");
 }
 start();
+if (window.Notification?.permission === "granted" && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); // ready to notify from the first visit after allowing

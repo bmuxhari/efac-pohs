@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
-import { MENU, findItem, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, PRIZES, priceOrder } from "../menu-data.js";
+import { MENU, findItem, ORDER_NEWS, stageOf, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, PRIZES, priceOrder } from "../menu-data.js";
 
 const MIN = 60_000, DAY = 24 * 60 * MIN;
 const OTP_LIFE = 5 * MIN, RESEND_WAIT = 30_000, SESSION_LIFE = 30 * DAY;
@@ -35,15 +35,28 @@ export function createApi({ dev = false } = {}) {
   /* ---------- push: tells a customer their order moved on, even with the site closed ---------- */
   if (!db.vapid) { db.vapid = makeKeys(); save(); }
   const pushFrom = env.VAPID_SUBJECT || "mailto:admin@localhost"; // set VAPID_SUBJECT in .env to the café's real email or site
-  const PUSH_SAYS = { preparing: "Your order is being prepared", ready: "Your order is ready" };
+  const photoOf = (o) => { const m = o.items.map((i) => findItem(i.id)).find((m) => m && existsSync(resolve("public/images", m.img))); return m ? "/images/" + m.img : undefined; };
   function pushOrder(o) {
     const u = db.users[o.phone];
-    if (!PUSH_SAYS[o.status] || !u?.push?.length) return;
-    const message = { title: PUSH_SAYS[o.status], body: `Order #${o.number}, table ${o.table}. Social Crust`, tag: "order-" + o.id, step: FLOW.indexOf(o.status), url: "/orders.html#order" };
+    if (!ORDER_NEWS[o.status] || o.status === "placed" || !u?.push?.length) return;
+    const [title, body] = ORDER_NEWS[o.status](o);
+    const message = { title, body, image: photoOf(o), tag: "order-" + o.id, step: FLOW.indexOf(o.status), url: "/orders.html#order" };
     for (const sub of u.push) sendPush(sub, message, db.vapid, pushFrom).then((r) => {
       if (r === "gone") { u.push = u.push.filter((x) => x.endpoint !== sub.endpoint); save(); }
     }).catch(() => {});
   }
+
+  /* every 15 seconds, open orders move on by the clock, and their customers hear about it */
+  const tick = setInterval(() => {
+    let changed = false;
+    for (const o of db.orders) {
+      if (!o.placedAt || o.status === "served") continue;
+      const s = stageOf(o);
+      if (s !== o.status) { o.status = s; changed = true; pushOrder(o); }
+    }
+    if (changed) save();
+  }, 15_000);
+  tick.unref?.();
 
   /* ---------- rate limits (memory) ---------- */
   const hits = new Map();
