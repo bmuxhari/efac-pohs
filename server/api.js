@@ -119,25 +119,49 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     }
   }
 
-  /* nobody moves orders on by hand, so open orders move on by the clock (ORDER_TIMES in menu-data.js), and their customers hear about it.
-     Vercel keeps no server running between requests, so the clock is wound by whatever asks: a customer's page checking their order,
-     the kitchen screen, and the KOT print helper in the café (every 15 seconds). A computer running npm start winds it itself.
-     The kitchen screen can still move an order on sooner. */
-  let lastTick = 0, ticking = null;
-  function advanceOrders() {
-    if (!hasSupabase() || Date.now() - lastTick < 10_000) return ticking || Promise.resolve();
-    lastTick = Date.now();
-    return (ticking ||= (async () => {
-      const open = must(await db().from("orders").select(ORDER_COLUMNS + ", customer_id")
-        .not("placed_at", "is", null).neq("status", "served")
-        .gt("placed_at", new Date(Date.now() - DAY).toISOString()), "read open orders");
-      for (const row of open) {
-        const status = stageOf({ status: row.status, placedAt: time(row.placed_at) });
-        if (status === row.status) continue;
-        const moved = must(await db().from("orders").update({ status }).eq("id", row.id).eq("status", row.status).select("id"), "move order on");
-        if (moved.length) await pushOrder({ ...row, status });
+  /* Open orders move on by the clock (ORDER_TIMES in menu-data.js), or sooner when staff move them on in the admin panel
+     or on the kitchen screen. Either way the customer gets a notification for "being prepared" and for "ready".
+     notified_status (010_order-news.sql) remembers which step the customer last heard about, so each step is told once,
+     however many copies of the server look at the same moment.
+     Vercel keeps no server running between requests, so this runs whenever something asks: a customer's page checking their
+     order, the kitchen screen, the admin panel straight after moving an order on (POST /api/order-news), and the KOT print
+     helper in the café (every 15 seconds). A computer running npm start runs it itself. */
+  let lastTick = 0, ticking = null, tracksNews = true;
+  async function openOrders() {
+    const read = (cols) => db().from("orders").select(ORDER_COLUMNS + ", customer_id" + cols)
+      .not("placed_at", "is", null).neq("status", "served").gt("placed_at", new Date(Date.now() - DAY).toISOString());
+    if (tracksNews) {
+      const r = await read(", notified_status");
+      if (!/notified_status/.test(r.error?.message || "")) return must(r, "read open orders");
+      tracksNews = false; // 010_order-news.sql hasn't been run yet: tell customers only about the clock's own moves
+      console.warn("[kaapi] Run supabase/migrations/010_order-news.sql so customers hear about steps staff make.");
+    }
+    return must(await read(""), "read open orders");
+  }
+  async function catchUp() {
+    for (const row of await openOrders()) {
+      let status = row.status;
+      const timed = stageOf({ status, placedAt: time(row.placed_at) });
+      if (timed !== status) {
+        const moved = must(await db().from("orders").update({ status: timed }).eq("id", row.id).eq("status", status).select("id"), "move order on");
+        if (!moved.length) continue; // someone moved it at the same moment: the next look picks it up
+        status = timed;
+        if (!tracksNews) { await pushOrder({ ...row, status }); continue; }
       }
-    })().catch((e) => { if (!(e instanceof Fail)) console.error("[kaapi] order clock:", e.message); }).finally(() => { ticking = null; }));
+      if (!tracksNews || row.notified_status === status || !["preparing", "ready"].includes(status)) continue;
+      // claim this step's news, so only one copy of the server sends it
+      const claimed = must(await db().from("orders").update({ notified_status: status }).eq("id", row.id).eq("notified_status", row.notified_status).select("id"), "note order news");
+      if (claimed.length) await pushOrder({ ...row, status });
+    }
+  }
+  // now: straight after staff moved an order on, without waiting for the usual 10 seconds between looks
+  async function advanceOrders(now = false) {
+    if (!hasSupabase()) return;
+    if (!now && Date.now() - lastTick < 10_000) return ticking;
+    if (ticking) await ticking.catch(() => {});
+    lastTick = Date.now();
+    ticking = catchUp().catch((e) => { if (!(e instanceof Fail)) console.error("[kaapi] order clock:", e.message); }).finally(() => { ticking = null; });
+    return ticking;
   }
   if (!env.VERCEL) setInterval(advanceOrders, 15_000).unref?.();
 
@@ -243,8 +267,16 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       return { ok: true };
     },
 
+    /* the admin panel calls this straight after staff move an order on, so the customer's notification goes out at once.
+       It only sends news for steps already saved in the database, so calling it more often does no harm. */
+    "POST /api/order-news": async (req) => {
+      limit("news" + req.socket.remoteAddress, 60, MIN, "Too many updates. Please wait a moment.");
+      await advanceOrders(true);
+      return { ok: true };
+    },
+
     /* removes the account and its logins; past orders stay for the café's records as "Guest", with no customer attached */
-    "POST /api/account/delete": async (req, body, res) => {
+    "POST /api/account-delete": async (req, body, res) => {
       const u = await needUser(req);
       must(await db().from("orders").update({ customer_id: null, customer_name: "Guest" }).eq("customer_id", u.id), "unlink orders");
       must(await db().from("customers").delete().eq("id", u.id), "delete customer"); // logins and alerts go with it (on delete cascade)
@@ -390,7 +422,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
         const change = { status: FLOW[i + 1] };
         if (change.status === "served" && o.prize) change.prize_given = body.prize === o.prize;
         const moved = must(await db().from("orders").update(change).eq("id", id).eq("status", o.status).select(ORDER_COLUMNS + ", customer_id"), "move order on");
-        if (moved[0]) pushOrder(moved[0]).catch(() => {});
+        if (moved[0]) await (tracksNews ? advanceOrders(true) : pushOrder(moved[0]).catch(() => {})); // the customer hears about it straight away
       }
       return { ok: true };
     },

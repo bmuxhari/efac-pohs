@@ -40,7 +40,7 @@ export function demoApi(path, body, headers) {
       return { user };
     }
     case "logout post": db.session = null; save(db); return { ok: true };
-    case "account/delete post": {
+    case "account-delete post": {
       needUser();
       delete db.users[u.phone];
       db.orders.forEach((o) => { if (o.phone === u.phone) { o.phone = null; o.name = "Guest"; } });

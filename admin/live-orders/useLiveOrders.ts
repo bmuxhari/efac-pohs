@@ -79,5 +79,12 @@ export async function moveOrderOn(order: LiveOrder): Promise<boolean> {
   // serving the food with a won treat serves the treat too
   const change = nextStatus === "served" && order.prize ? { status: nextStatus, prize_given: true } : { status: nextStatus };
   const rows = await adminSave(supabase.from("orders").update(change).eq("id", order.id).eq("status", order.status).select("id"));
+  if (rows?.length) tellCustomer();
   return Boolean(rows?.length);
+}
+
+/* asks the ordering server to send the customer their "being prepared" or "ready" notification now (server/api.js).
+   If it can't be reached, the server still sends it on its next look at the open orders. */
+function tellCustomer() {
+  fetch("/api/order-news", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", keepalive: true }).catch(() => {});
 }

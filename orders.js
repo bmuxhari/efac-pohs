@@ -637,7 +637,7 @@ const actions = {
   keep: () => { state.sure = false; render(); $(".me__delete")?.focus(); },
   erase: async (b) => {
     b.disabled = true;
-    try { await call("account/delete", {}); await stopPush(); } catch (e) { b.disabled = false; return toast(e.message); }
+    try { await call("account-delete", {}); await stopPush(); } catch (e) { b.disabled = false; return toast(e.message); }
     Object.assign(state, { user: null, order: null, orders: [], login: null, draft: null, next: "", table: 0, sure: false });
     try { sessionStorage.removeItem("kaapi-table"); } catch {}
     go("login"); toast("Your account has been deleted");
