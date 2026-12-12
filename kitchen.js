@@ -5,8 +5,12 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const NEXT = { placed: "Start preparing", preparing: "Mark ready", ready: "Mark served", served: "Treat served" };
 const LABEL = { placed: "New", preparing: "Preparing", ready: "Ready", served: "Treat to serve" };
 let pin = sessionStorage.getItem("kaapi-pin") || "", timer;
+let note = { text: "", until: 0 }; // a short message after "Reprint KOT"
 
-const call = (body) => api("kitchen", body, { "x-kitchen-pin": pin.replace(/[^\x20-\x7e]/g, "") });
+const call = (body, path = "kitchen") => api(path, body, { "x-kitchen-pin": pin.replace(/[^\x20-\x7e]/g, "") });
+/* the kitchen ticket (KOT) line: shown only when the server has a KOT printer */
+const kotLine = (o) => o.kotPrinted === undefined ? "" :
+  `<p class="kot${o.kotPrinted ? "" : " kot--waiting"}"><span>${o.kotPrinted ? "KOT printed" : "KOT waiting for the printer"}</span><button type="button" data-kot="${o.id}">Reprint KOT</button></p>`;
 function login(msg = "") {
   clearInterval(timer);
   root.innerHTML = `<div class="narrow"><h1>Kitchen</h1><section class="card"><form id="pinForm"><label for="pin">Staff PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="off" /><p class="err" role="alert">${esc(msg)}</p><button class="btn btn--green" type="submit">Open orders</button></form></section></div>`;
@@ -14,10 +18,14 @@ function login(msg = "") {
 }
 async function load() {
   try {
-    const { orders } = await call();
+    const { orders, printer } = await call();
+    const warn = printer?.on && !printer.ok ? `<p class="printer-warn" role="alert">The KOT printer isn't answering. Check it is switched on, has paper and its network cable is in. Tickets will print once it is back.</p>` : "";
+    const told = Date.now() < note.until ? `<p class="printer-note" role="status">${esc(note.text)}</p>` : "";
     root.innerHTML = `<div class="head"><div><h1>Orders</h1><p>${orders.length ? `${orders.length} to look after. Updates by itself.` : "Nothing waiting. New orders will appear here."}</p></div></div>
+      ${warn}${told}
       <div class="tickets">${orders.map((o) => `<article class="ticket ticket--${esc(o.status)}"><header><b>Table ${o.table}</b><span>${LABEL[o.status]}</span></header>
         <small>#${o.number} for ${esc(o.name)}, ${new Date(o.placedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</small>
+        ${kotLine(o)}
         <ul>${o.items.map((i) => `<li><b>${i.qty}</b> ${esc(i.name)}</li>`).join("")}</ul>
         ${o.prize ? `<p class="treat">Free from the wheel: <b>${esc(o.prize)}</b></p>` : o.spin ? `<p class="treat">Wheel treat: the customer hasn't spun yet</p>` : ""}
         ${o.freeDrink ? `<p class="treat">Free with stars: <b>${esc(o.freeDrink.name)}</b></p>` : ""}
@@ -34,6 +42,15 @@ async function load() {
 }
 async function open() { clearInterval(timer); if (await load()) timer = setInterval(load, 5000); }
 root.addEventListener("click", async (e) => {
+  const k = e.target.closest("[data-kot]");
+  if (k) {
+    if (k.disabled) return;
+    k.disabled = true; k.textContent = "Printing…";
+    try { await call({ id: k.dataset.kot }, "kitchen-kot"); note = { text: "KOT sent to the printer.", until: Date.now() + 6000 }; }
+    catch (err) { note = { text: err.message, until: Date.now() + 10000 }; }
+    load();
+    return;
+  }
   const b = e.target.closest("[data-id]");
   if (!b || b.disabled) return;
   b.disabled = true;

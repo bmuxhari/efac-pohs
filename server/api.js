@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { MENU, findItem, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, priceOrder, applyMenu } from "../menu-data.js";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
+import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
 
 const MIN = 60_000, DAY = 24 * 60 * MIN;
 const MENU_LIFE = 30_000; // a menu change in Supabase reaches the site within 30 seconds
@@ -51,6 +52,7 @@ export function createApi({ dev = false } = {}) {
   const whatsapp = Boolean(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID && env.WHATSAPP_TEMPLATE);
   const pin = env.KITCHEN_PIN || (allowDemo ? "1234" : "");
   if (!hasSupabase()) console.warn("[kaapi] SUPABASE_URL and SUPABASE_SECRET_KEY are missing from .env, so logins and orders won't work.");
+  const kot = createKitchenKotPrinter(env); // the kitchen ticket printer: on only when KOT_PRINTER_IP is set
 
   /* ---------- storage: Supabase ---------- */
   function db() {
@@ -242,6 +244,7 @@ export function createApi({ dev = false } = {}) {
       });
       limit("order" + u.phone, 20, 60 * MIN, "Too many orders. Please wait a while.");
       const orderId = await placeOrder(u, table, items, key);
+      kot.nudge(); // the kitchen ticket prints straight away
       const order = await findOrder((q) => q.eq("id", orderId), "read order");
       return { order: publicOrder(order), user: publicUser(await reloadUser(u.id)) };
     },
@@ -262,11 +265,25 @@ export function createApi({ dev = false } = {}) {
 
     "GET /api/kitchen": async (req) => {
       needPin(req);
-      const orders = must(await db().from("orders").select(ORDER_COLUMNS)
+      // with a KOT printer, each order also says whether its ticket has printed (kot_printed_at, 007_kot-printing.sql)
+      const orders = must(await db().from("orders").select(ORDER_COLUMNS + (kot.on ? ", kot_printed_at" : ""))
         .not("placed_at", "is", null)
         .or("status.neq.served,and(prize.not.is.null,prize_given.is.false)")
         .order("created_at", { ascending: true }), "read kitchen orders");
-      return { orders: orders.map((o) => ({ ...publicOrder(o), name: o.customer_name })) };
+      return {
+        orders: orders.map((o) => ({ ...publicOrder(o), name: o.customer_name, ...(kot.on && { kotPrinted: Boolean(o.kot_printed_at) }) })),
+        printer: kot.health(),
+      };
+    },
+    "POST /api/kitchen-kot": async (req, body) => { // "Reprint KOT" on the kitchen screen
+      needPin(req);
+      const id = String(body.id || "");
+      if (!kot.on) throw new Fail(400, "No KOT printer is set up on the server.");
+      if (!UUID.test(id)) throw new Fail(400, "That order isn't there any more.");
+      let printed;
+      try { printed = await kot.reprint(id); } catch { throw new Fail(503, "The KOT printer isn't answering. Check it is on, has paper and is connected."); }
+      if (!printed) throw new Fail(400, "That order isn't there any more.");
+      return { ok: true };
     },
     "POST /api/kitchen": async (req, body) => {
       needPin(req);
