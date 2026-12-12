@@ -53,6 +53,8 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
   const env = process.env;
   const allowDemo = dev || env.DEMO_MODE === "true";
   const whatsapp = Boolean(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID && env.WHATSAPP_TEMPLATE);
+  // until WhatsApp is set up, the login code is shown on screen (a demo login: anyone could log in as anyone)
+  const demoLogin = !whatsapp;
   const pin = env.KITCHEN_PIN || (allowDemo ? "1234" : "");
   if (!hasSupabase()) console.warn("[kaapi] SUPABASE_URL and SUPABASE_SECRET_KEY are missing from .env, so logins and orders won't work.");
   // Kitchen tickets (KOT). This server prints them only when KOT_PRINTER_IP is set (a computer in the café).
@@ -227,8 +229,9 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
   }
 
   const routes = {
-    // with no Supabase keys yet, the pages run everything as the in-browser demo (demo-api.js)
-    "GET /api/config": () => ({ demo: !hasSupabase(), demoOtp: !whatsapp && allowDemo, pushKey: vapid ? publicKeyOf(vapid) : null }),
+    // until Supabase and WhatsApp are both set up, the pages run everything as the in-browser demo (demo-api.js):
+    // the login code shows on screen, and orders, stars and the kitchen screen live in that browser
+    "GET /api/config": () => ({ demo: !hasSupabase() || !whatsapp, demoOtp: demoLogin, pushKey: vapid ? publicKeyOf(vapid) : null }),
 
     /* this browser wants to hear about the customer's orders: up to 5 browsers each */
     "POST /api/push": async (req, body) => {
@@ -256,7 +259,6 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     "POST /api/otp": async (req, body) => {
       const name = String(body.name || "").trim().slice(0, 40), phone = readPhone(body.phone);
       if (name.length < 2) throw new Fail(400, "Please enter your name.");
-      if (!whatsapp && !allowDemo) throw new Fail(503, "WhatsApp login isn't set up yet. Please ask our staff.");
       const old = await readCode(phone), now = Date.now();
       if (old && now - Date.parse(old.sent_at) < RESEND_WAIT) throw new Fail(429, "Please wait a few seconds before asking for another code.");
       const sameHour = old && now - Date.parse(old.sends_since) < 60 * MIN;

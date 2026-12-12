@@ -204,17 +204,7 @@ const views = {
             <div class="pill pill--phone"><span>+91</span><input id="phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="15" placeholder="WhatsApp number" value="${esc(state.draft?.phone || "")}" aria-describedby="err" /></div>
             <div class="terms">
               <label class="terms__ok"><input id="agree" type="checkbox"${state.draft?.agree ? " checked" : ""} /><span>I accept the Terms &amp; Conditions</span></label>
-              <details><summary><span>We use your name and WhatsApp number only for login codes, your orders, rewards and order alerts.</span> <b>Read more</b></summary>
-                <ul>
-                  <li>Your number is used for login codes and order updates. We never sell it or send promotional messages.</li>
-                  <li>Orders are placed for your table and served within 10–15 mins. Prices are as shown on the menu.</li>
-                  <li>Our food is vegetarian and eggless. Please tell our staff about any allergies before ordering.</li>
-                  <li>Stars and rewards are for this account only, reset each month and have no cash value.</li>
-                  <li>Notifications only come if you allow them, and you can turn them off any time in your browser.</li>
-                  <li>You can delete your account from your profile. Past orders stay in our records without your name or number.</li>
-                  <li>The café may update these terms, offers and rewards from time to time.</li>
-                </ul>
-              </details>
+              <p class="terms__note">We use your name and WhatsApp number only for login codes, your orders, rewards and order alerts.</p>
             </div>
             <p class="err" id="err" role="alert"></p>
             <button class="lcard__btn" type="submit">Continue<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>

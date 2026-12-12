@@ -61,14 +61,8 @@
 .lcard__btn:hover svg { transform: translateX(4px); }
 .terms { display: grid; gap: .45rem; text-align: left; }
 .wrap .terms__ok { display: flex; align-items: center; gap: .6rem; margin: 0; font-size: .9rem; font-weight: 600; color: #fff; cursor: pointer; }
+.terms__note { margin: 0; font-size: .8rem; line-height: 1.5; color: #b9c8b6; }
 .terms__ok input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: #f7c06a; cursor: pointer; }
-.terms summary { list-style: none; cursor: pointer; font-size: .8rem; line-height: 1.5; color: #b9c8b6; }
-.terms summary::-webkit-details-marker { display: none; }
-.terms summary b { color: #f7c06a; font-weight: 600; white-space: nowrap; text-decoration: underline; text-underline-offset: 2px; }
-.terms details[open] summary b { font-size: 0; }
-.terms details[open] summary b::after { content: "Read less"; font-size: .8rem; }
-.terms ul { display: grid; gap: .35rem; list-style: disc; max-height: 170px; overflow-y: auto; margin: .5rem 0 0; padding: .75rem .9rem .75rem 1.6rem; border-radius: 14px; background: rgba(255, 255, 255, .06); font-size: .78rem; line-height: 1.5; color: #c9d6c6; }
-.terms li::marker { color: #f7c06a; }
 .lcard__note { font-size: .8rem; color: #9fb39b; }
 .lcard .err { color: #ffb4a0; }
 .lcard .demo { text-align: left; }
