@@ -1,0 +1,43 @@
+/* npm run supabase:check: checks that .env has the Supabase keys and that the tables from
+   supabase/migrations/001_initial-schema.sql exist. Reads row counts only; changes nothing. */
+import { existsSync } from "node:fs";
+import { getSupabase, hasSupabase } from "./supabase-client.js";
+
+if (existsSync(".env")) process.loadEnvFile(".env");
+
+const TABLES = [
+  "staff_members", "customers", "customer_sessions", "orders", "order_items",
+  "menu_categories", "menu_items", "menu_add_on_rules", "cafe_settings", "order_offers", "wheel_prizes",
+  "table_clearings",
+];
+const fail = (msg) => { console.error(`\n  ✗ ${msg}\n`); process.exit(1); };
+
+if (!hasSupabase()) fail("SUPABASE_URL and SUPABASE_SECRET_KEY are missing from .env.");
+if (!process.env.VITE_SUPABASE_URL || !process.env.VITE_SUPABASE_PUBLISHABLE_KEY) {
+  console.warn("  ! VITE_SUPABASE_URL or VITE_SUPABASE_PUBLISHABLE_KEY is empty. The admin login (next task) will need them.");
+}
+if (/^sb_secret_/.test(process.env.VITE_SUPABASE_PUBLISHABLE_KEY || "")) fail("VITE_SUPABASE_PUBLISHABLE_KEY holds the SECRET key. Swap it for the publishable key.");
+
+const supabase = getSupabase();
+let missing = 0;
+console.log(`\n  Supabase: ${process.env.SUPABASE_URL}`);
+for (const table of TABLES) {
+  const { count, error } = await supabase.from(table).select("*", { count: "exact", head: true });
+  if (error) { missing++; console.log(`  ✗ ${table}: ${error.message}`); }
+  else console.log(`  ✓ ${table}: ${count} rows`);
+}
+if (missing) fail("Some tables are missing. Run the files in supabase/migrations, in number order, in the Supabase SQL Editor.");
+// the two kinds of stars (006_drink-stars.sql)
+const { error: drinkError } = await supabase.from("customers").select("drink_stars, drinks").limit(1);
+if (drinkError) fail(`Drink stars aren't set up yet (${drinkError.message}). Run supabase/migrations/006_drink-stars.sql in the Supabase SQL Editor.`);
+console.log("  ✓ drink stars: ready");
+
+// The order function: asked for a customer that doesn't exist, it should answer "customer_not_found" and change nothing
+const { error: placeError } = await supabase.rpc("place_customer_order", {
+  p_customer_id: "00000000-0000-0000-0000-000000000000", p_table_number: 1, p_items: [], p_request_key: null,
+  p_subtotal: 0, p_free_drink: null, p_discount: 0, p_discount_percent: 0, p_used_reward: false, p_has_spin: false,
+  p_drink_min_order: 0, p_star_min_order: 0, p_stars_needed: 1, p_month: "2000-01",
+});
+if (/customer_not_found/.test(placeError?.message || "")) console.log("  ✓ place_customer_order: ready (with drink stars)");
+else fail(`place_customer_order isn't ready (${placeError?.message || "no answer"}). Run supabase/migrations/006_drink-stars.sql in the Supabase SQL Editor.`);
+console.log("\n  All good.\n");

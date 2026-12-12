@@ -1,3 +1,7 @@
+/* "Loading customers…", a problem with a Try again button, or "only for the owner and managers" */
+.customers-status-message { display: grid; justify-items: center; gap: var(--space-12); padding: var(--space-32) var(--space-16); text-align: center; color: var(--admin-text-muted); }
+.customer-orders-note { padding: var(--space-16) 0; color: var(--admin-text-muted); font-size: var(--text-body-size); }
+
 .customer-cell { display: grid; }
 .customer-cell small { font-size: var(--text-body-size); color: var(--admin-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stars-cell { display: inline-grid; justify-items: start; gap: var(--space-4); }

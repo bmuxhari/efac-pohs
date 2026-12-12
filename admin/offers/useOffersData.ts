@@ -1,0 +1,117 @@
+/* Offers, straight from Supabase: bill offers (order_offers), star rules and the treat wheel (cafe_settings,
+   wheel_prizes), and this month's real orders for the numbers at the top.
+   The customer site picks changes up within 30 seconds (server/api.js keeps a 30-second copy). */
+import { useCallback, useEffect, useState } from "react";
+import { AdminRequestError, adminRead, adminSave, needAdminSupabase, problemMessage } from "../supabase/adminSupabaseRequests";
+
+export type BillOffer = { id: number | null; minSpend: number; percent: number; isOn: boolean }; // id null = new
+/* The two kinds of stars (supabase/migrations/006_drink-stars.sql). An order earns them by its food and drink
+   total, before any discount. starsNeeded of a kind in one month: a free drink, or the gold reward —
+   lowPercent off an order from lowMin, highPercent off one from highMin. */
+export type StarRules = {
+  starsNeeded: number;
+  drinkMinOrder: number;
+  goldMinOrder: number;
+  lowMin: number; lowPercent: number;
+  highMin: number; highPercent: number;
+};
+export const STAR_RULE_COLUMNS = "stars_needed, drink_min_order, star_min_order, reward_low_min, reward_low_percent, reward_high_min, reward_high_percent";
+type StarRulesRow = {
+  stars_needed: number; drink_min_order: number; star_min_order: number;
+  reward_low_min: number; reward_low_percent: number; reward_high_min: number; reward_high_percent: number;
+};
+export const toStarRules = (row: StarRulesRow): StarRules => ({
+  starsNeeded: row.stars_needed, drinkMinOrder: row.drink_min_order, goldMinOrder: row.star_min_order,
+  lowMin: row.reward_low_min, lowPercent: row.reward_low_percent, highMin: row.reward_high_min, highPercent: row.reward_high_percent,
+});
+export type TreatWheel = { minOrder: number; prizes: string[]; isOn: boolean };
+export type OrderForOffers = { discount: number; drinkOff: number; percent: number; usedReward: boolean; hadFreeDrink: boolean; hasSpin: boolean };
+export type OffersData = {
+  billOffers: BillOffer[];
+  starRules: StarRules;
+  treatWheel: TreatWheel;
+  oldPrizes: string[];                // prizes switched off; kept so old orders still show their photo
+  ordersThisMonth: OrderForOffers[];
+};
+type SettingsRow = StarRulesRow & { spin_min_order: number; wheel_is_on: boolean };
+export type OffersDataState = { status: "loading" } | { status: "problem"; message: string } | { status: "ready"; offers: OffersData };
+
+/* Midnight on the 1st of this month, in India (stars and these numbers both start then) */
+function monthStartInIndia() {
+  const month = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
+  return new Date(`${month}-01T00:00:00+05:30`).toISOString();
+}
+
+export async function readOffers(): Promise<OffersData> {
+  const supabase = needAdminSupabase();
+  const [offerRows, settingsRow, prizeRows, orderRows] = await Promise.all([
+    adminRead(supabase.from("order_offers").select("id, min_subtotal, percent_off, is_active").order("min_subtotal")),
+    adminRead(supabase.from("cafe_settings").select(`${STAR_RULE_COLUMNS}, spin_min_order, wheel_is_on`).maybeSingle()),
+    adminRead(supabase.from("wheel_prizes").select("name, is_active, sort_order").order("sort_order").order("name")),
+    adminRead(supabase.from("orders").select("discount, drink_off, discount_percent, used_reward, free_drink_id, has_spin").not("placed_at", "is", null).gte("placed_at", monthStartInIndia())),
+  ]);
+  const settings = settingsRow as unknown as SettingsRow | null;
+  if (!settings) throw new AdminRequestError("The cafe's settings are missing in Supabase. Run npm run supabase:seed-menu.");
+  return {
+    billOffers: offerRows.map((row) => ({ id: row.id, minSpend: row.min_subtotal, percent: row.percent_off, isOn: row.is_active })),
+    starRules: toStarRules(settings),
+    treatWheel: { minOrder: settings.spin_min_order, isOn: settings.wheel_is_on, prizes: prizeRows.filter((row) => row.is_active).map((row) => row.name) },
+    oldPrizes: prizeRows.filter((row) => !row.is_active).map((row) => row.name),
+    ordersThisMonth: orderRows.map((row) => ({
+      discount: row.discount, drinkOff: row.drink_off, percent: row.discount_percent,
+      usedReward: row.used_reward, hadFreeDrink: Boolean(row.free_drink_id), hasSpin: row.has_spin,
+    })),
+  };
+}
+
+/* Loads once; reload() fetches again after a change, keeping the old numbers on screen meanwhile */
+export function useOffersData() {
+  const [state, setState] = useState<OffersDataState>({ status: "loading" });
+  const reload = useCallback(async () => {
+    try { setState({ status: "ready", offers: await readOffers() }); }
+    catch (problem) { setState((current) => (current.status === "ready" ? current : { status: "problem", message: problemMessage(problem) })); }
+  }, []);
+  useEffect(() => { void reload(); }, [reload]);
+  return { state, reload };
+}
+
+/* ---------- changes (each one throws AdminRequestError with a message for the toast) ---------- */
+
+const OFFER_MESSAGES = { "23505": "There's already an offer from this amount." };
+
+export async function saveBillOffer(offer: BillOffer) {
+  const supabase = needAdminSupabase();
+  const row = { min_subtotal: offer.minSpend, percent_off: offer.percent, is_active: offer.isOn };
+  if (offer.id === null) await adminSave(supabase.from("order_offers").insert(row).select("id"), { mustChangeRows: true, messages: OFFER_MESSAGES });
+  else await adminSave(supabase.from("order_offers").update(row).eq("id", offer.id).select("id"), { mustChangeRows: true, messages: OFFER_MESSAGES });
+}
+
+export async function setBillOfferOn(offerId: number, isOn: boolean) {
+  await adminSave(needAdminSupabase().from("order_offers").update({ is_active: isOn }).eq("id", offerId).select("id"), { mustChangeRows: true });
+}
+
+export async function removeBillOffer(offerId: number) {
+  await adminSave(needAdminSupabase().from("order_offers").delete().eq("id", offerId).select("id"), { mustChangeRows: true });
+}
+
+export async function saveStarRules(rules: StarRules) {
+  await adminSave(needAdminSupabase().from("cafe_settings")
+    .update({
+      stars_needed: rules.starsNeeded, drink_min_order: rules.drinkMinOrder, star_min_order: rules.goldMinOrder,
+      reward_low_min: rules.lowMin, reward_low_percent: rules.lowPercent, reward_high_min: rules.highMin, reward_high_percent: rules.highPercent,
+    })
+    .eq("id", true).select("id"), { mustChangeRows: true, messages: { "23514": "The bigger gold reward needs a bigger order than the smaller one." } });
+}
+
+/* The wheel's settings, then its treats: the ones listed are switched on (new ones added) in this order;
+   treats taken off are switched off rather than deleted, so old orders keep their photo. */
+export async function saveTreatWheel(wheel: TreatWheel, before: OffersData) {
+  const supabase = needAdminSupabase();
+  await adminSave(supabase.from("cafe_settings").update({ spin_min_order: wheel.minOrder, wheel_is_on: wheel.isOn }).eq("id", true).select("id"), { mustChangeRows: true });
+  await adminSave(supabase.from("wheel_prizes")
+    .upsert(wheel.prizes.map((name, place) => ({ name, is_active: true, sort_order: (place + 1) * 10 })), { onConflict: "name" })
+    .select("name"), { mustChangeRows: wheel.prizes.length > 0 });
+  for (const name of before.treatWheel.prizes.filter((prize) => !wheel.prizes.includes(prize))) {
+    await adminSave(supabase.from("wheel_prizes").update({ is_active: false }).eq("name", name).select("name"), { mustChangeRows: true });
+  }
+}

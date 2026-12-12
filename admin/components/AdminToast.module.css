@@ -7,4 +7,6 @@
   animation: toast-appear .22s ease-out;
 }
 .toast-message svg { width: 18px; height: 18px; flex: none; color: #a9d3b4; }
+.toast-message-error { background: var(--admin-red); }
+.toast-message-error svg { color: #fff; }
 @keyframes toast-appear { from { opacity: 0; transform: translateY(8px); } }

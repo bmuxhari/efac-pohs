@@ -1,10 +1,11 @@
-/* Shows the login until staff log in, then the admin page from the address (#/live-orders, #/menu …). */
+/* Shows the login until staff log in (Supabase), then the admin page from the address (#/live-orders, #/menu …). */
 import "./admin-tokens.css";
 import "./admin-theme.css";
 import { useEffect, useState, type ComponentType } from "react";
 import { AdminLayout } from "./layout/AdminLayout";
 import { ADMIN_PAGES, type AdminPageKey } from "./layout/AdminSidebar";
-import { AdminLoginPage } from "./login/AdminLoginPage";
+import { AdminLoginChecking, AdminLoginPage } from "./login/AdminLoginPage";
+import { StaffMemberContext, useAdminSession } from "./supabase/useAdminSession";
 import { DashboardPage } from "./dashboard/DashboardPage";
 import { LiveOrdersPage } from "./live-orders/LiveOrdersPage";
 import { TablesPage } from "./tables/TablesPage";
@@ -34,25 +35,14 @@ const PAGE_CONTENT: Record<AdminPageKey, { Page: ComponentType<{ searchText: str
   settings: { Page: SettingsPage },
 };
 
-// Demo login: remembered only in this browser tab. Supabase login replaces this.
-const DEMO_SESSION_KEY = "kaapi-admin-demo-session";
-function readDemoSession() {
-  try { return sessionStorage.getItem(DEMO_SESSION_KEY) === "logged-in"; } catch { return false; }
-}
-function saveDemoSession(isLoggedIn: boolean) {
-  try {
-    if (isLoggedIn) sessionStorage.setItem(DEMO_SESSION_KEY, "logged-in");
-    else sessionStorage.removeItem(DEMO_SESSION_KEY);
-  } catch { /* private window: the login just isn't remembered */ }
-}
-
 function readPageFromAddress(): AdminPageKey {
   const key = window.location.hash.replace(/^#\/?/, "");
   return ADMIN_PAGES.find((page) => page.key === key)?.key ?? "dashboard";
 }
 
 export function App() {
-  const [isLoggedIn, setIsLoggedIn] = useState(readDemoSession);
+  const { session, logIn, logOut } = useAdminSession();
+  const isLoggedIn = session.status === "logged-in";
   const [activePageKey, setActivePageKey] = useState<AdminPageKey>(readPageFromAddress);
   const [searchText, setSearchText] = useState(""); // cleared when you change page
 
@@ -69,23 +59,24 @@ export function App() {
     window.scrollTo({ top: 0 });
   }, [activePage, isLoggedIn]);
 
-  function logIn() { saveDemoSession(true); setIsLoggedIn(true); }
-  function logOut() { saveDemoSession(false); setIsLoggedIn(false); }
-
-  if (!isLoggedIn) return <AdminLoginPage onLoggedIn={logIn} />;
+  if (session.status === "checking") return <AdminLoginChecking />;
+  if (session.status === "logged-out") return <AdminLoginPage onLogIn={logIn} notice={session.notice} />;
   const { Page, searchPlaceholder } = PAGE_CONTENT[activePage.key];
 
   return (
-    <AdminLayout
-      activePageKey={activePage.key}
-      pageTitle={activePage.label}
-      pageSubtitle={activePage.subtitle}
-      searchPlaceholder={searchPlaceholder}
-      searchValue={searchText}
-      onSearchChange={setSearchText}
-      onLogOut={logOut}
-    >
-      <Page key={activePage.key} searchText={searchText} />
-    </AdminLayout>
+    <StaffMemberContext.Provider value={session.staffMember}>
+      <AdminLayout
+        activePageKey={activePage.key}
+        pageTitle={activePage.label}
+        pageSubtitle={activePage.subtitle}
+        searchPlaceholder={searchPlaceholder}
+        searchValue={searchText}
+        onSearchChange={setSearchText}
+        staffMember={session.staffMember}
+        onLogOut={logOut}
+      >
+        <Page key={activePage.key} searchText={searchText} />
+      </AdminLayout>
+    </StaffMemberContext.Provider>
   );
 }

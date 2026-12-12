@@ -1,24 +1,26 @@
-/* Tables: which tables are free or in use right now (from today's orders), clearing a table when guests
-   leave, and each table's ordering link (orders.html?table=N), which goes on the QR sticker. */
+/* Tables, from Supabase: which tables are free or in use right now (from today's orders), clearing a table when
+   guests leave, and each table's ordering link (orders.html?table=N), which goes on the QR sticker.
+   Fetched again every 10 seconds, so a new order or another device clearing a table shows up by itself. */
 import { useEffect, useState } from "react";
 import { Armchair, Copy, ExternalLink, Hourglass, Link2, ReceiptIndianRupee, Utensils } from "lucide-react";
-import { TABLES } from "../../menu-data.js";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
-import { SampleDataBadge, StatusPill } from "../components/StatusPill";
+import { StatusPill } from "../components/StatusPill";
 import { AdminButton } from "../components/AdminButton";
 import { AdminModal } from "../components/AdminModal";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { DataTable } from "../components/DataTable";
 import { useAdminToast } from "../components/useAdminToast";
 import { PageHeaderActions } from "../layout/PageHeaderActions";
-import { changeSampleLiveState, useSampleLiveState, type LiveOrder } from "../live-orders/sampleLiveOrders";
+import { problemMessage } from "../supabase/adminSupabaseRequests";
+import { useSupabaseData } from "../supabase/useSupabaseData";
 import { rupees } from "../sample-data/sampleCafeHistory";
+import { clearTable, readTables, summariseTables, type TableState, type TableSummary, type TablesData } from "./useTablesData";
 import styles from "./TablesPage.module.css";
 
-type TableState = "free" | "ordering" | "eating";
-type TableSummary = { number: number; state: TableState; orders: LiveOrder[]; guests: string; total: number; seatedAt: number | null };
+const REFRESH_EVERY_MS = 10_000;
+
 type TableFilterKey = "all" | "in-use" | "free";
 
 const TABLE_STATE_TEXT: Record<TableState, { label: string; tone: "grey" | "orange" | "sage" }> = {
@@ -38,9 +40,24 @@ async function copyText(text: string) {
 }
 
 export function TablesPage({ searchText }: { searchText: string }) {
-  const { orders, tableClearedAt } = useSampleLiveState();
+  const { state, reload } = useSupabaseData(readTables, REFRESH_EVERY_MS);
+  if (state.status === "loading") return <p className={styles["tables-status-message"]} role="status">Loading tables…</p>;
+  if (state.status === "problem") {
+    return (
+      <div className={styles["tables-status-message"]} role="alert">
+        <p>We couldn't load the tables. {state.message}</p>
+        <AdminButton variant="secondary" onClick={() => void reload()}>Try again</AdminButton>
+      </div>
+    );
+  }
+  return <TablesBoard data={state.data} isStale={state.isStale} reload={reload} searchText={searchText} />;
+}
+
+function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; isStale: boolean; reload: () => Promise<void>; searchText: string }) {
+  const TABLES = data.tableCount;
   const [activeFilter, setActiveFilter] = useState<TableFilterKey>("all");
   const [tableToClear, setTableToClear] = useState<TableSummary | null>(null);
+  const [isClearing, setIsClearing] = useState(false);
   const [now, setNow] = useState(Date.now());
   const { toast, showToast } = useAdminToast();
 
@@ -49,19 +66,7 @@ export function TablesPage({ searchText }: { searchText: string }) {
     return () => window.clearInterval(timer);
   }, []);
 
-  const tables: TableSummary[] = Array.from({ length: TABLES }, (_, index) => {
-    const number = index + 1;
-    const tableOrders = orders
-      .filter((order) => order.table === number && order.placedAt > (tableClearedAt[number] ?? 0))
-      .sort((a, b) => a.placedAt - b.placedAt);
-    const state: TableState = tableOrders.length === 0 ? "free" : tableOrders.some((order) => order.status !== "served") ? "ordering" : "eating";
-    return {
-      number, state, orders: tableOrders,
-      guests: [...new Set(tableOrders.map((order) => order.customerName))].join(", "),
-      total: tableOrders.reduce((sum, order) => sum + order.total, 0),
-      seatedAt: tableOrders[0]?.placedAt ?? null,
-    };
-  });
+  const tables = summariseTables(data);
 
   const words = searchText.trim().toLowerCase().replace(/^table\s+/, "");
   const visibleTables = tables
@@ -69,10 +74,19 @@ export function TablesPage({ searchText }: { searchText: string }) {
     .filter((table) => !words || String(table.number) === words || table.guests.toLowerCase().includes(words));
   const tablesInUse = tables.filter((table) => table.state !== "free");
 
-  function clearTable(table: TableSummary) {
-    changeSampleLiveState((state) => ({ ...state, tableClearedAt: { ...state.tableClearedAt, [table.number]: Date.now() } }));
-    setTableToClear(null);
-    showToast(`Table ${table.number} is free now`);
+  async function clearChosenTable(table: TableSummary) {
+    if (isClearing) return;
+    setIsClearing(true);
+    try {
+      await clearTable(table.number);
+      await reload();
+      setTableToClear(null);
+      showToast(`Table ${table.number} is free now`);
+    } catch (problem) {
+      showToast(problemMessage(problem), "error");
+    } finally {
+      setIsClearing(false);
+    }
   }
   async function copyLink(table: number) {
     showToast((await copyText(orderLinkFor(table))) ? `Table ${table} link copied` : "Couldn't copy. Select the link and copy it.");
@@ -98,10 +112,11 @@ export function TablesPage({ searchText }: { searchText: string }) {
         <StatCard label="Ordered at tables now" value={rupees(tablesInUse.reduce((sum, table) => sum + table.total, 0))} Icon={ReceiptIndianRupee} note="Since each table was last cleared" />
       </StatCardRow>
 
+      {isStale && <p className={styles["tables-stale-note"]} role="status">We can't reach the server right now, so the tables may be out of date. They will catch up by themselves.</p>}
+
       <SectionCard
         title="Tables right now"
-        subtitle="A table is in use from its first order until you clear it."
-        badge={<SampleDataBadge text="Sample orders" />}
+        subtitle="A table is in use from its first order of the day until you clear it."
         tools={
           <FilterPills
             groupLabel="Show tables"
@@ -190,11 +205,11 @@ export function TablesPage({ searchText }: { searchText: string }) {
         <AdminModal
           title={`Clear table ${tableToClear.number}?`}
           subtitle="Do this when the guests have left. The table shows as free again."
-          onClose={() => setTableToClear(null)}
+          onClose={() => { if (!isClearing) setTableToClear(null); }}
           footer={
             <>
-              <AdminButton variant="secondary" onClick={() => setTableToClear(null)}>Cancel</AdminButton>
-              <AdminButton onClick={() => clearTable(tableToClear)}>Clear table</AdminButton>
+              <AdminButton variant="secondary" onClick={() => setTableToClear(null)} disabled={isClearing}>Cancel</AdminButton>
+              <AdminButton onClick={() => void clearChosenTable(tableToClear)} disabled={isClearing}>{isClearing ? "Clearing…" : "Clear table"}</AdminButton>
             </>
           }
         >

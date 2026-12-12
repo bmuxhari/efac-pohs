@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Bell, Menu, Search } from "lucide-react";
 import { AdminSidebar, BrandLogo, type AdminPageKey } from "./AdminSidebar";
 import { PageHeaderActionsSpot } from "./PageHeaderActions";
+import type { StaffMember } from "../supabase/useAdminSession";
 import styles from "./AdminLayout.module.css";
 
 type AdminLayoutProps = {
@@ -13,11 +14,12 @@ type AdminLayoutProps = {
   searchValue?: string;
   onSearchChange?: (text: string) => void;
   children?: ReactNode;
+  staffMember: StaffMember;
   onLogOut: () => void;
 };
 
 export function AdminLayout({
-  activePageKey, pageTitle, pageSubtitle, searchPlaceholder, searchValue, onSearchChange, children, onLogOut,
+  activePageKey, pageTitle, pageSubtitle, searchPlaceholder, searchValue, onSearchChange, children, staffMember, onLogOut,
 }: AdminLayoutProps) {
   const [isPhoneMenuOpen, setIsPhoneMenuOpen] = useState(false);
   const closePhoneMenu = () => setIsPhoneMenuOpen(false);
@@ -37,7 +39,7 @@ export function AdminLayout({
 
   return (
     <div className={styles["admin-layout"]}>
-      <AdminSidebar activePageKey={activePageKey} isOpenOnPhone={isPhoneMenuOpen} onNavigate={closePhoneMenu} onLogOut={onLogOut} />
+      <AdminSidebar activePageKey={activePageKey} isOpenOnPhone={isPhoneMenuOpen} onNavigate={closePhoneMenu} staffMember={staffMember} onLogOut={onLogOut} />
       {isPhoneMenuOpen && <div className={styles["phone-menu-backdrop"]} onClick={closePhoneMenu} aria-hidden="true" />}
 
       <div className={styles["admin-main-area"]}>

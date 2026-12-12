@@ -1,4 +1,7 @@
-/* The café's menu: one list of items and prices, used by the home page, the Orders page and the server.
+/* The café's menu and rules, used by the home page, the Orders page and the server.
+   The real menu now lives in Supabase: the server loads it (server/supabase-menu.js) and the pages fetch it
+   (menu-loader.js); applyMenu() at the bottom swaps it in. The list below is the starting menu: it fills
+   Supabase the first time (npm run supabase:seed-menu) and is what the demo shows when there is no server.
    Each item is [name, price in rupees, optional note]. Its photo is public/images/menu/<name-in-lowercase-with-dashes>.jpg */
 const list = (cat, rows) => rows.map(([name, price, desc = ""]) => {
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -6,7 +9,7 @@ const list = (cat, rows) => rows.map(([name, price, desc = ""]) => {
 });
 const CHEF = "Chef special", SLOW = "20 min";
 /* [id, name, the item whose photo stands for it on the home page] */
-export const CATEGORIES = [
+export let CATEGORIES = [
   ["hot-coffee", "Hot coffee", "latte"],
   ["iced-coffee", "Iced coffee", "social-crust-ice-latte"],
   ["frappes", "Frappes", "classic-frappe"],
@@ -26,7 +29,7 @@ export const CATEGORIES = [
   ["breads", "Breads to take away", "sourdough-bread"],
   ["add-ons", "Add-ons", "whipped-cream-for-drinks"],
 ];
-export const MENU = [
+export let MENU = [
   ...list("hot-coffee", [
     ["Espresso", 140],
     ["Americano", 190],
@@ -203,15 +206,18 @@ export const MENU = [
 ];
 /* Add-ons a customer can put on a dish, by category. In the basket and in orders one is "<dish id>~<add-on id>". */
 const DRINK = ["whipped-cream-for-drinks", "ice-cream"], MAIN = ["extra-veggies", "extra-cheese"];
-const ADD_ONS = {
+export let ADD_ONS = {
   "hot-coffee": DRINK, "iced-coffee": DRINK, frappes: DRINK, matcha: DRINK, shakes: DRINK, mocktails: DRINK, tea: DRINK,
   pide: MAIN, pasta: MAIN, burgers: MAIN, mains: MAIN,
   desserts: ["whipped-cream-for-desserts", "ice-cream"],
 };
-export const addOnsFor = (dish) => (ADD_ONS[dish.cat] || []).map((id) => {
-  const a = MENU.find((m) => m.id === id), label = a.name.replace(/ for .*/, "");
-  return { ...a, id: `${dish.id}~${id}`, dish: dish.id, label, name: `${label} for ${dish.name}` };
-});
+export const addOnsFor = (dish) => (ADD_ONS[dish.cat] || [])
+  .map((id) => MENU.find((m) => m.id === id))
+  .filter(Boolean) // a sold-out add-on is simply not offered
+  .map((a) => {
+    const label = a.name.replace(/ for .*/, "");
+    return { ...a, id: `${dish.id}~${a.id}`, dish: dish.id, label, name: `${label} for ${dish.name}` };
+  });
 /* a dish, or an add-on on a dish */
 export function findItem(id) {
   const dish = MENU.find((m) => m.id === String(id).split("~")[0]);
@@ -219,10 +225,10 @@ export function findItem(id) {
 }
 
 /* The four shown first on the home page, before "View all" */
-export const POPULAR = ["spanish-latte", "social-crust-ice-latte", "classic-matcha", "hazelnut-frappe"];
+export let POPULAR = ["spanish-latte", "social-crust-ice-latte", "classic-matcha", "hazelnut-frappe"];
 
-/* Café rules: change them here. */
-export const TABLES = 10;
+/* Café rules (starting values: the live ones are in Supabase, cafe_settings / order_offers / wheel_prizes) */
+export let TABLES = 10;
 /* nobody moves orders along by hand, so each one moves on by the clock: minutes after it was placed */
 export const ORDER_TIMES = [["preparing", 1], ["ready", 12], ["served", 30]];
 const ORDER_FLOW = ["placed", "preparing", "ready", "served"];
@@ -241,23 +247,24 @@ export const ORDER_NEWS = {
 };
 /* Two kinds of stars. An order earns them by its food and drink total, before tax, service and any discount.
    Six of a kind in one calendar month give a reward on the next order. */
-export const STARS_NEEDED = 6;
-export const DRINK_MIN_ORDER = 999;  // a drink star; six of them make one drink free
-export const STAR_MIN_ORDER = 1999;  // a gold star; six of them give the next order 25% or 50% off
+export let STARS_NEEDED = 6;
+export let DRINK_MIN_ORDER = 999;  // a drink star; six of them make one drink free
+export let STAR_MIN_ORDER = 1999;  // a gold star; six of them give the next order 25% or 50% off
 /* the gold reward's discount depends on the order's size; a smaller order keeps the reward for later */
-export const REWARD_TIERS = [[2000, 25], [4000, 50]]; // [spend at least, percent off]
+export let REWARD_TIERS = [[2000, 25], [4000, 50]]; // [spend at least, percent off], smallest first
 /* the menu sections the free drink can come from */
 export const DRINK_CATS = ["hot-coffee", "iced-coffee", "frappes", "matcha", "shakes", "mocktails", "tea"];
 
 /* Opens the "write a review" box for Cafe Social Crust on Google (its Place ID is ChIJm4rlGgA_rjsRpudEt-K2W9w) */
 export const GOOGLE_REVIEW_URL = "https://search.google.com/local/writereview?placeid=ChIJm4rlGgA_rjsRpudEt-K2W9w";
 
-/* Offers on the size of one order, in rupees before any discount */
-export const OFFERS = [[1000, 5], [2000, 10]]; // [spend at least, percent off]
-export const SPIN_MIN_ORDER = 4000;            // one spin of the wheel per order this big
-export const PRIZES = ["Cookie", "Churros", "Doughnut", "Ice cream", "Cheesecake", "Bombolone", "Tres leches"]; // every spin wins one of these
+/* Offers on the size of one order, in rupees before any discount, smallest first */
+export let OFFERS = [[1000, 5], [2000, 10]]; // [spend at least, percent off]
+export let SPIN_MIN_ORDER = 4000;            // one spin of the wheel per order this big
+export let WHEEL_IS_ON = true;               // off = no order gets a spin
+export let PRIZES = ["Cookie", "Churros", "Doughnut", "Ice cream", "Cheesecake", "Bombolone", "Tres leches"]; // every spin wins one of these
 /* the photo shown with each prize once it is won (French fries was a prize earlier) */
-export const PRIZE_PHOTOS = { Cookie: "cookie-of-the-day", Churros: "churros", Doughnut: "doughnut", "Ice cream": "ice-cream", Cheesecake: "strawberry-cheesecake", Bombolone: "bombolone", "Tres leches": "classic-tres-leches", "French fries": "classic-french-fries" };
+export let PRIZE_PHOTOS = { Cookie: "cookie-of-the-day", Churros: "churros", Doughnut: "doughnut", "Ice cream": "ice-cream", Cheesecake: "strawberry-cheesecake", Bombolone: "bombolone", "Tres leches": "classic-tres-leches", "French fries": "classic-french-fries" };
 /* What an order costs. items: [{ id, name, price, qty }]; user: { rewards, drinks } waiting.
    A free drink waiting takes off the dearest drink in the order (one cup); if there is no drink, it waits.
    A gold reward beats the order offers, which are never added to it; either one is taken off what is left after the free drink. */
@@ -270,11 +277,31 @@ export function priceOrder(items, { rewards = 0, drinks = 0 } = {}) {
   const percent = usedReward ? reward : best(OFFERS), discount = Math.floor((subtotal - drinkOff) * percent / 100);
   return { subtotal, freeDrink, drinkOff, percent, usedReward, discount, total: subtotal - drinkOff - discount };
 }
-/* kept for the admin pages, which were written for the single star card */
-export const REWARD_PERCENT = REWARD_TIERS.at(-1)[1];
+/* the bill for a subtotal alone, with no free drink (the admin's sample history uses it) */
 export function discountFor(subtotal, rewards) {
   const { percent, usedReward, discount } = priceOrder([{ id: "", price: subtotal, qty: 1 }], { rewards });
   return { percent, usedReward, discount };
+}
+
+/* Swaps in the menu and rules from Supabase. Every file that imports the names above sees the new values.
+   Returns false (and changes nothing) if the menu given is empty or not in the right shape. */
+export function applyMenu(menu) {
+  if (!menu || !Array.isArray(menu.items) || !menu.items.length || !Array.isArray(menu.categories) || !menu.rules) return false;
+  CATEGORIES = menu.categories;
+  MENU = menu.items;
+  ADD_ONS = menu.addOns || {};
+  POPULAR = menu.popular || [];
+  TABLES = menu.rules.tables;
+  STARS_NEEDED = menu.rules.starsNeeded;
+  DRINK_MIN_ORDER = menu.rules.drinkMinOrder;
+  STAR_MIN_ORDER = menu.rules.starMinOrder;
+  REWARD_TIERS = menu.rules.rewardTiers;
+  SPIN_MIN_ORDER = menu.rules.spinMinOrder;
+  WHEEL_IS_ON = menu.rules.wheelIsOn !== false;
+  OFFERS = menu.offers || [];
+  PRIZES = menu.prizes || [];
+  PRIZE_PHOTOS = menu.prizePhotos || {};
+  return true;
 }
 
 /* Basket, shared between the home page and the menu page */

@@ -1,6 +1,7 @@
 import { api } from "./api-client.js";
+import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
-import { MENU, CATEGORIES, POPULAR, addOnsFor, findItem, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, REWARD_TIERS, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, PRIZES, PRIZE_PHOTOS, ORDER_NEWS, stageOf, priceOrder, getCart, saveCart } from "./menu-data.js";
+import { MENU, CATEGORIES, addOnsFor, findItem, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, REWARD_TIERS, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, PRIZE_PHOTOS, ORDER_NEWS, stageOf, priceOrder, getCart, saveCart } from "./menu-data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -31,7 +32,8 @@ function steps() {
   return `<ol class="steps" aria-label="Order steps">${STEPS.map(([, l], i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}" ${i === at ? 'aria-current="step"' : ""}><span>${i < at ? '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' : i + 1}</span>${l}</li>`).join("")}</ol>`;
 }
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
-const TOP_REWARD = REWARD_TIERS.at(-1)[1];
+// a function, not a value: the rules can change once the live menu has loaded (loadMenu)
+const topReward = () => REWARD_TIERS.at(-1)[1];
 /* "25% off an order of ₹2,000 or more, 50% off ₹4,000 or more" */
 const perks = () => REWARD_TIERS.map(([min, off], i) => `${off}% off ${i ? "" : "an order of "}${rs(min)} or more`).join(", ");
 const CUP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9h12v4.5a5.5 5.5 0 0 1-5.5 5.5h-1a5.5 5.5 0 0 1-5.5-5.5z"/><path class="cup__handle" d="M16.5 10.5h1.2a2.6 2.6 0 0 1 0 5.2h-1.6M8 3.5c-.6.8.6 1.6 0 2.6M11.5 3.5c-.6.8.6 1.6 0 2.6"/></svg>';
@@ -40,7 +42,7 @@ function starTracks() {
   const u = state.user;
   return [
     { kind: "drink", icon: CUP, have: u.drinkStars || 0, ready: u.drinks || 0, min: DRINK_MIN_ORDER, goal: "a free drink", done: "Your free drink is ready", note: "Add any drink. The dearest one comes off by itself." },
-    { kind: "gold", icon: STAR, have: u.stars || 0, ready: u.rewards || 0, min: STAR_MIN_ORDER, goal: `up to ${TOP_REWARD}% off`, done: "Your gold reward is ready", note: `${perks()}.` },
+    { kind: "gold", icon: STAR, have: u.stars || 0, ready: u.rewards || 0, min: STAR_MIN_ORDER, goal: `up to ${topReward()}% off`, done: "Your gold reward is ready", note: `${perks()}.` },
   ];
 }
 function starCard() {
@@ -56,17 +58,24 @@ function totals() {
   return { items, count: items.reduce((s, i) => s + i.qty, 0), ...priceOrder(items, state.user || {}) };
 }
 /* what the customer gets by spending a little more */
-/* with a star reward waiting, the marks show its 25% and 50% instead of the usual offers */
+/* with a gold reward waiting, the marks show its 25% and 50% instead of the usual offers.
+   The treat wheel's mark is left out while the wheel is switched off (admin > Offers). */
 function offerSteps() {
   const steps = (state.user?.rewards > 0 ? REWARD_TIERS : OFFERS).map(([min, off]) => [min, `${off}% off`]);
-  const same = steps.find(([min]) => min === SPIN_MIN_ORDER);
-  if (same) same.push(true); else steps.push([SPIN_MIN_ORDER, "Free treat"]);
-  return steps;
+  if (WHEEL_IS_ON) {
+    const same = steps.find(([min]) => min === SPIN_MIN_ORDER);
+    if (same) same.push(true); else steps.push([SPIN_MIN_ORDER, "Free treat"]);
+  }
+  return steps.sort((a, b) => a[0] - b[0]);
 }
 function nextOffer(t) {
-  const next = offerSteps().find(([min]) => t.subtotal < min);
-  if (!next) return "You get a spin of the treat wheel";
-  const get = next[0] !== SPIN_MIN_ORDER ? next[1] : next[2] ? `${next[1]} and a spin of the treat wheel` : "a spin of the treat wheel";
+  const steps = offerSteps(), next = steps.find(([min]) => t.subtotal < min);
+  if (!next) {
+    if (WHEEL_IS_ON) return "You get a spin of the treat wheel";
+    return t.usedReward ? "Your gold reward comes off this order" : steps.length ? "You get our best offer" : "";
+  }
+  const isSpin = WHEEL_IS_ON && next[0] === SPIN_MIN_ORDER;
+  const get = !isSpin ? next[1] : next[2] ? `${next[1]} and a spin of the treat wheel` : "a spin of the treat wheel";
   return `Add ${rs(next[0] - t.subtotal)} more for ${get}`;
 }
 /* fills up as the order grows, with evenly spaced marks, one for each offer */
@@ -269,7 +278,7 @@ const views = {
         <div class="rings">${starTracks().map((t) => { const left = STARS_NEEDED - t.have, p = t.ready ? 1 : t.have / STARS_NEEDED; return `<article class="ring-card${t.ready ? " ring-card--ready" : ""}">
           <div class="ring" role="img" aria-label="${t.ready ? "Ready" : `${t.have} of ${STARS_NEEDED}`}"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="25"/>${p ? `<circle class="ring__fill" cx="30" cy="30" r="25" stroke-dasharray="${(C * p).toFixed(1)} ${C.toFixed(1)}"/>` : ""}</svg>
             <b>${t.ready ? '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' : `${t.have}<small>/${STARS_NEEDED}</small>`}</b></div>
-          <div><h3>${t.kind === "drink" ? "Free drink" : `Up to ${TOP_REWARD}% off`}</h3>
+          <div><h3>${t.kind === "drink" ? "Free drink" : `Up to ${topReward()}% off`}</h3>
             <p>${t.ready ? (t.kind === "drink" ? "Ready. Your dearest drink is free on the next order." : `Ready. 25% off at ${rs(REWARD_TIERS[0][0])}, 50% at ${rs(REWARD_TIERS.at(-1)[0])}.`) : `${left} more ${left === 1 ? "order" : "orders"} of ${rs(t.min)} or more`}</p></div>
         </article>`; }).join("")}</div>
         <p class="me__fine">Rewards apply by themselves at checkout. Stars reset each month.</p>
@@ -665,6 +674,8 @@ function remembered() { try { const n = Number(sessionStorage.getItem("kaapi-tab
 const HASH = { cart: "cart", profile: "profile", tables: "tables", status: "order" };
 const fromHash = () => ["cart", "profile", "tables", "status"].find((v) => location.hash === "#" + HASH[v]);
 async function start() {
+  await loadMenu();        // the menu, prices and table count from Supabase
+  state.cart = getCart();  // drops anything that is no longer on the menu
   readTable();
   state.cat = new URLSearchParams(location.search).get("cat") || "";
   try {

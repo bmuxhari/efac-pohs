@@ -1,25 +1,26 @@
-/* Add or edit one menu item: 1 Item details, 2 Price, 3 Photo, 4 Availability. */
+/* Add or edit one menu item: 1 Item details, 2 Price, 3 Photo, 4 Availability. Saved to Supabase by MenuPage. */
 import { useState } from "react";
 import { ImageOff } from "lucide-react";
 import { AdminModal, FormField, ModalSection, formInputClass, formTwoColumnClass } from "../components/AdminModal";
 import { AdminButton } from "../components/AdminButton";
 import { ToggleSwitch } from "../components/ToggleSwitch";
-import { MENU_CATEGORIES, type AdminMenuItem } from "./sampleMenuStore";
+import { idFromName, sitePhotoPath, type AdminMenuItem, type MenuCategory } from "./useMenuData";
 import styles from "./MenuPage.module.css";
 
 type MenuItemModalProps = {
   item: AdminMenuItem | null; // null = a new item
+  categories: MenuCategory[];
   existingIds: string[];
+  isSaving: boolean;
   onSave: (item: AdminMenuItem) => void;
   onClose: () => void;
 };
 type FieldErrors = Partial<Record<"name" | "price", string>>;
 
-const idFromName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-
-export function MenuItemModal({ item, existingIds, onSave, onClose }: MenuItemModalProps) {
+export function MenuItemModal({ item, categories, existingIds, isSaving, onSave, onClose }: MenuItemModalProps) {
   const [name, setName] = useState(item?.name ?? "");
-  const [categoryId, setCategoryId] = useState(item?.categoryId ?? MENU_CATEGORIES[0].id);
+  const [categoryId, setCategoryId] = useState(item?.categoryId ?? categories[0]?.id ?? "");
+  const [missingPhotoPath, setMissingPhotoPath] = useState(""); // the photo file that wasn't found
   const [note, setNote] = useState(item?.note ?? "");
   const [priceText, setPriceText] = useState(item ? String(item.price) : "");
   const [isAvailable, setIsAvailable] = useState(item?.isAvailable ?? true);
@@ -31,6 +32,7 @@ export function MenuItemModal({ item, existingIds, onSave, onClose }: MenuItemMo
     const newId = idFromName(trimmedName);
     const nextErrors: FieldErrors = {};
     if (!trimmedName) nextErrors.name = "Enter the item's name.";
+    else if (!item && !newId) nextErrors.name = "Use some letters or numbers in the name.";
     else if (!item && existingIds.includes(newId)) nextErrors.name = "An item with this name is already on the menu.";
     if (!priceText.trim()) nextErrors.price = "Enter the price.";
     else if (!Number.isInteger(price) || price < 1 || price > 20000) nextErrors.price = "Enter a whole number of rupees, like 220.";
@@ -39,19 +41,26 @@ export function MenuItemModal({ item, existingIds, onSave, onClose }: MenuItemMo
       document.getElementById(nextErrors.name ? "menu-item-name" : "menu-item-price")?.focus();
       return;
     }
-    onSave({ id: item?.id ?? newId, name: trimmedName, categoryId, note: note.trim(), price, photo: item?.photo ?? null, isAvailable });
+    if (isSaving) return;
+    onSave({
+      id: item?.id ?? newId, name: trimmedName, categoryId, note: note.trim(), price, photo: item?.photo ?? null, isAvailable,
+      popularRank: item?.popularRank ?? null, sortOrder: item?.sortOrder ?? 0,
+    });
   }
+
+  // a new item's photo is looked for at menu/<id>.jpg, the same as the customer site does
+  const photoPath = sitePhotoPath({ ...(item ?? { photo: null }), id: item?.id ?? idFromName(name) } as AdminMenuItem);
 
   return (
     <AdminModal
       title={item ? `Edit ${item.name}` : "Add a menu item"}
-      subtitle={item ? "Changes show on the customer menu once Supabase is connected." : "It goes on the menu in the category you choose."}
+      subtitle={item ? "Changes show on the customer site within 30 seconds." : "It goes at the end of the category you choose."}
       onClose={onClose}
       onSubmit={save}
       footer={
         <>
           <AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton>
-          <AdminButton type="submit">{item ? "Save changes" : "Add item"}</AdminButton>
+          <AdminButton type="submit" disabled={isSaving}>{isSaving ? "Saving…" : item ? "Save changes" : "Add item"}</AdminButton>
         </>
       }
     >
@@ -62,7 +71,7 @@ export function MenuItemModal({ item, existingIds, onSave, onClose }: MenuItemMo
         <div className={formTwoColumnClass}>
           <FormField label="Category" htmlFor="menu-item-category">
             <select id="menu-item-category" className={formInputClass} value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
-              {MENU_CATEGORIES.map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
+              {categories.map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
             </select>
           </FormField>
           <FormField label="Small note (optional)" htmlFor="menu-item-note" hint="Shown under the name, e.g. Chef special or 20 min.">
@@ -77,9 +86,11 @@ export function MenuItemModal({ item, existingIds, onSave, onClose }: MenuItemMo
         </FormField>
       </ModalSection>
 
-      <ModalSection number={3} title="Photo" note="Uploading a new photo comes with Supabase storage.">
+      <ModalSection number={3} title="Photo" note={`Uploading photos here comes later. For now the site uses the file public/images/${photoPath}.`}>
         <div className={styles["menu-modal-photo"]}>
-          {item?.photo ? <img src={`images/${item.photo}`} alt={`Current photo of ${item.name}`} /> : <span><ImageOff aria-hidden="true" strokeWidth={1.8} />No photo yet</span>}
+          {photoPath !== "menu/.jpg" && missingPhotoPath !== photoPath
+            ? <img key={photoPath} src={`images/${photoPath}`} alt={item ? `Current photo of ${item.name}` : ""} onError={() => setMissingPhotoPath(photoPath)} />
+            : <span><ImageOff aria-hidden="true" strokeWidth={1.8} />No photo yet</span>}
         </div>
       </ModalSection>
 

@@ -1,29 +1,47 @@
-/* Staff login. For now it is a demo: any email and password opens the admin.
-   The real check (Supabase) replaces handleSubmit's last step later. */
+/* Staff login: email and password checked by Supabase Auth, then the staff list (see supabase/useAdminSession.ts).
+   Staff accounts are made in Supabase, not here, so there is no sign-up. */
 import { useState, type FormEvent } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { BrandLogo } from "../layout/AdminSidebar";
+import { adminSupabase, ADMIN_SUPABASE_NOT_SET_UP_MESSAGE } from "../supabase/adminSupabaseClient";
 import styles from "./AdminLoginPage.module.css";
 
-type AdminLoginPageProps = { onLoggedIn: () => void };
+type AdminLoginPageProps = {
+  onLogIn: (email: string, password: string) => Promise<string | null>; // the problem, or null when logged in
+  notice?: string; // why the last login was turned away, e.g. not on the staff list
+};
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function AdminLoginPage({ onLoggedIn }: AdminLoginPageProps) {
+/* Shown for a moment after a reload while a saved login is checked */
+export function AdminLoginChecking() {
+  return (
+    <div className={styles["login-screen"]}>
+      <p className={styles["login-checking-text"]} role="status">Checking your login…</p>
+    </div>
+  );
+}
+
+export function AdminLoginPage({ onLogIn, notice = "" }: AdminLoginPageProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [fieldWithError, setFieldWithError] = useState<"email" | "password" | "">("");
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isLoggingIn) return;
     const trimmedEmail = email.trim();
     if (!trimmedEmail) return showError("email", "Enter your email.");
     if (!EMAIL_PATTERN.test(trimmedEmail)) return showError("email", "That email doesn't look right. Please check it.");
     if (!password) return showError("password", "Enter your password.");
     showError("", "");
-    onLoggedIn(); // demo: no real check yet
+    setIsLoggingIn(true);
+    const problem = await onLogIn(trimmedEmail, password);
+    setIsLoggingIn(false); // when the login works this page closes, so this only matters on a problem
+    if (problem) showError("", problem);
   }
 
   function showError(field: "email" | "password" | "", message: string) {
@@ -52,9 +70,7 @@ export function AdminLoginPage({ onLoggedIn }: AdminLoginPageProps) {
             <p className={styles["login-intro"]}>Log in to look after orders, tables and the menu.</p>
           </div>
 
-          <p className={styles["login-demo-note"]}>
-            <b>Demo mode:</b> logins aren't connected yet, so any email and password will open the admin.
-          </p>
+          {!adminSupabase && <p className={styles["login-setup-note"]}>{ADMIN_SUPABASE_NOT_SET_UP_MESSAGE}</p>}
 
           <form className={styles["login-form"]} onSubmit={handleSubmit} noValidate>
             <label className={styles["login-field-label"]} htmlFor="admin-login-email">Email</label>
@@ -94,9 +110,11 @@ export function AdminLoginPage({ onLoggedIn }: AdminLoginPageProps) {
               </button>
             </div>
 
-            <p id="admin-login-error" className={styles["login-error"]} role="alert">{errorMessage}</p>
+            <p id="admin-login-error" className={styles["login-error"]} role="alert">{errorMessage || notice}</p>
 
-            <button type="submit" className={styles["login-submit-button"]}>Log in</button>
+            <button type="submit" className={styles["login-submit-button"]} disabled={isLoggingIn} aria-busy={isLoggingIn}>
+              {isLoggingIn ? "Logging in…" : "Log in"}
+            </button>
           </form>
 
           <p className={styles["login-help-text"]}>Forgot your password? Ask the cafe owner to reset it.</p>

@@ -1,5 +1,6 @@
 import { MENU, CATEGORIES, POPULAR, getCart, saveCart } from "./menu-data.js";
 import { api } from "./api-client.js";
+import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
 
 /* ================= Helpers ================= */
@@ -24,9 +25,13 @@ const drinkCard = (d, i) => `
         <div class="buy" data-buy="${d.id}">${buyButton(d, user && getCart()[d.id])}</div>
       </div>
     </article>`;
-drinksGrid.innerHTML = POPULAR.map((id) => MENU.find((m) => m.id === id)).map(drinkCard).join("");
-/* Category circles: the menu page opens at that part, after login and table */
-$("#catsGrid").innerHTML = CATEGORIES.map(([id, label, photo]) => `<a class="cat-pick" href="orders.html?cat=${id}"><img src="images/menu/${photo}.jpg" alt="" loading="lazy" /><span>${label}</span></a>`).join("");
+function paintMenu() {
+  drinksGrid.innerHTML = POPULAR.map((id) => MENU.find((m) => m.id === id)).filter(Boolean).map(drinkCard).join("");
+  /* Category circles: the menu page opens at that part, after login and table */
+  $("#catsGrid").innerHTML = CATEGORIES.map(([id, label, photo]) => `<a class="cat-pick" href="orders.html?cat=${id}"><img src="images/menu/${photo}.jpg" alt="" loading="lazy" /><span>${label}</span></a>`).join("");
+}
+paintMenu(); // the starting menu straight away, then the Supabase one when it arrives
+loadMenu().then((swapped) => { if (swapped) paintMenu(); });
 
 /* ================= Cart & likes ================= */
 const toastEl = $("#toast");
