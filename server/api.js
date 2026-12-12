@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { keysFrom, makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
-import { MENU, findItem, ORDER_NEWS, stageOf, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, priceOrder, applyMenu } from "../menu-data.js";
+import { MENU, findItem, ORDER_NEWS, stageOf, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, priceOrder, applyMenu } from "../menu-data.js";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
@@ -353,7 +353,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     "POST /api/orders": async (req, body) => {
       await freshMenu(); // prices, tables and rules as they are in Supabase right now
       const u = await needUser(req), table = Number(body.table);
-      if (!Number.isInteger(table) || table < 1 || table > TABLES) throw new Fail(400, "Please choose your table first.");
+      if (!isTable(table)) throw new Fail(400, "Please choose your table first."); // a table the café has (removed ones are refused)
       const key = String(body.key || "").slice(0, 60) || null;
       if (key) { // the same tap sent twice
         const sent = await findOrder((q) => q.eq("customer_id", u.id).eq("request_key", key), "read order");

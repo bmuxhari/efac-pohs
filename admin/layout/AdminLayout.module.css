@@ -7,7 +7,8 @@
 .page-header-text { min-width: 0; }
 .page-title { font-size: var(--text-page-title-size); font-weight: var(--weight-bold); letter-spacing: -.03em; }
 .page-subtitle { margin-top: var(--space-4); font-size: var(--text-page-subtitle-size); font-weight: var(--weight-regular); color: var(--admin-text-muted); }
-.page-header-tools { display: flex; align-items: center; gap: var(--space-8); }
+/* search, bell and the page's buttons stay on the right, also when they wrap onto a second line */
+.page-header-tools { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-8); margin-left: auto; }
 .page-header-actions { display: flex; align-items: center; gap: var(--space-8); }
 .page-header-actions:empty { display: none; }
 
@@ -52,7 +53,7 @@
 
   .admin-page { padding-inline: var(--space-16); }
   .page-header { flex-direction: column; align-items: stretch; }
-  .page-header-tools { flex-wrap: wrap; }
+  .page-header-tools { flex-wrap: wrap; margin-left: 0; } /* full width on a phone */
   .header-search-box { flex: 1; width: auto; }
   .header-bell-button { display: none; }
   .page-header-actions { flex: 1 1 100%; }

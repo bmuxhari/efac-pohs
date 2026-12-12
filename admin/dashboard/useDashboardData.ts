@@ -16,7 +16,7 @@ export async function readDashboard(): Promise<DashboardData> {
   const fourteenDaysAgo = new Date(todayStart - 13 * DAY).toISOString();
   const [orders, settings] = await Promise.all([
     readOrders((query) => query.or(`placed_at.gte.${fourteenDaysAgo},status.neq.served`)),
-    adminRead(supabase.from("cafe_settings").select("table_count").maybeSingle()),
+    adminRead(supabase.from("cafe_settings").select("*").maybeSingle()), // every column: removed_tables may not exist yet
   ]);
   const todaysCustomerIds = [...new Set(orders.filter((order) => order.placedAt >= todayStart).map((order) => order.customerId))];
   const earlierOrders = todaysCustomerIds.length
@@ -25,7 +25,8 @@ export async function readDashboard(): Promise<DashboardData> {
     : [];
   return {
     orders,
-    tableCount: (settings as { table_count: number } | null)?.table_count ?? 0,
+    // tables in use: 1 to table_count, less any removed (010_removed-tables.sql)
+    tableCount: Math.max(0, ((settings as { table_count: number } | null)?.table_count ?? 0) - ((settings as { removed_tables?: number[] } | null)?.removed_tables?.length ?? 0)),
     returningCustomerIds: new Set(earlierOrders.map((row) => row.customer_id)),
   };
 }

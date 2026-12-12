@@ -1,7 +1,7 @@
 import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
-import { MENU, CATEGORIES, addOnsFor, findItem, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, REWARD_TIERS, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, PRIZE_PHOTOS, ORDER_NEWS, stageOf, priceOrder, getCart, saveCart } from "./menu-data.js";
+import { MENU, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, REWARD_TIERS, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, PRIZE_PHOTOS, ORDER_NEWS, stageOf, priceOrder, getCart, saveCart } from "./menu-data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -217,7 +217,7 @@ const views = {
   tables() {
     return `${trackBar()}${starCard()}
       <div class="head"><div><h1>Hi ${esc(state.user.name.split(" ")[0])}, where are you sitting?</h1><p>Select your table to see the menu.</p></div></div>
-      <div class="tables">${Array.from({ length: TABLES }, (_, i) => `<button class="table" style="--i:${i}" data-table="${i + 1}" aria-label="Select table ${i + 1}">${tableArt(i + 1)}</button>`).join("")}</div>`;
+      <div class="tables">${TABLE_NUMBERS.map((n, i) => `<button class="table" style="--i:${i}" data-table="${n}" aria-label="Select table ${n}">${tableArt(n)}</button>`).join("")}</div>`;
   },
 
   menu() {
@@ -671,11 +671,11 @@ addEventListener("pageshow", (e) => { if (e.persisted) { state.cart = getCart();
 /* ================= Start ================= */
 function readTable() {
   const n = Number(new URLSearchParams(location.search).get("table"));
-  state.table = Number.isInteger(n) && n >= 1 && n <= TABLES ? n : remembered();
+  state.table = isTable(n) ? n : remembered(); // a removed table's old link falls back to choosing a table
 }
 /* the table picked earlier in this tab, so the cart still knows it after a visit to the home page */
 function remember(n) { try { sessionStorage.setItem("kaapi-table", n); } catch {} }
-function remembered() { try { const n = Number(sessionStorage.getItem("kaapi-table")); return n >= 1 && n <= TABLES ? n : 0; } catch { return 0; } }
+function remembered() { try { const n = Number(sessionStorage.getItem("kaapi-table")); return isTable(n) ? n : 0; } catch { return 0; } }
 const HASH = { cart: "cart", profile: "profile", tables: "tables", status: "order" };
 const fromHash = () => ["cart", "profile", "tables", "status"].find((v) => location.hash === "#" + HASH[v]);
 let retrying;

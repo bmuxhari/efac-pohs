@@ -2,13 +2,13 @@
    guests leave, and each table's ordering link (orders.html?table=N), which goes on the QR sticker.
    Fetched again every 10 seconds, so a new order or another device clearing a table shows up by itself. */
 import { useEffect, useState } from "react";
-import { Armchair, Copy, ExternalLink, Hourglass, Link2, ReceiptIndianRupee, Utensils } from "lucide-react";
+import { Armchair, Copy, ExternalLink, Hourglass, Link2, Plus, Printer, QrCode, ReceiptIndianRupee, Trash2, Utensils } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
 import { StatusPill } from "../components/StatusPill";
 import { AdminButton } from "../components/AdminButton";
-import { AdminModal } from "../components/AdminModal";
+import { AdminModal, FormField, formInputClass } from "../components/AdminModal";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { DataTable } from "../components/DataTable";
 import { useAdminToast } from "../components/useAdminToast";
@@ -16,7 +16,9 @@ import { PageHeaderActions } from "../layout/PageHeaderActions";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { useSupabaseData } from "../supabase/useSupabaseData";
 import { rupees } from "../sample-data/sampleCafeHistory";
-import { clearTable, readTables, summariseTables, type TableState, type TableSummary, type TablesData } from "./useTablesData";
+import { addTables, clearTable, MAX_TABLES, nextTableNumbers, readTables, removeTable, summariseTables, type TableState, type TableSummary, type TablesData } from "./useTablesData";
+import { orderLinkFor } from "./tableQrCodes";
+import { openTableQr } from "./tableQrSheet";
 import styles from "./TablesPage.module.css";
 
 const REFRESH_EVERY_MS = 10_000;
@@ -30,7 +32,6 @@ const TABLE_STATE_TEXT: Record<TableState, { label: string; tone: "grey" | "oran
 };
 const STEP_TEXT = { placed: "New", preparing: "Preparing", ready: "Ready", served: "Served" };
 
-const orderLinkFor = (table: number) => `${window.location.origin}/orders.html?table=${table}`;
 function minutesSince(time: number, now: number) {
   const minutes = Math.max(0, Math.floor((now - time) / 60_000));
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
@@ -54,10 +55,13 @@ export function TablesPage({ searchText }: { searchText: string }) {
 }
 
 function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; isStale: boolean; reload: () => Promise<void>; searchText: string }) {
-  const TABLES = data.tableCount;
   const [activeFilter, setActiveFilter] = useState<TableFilterKey>("all");
   const [tableToClear, setTableToClear] = useState<TableSummary | null>(null);
   const [isClearing, setIsClearing] = useState(false);
+  const [isAddingTables, setIsAddingTables] = useState(false);
+  const [tableToRemove, setTableToRemove] = useState<TableSummary | null>(null);
+  const [addCountText, setAddCountText] = useState("1");
+  const [isSavingTables, setIsSavingTables] = useState(false);
   const [now, setNow] = useState(Date.now());
   const { toast, showToast } = useAdminToast();
 
@@ -67,6 +71,7 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
   }, []);
 
   const tables = summariseTables(data);
+  const TABLES = tables.length; // tables in use (removed ones left out)
 
   const words = searchText.trim().toLowerCase().replace(/^table\s+/, "");
   const visibleTables = tables
@@ -91,15 +96,58 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
   async function copyLink(table: number) {
     showToast((await copyText(orderLinkFor(table))) ? `Table ${table} link copied` : "Couldn't copy. Select the link and copy it.");
   }
-  async function copyAllLinks() {
-    const allLinks = tables.map((table) => `Table ${table.number}: ${orderLinkFor(table.number)}`).join("\n");
-    showToast((await copyText(allLinks)) ? `All ${TABLES} table links copied` : "Couldn't copy. Select the links and copy them.");
+
+  /* Add tables / Remove a table. No table is ever renumbered, so every printed QR sticker keeps pointing at the right
+     table: a removed number stays free, and "Add" gives removed numbers back first, then new ones. */
+  const roomForMore = MAX_TABLES - data.tableCount + data.removedTables.length;
+  const addCount = Number(addCountText);
+  const addCountIsValid = Number.isInteger(addCount) && addCount >= 1 && addCount <= roomForMore;
+  const numbersToAdd = addCountIsValid ? nextTableNumbers(data, addCount) : [];
+  const listTables = (numbers: number[]) => numbers.length === 1 ? `Table ${numbers[0]}`
+    : `Tables ${numbers.slice(0, -1).join(", ")} and ${numbers[numbers.length - 1]}`;
+  const whyTableStays = (table: TableSummary) => TABLES <= 1 ? "The café needs at least one table."
+    : table.state !== "free" ? `Table ${table.number} has guests or orders right now. Clear it first, then remove it.`
+    : table.number !== data.tableCount && !data.canRemoveAnyTable ? "To remove a table that isn't the last one, run supabase/migrations/010_removed-tables.sql in the Supabase SQL Editor first."
+    : "";
+
+  async function saveAddTables() {
+    if (isSavingTables || !addCountIsValid) return;
+    setIsSavingTables(true);
+    try {
+      const added = await addTables(data, addCount);
+      await reload();
+      setIsAddingTables(false);
+      showToast(`${listTables(added)} added. ${added.length === 1 ? "Its" : "Their"} link and QR are ready.`);
+    } catch (problem) {
+      showToast(problemMessage(problem), "error");
+    } finally {
+      setIsSavingTables(false);
+    }
+  }
+  async function saveRemoveTable(table: TableSummary) {
+    if (isSavingTables || whyTableStays(table)) return;
+    setIsSavingTables(true);
+    try {
+      await removeTable(data, table.number);
+      await reload();
+      setTableToRemove(null);
+      showToast(`Table ${table.number} removed`);
+    } catch (problem) {
+      showToast(problemMessage(problem), "error");
+    } finally {
+      setIsSavingTables(false);
+    }
+  }
+  // QR codes open in a new tab: "print" is the A4 sticker sheet (Save as PDF), "view" is one large QR to test with a phone
+  function showQr(tableNumbers: number[], mode: "print" | "view") {
+    if (!openTableQr(tableNumbers, mode)) showToast("Your browser blocked the new tab. Allow pop-ups for this site and try again.");
   }
 
   return (
     <>
       <PageHeaderActions>
-        <AdminButton Icon={Copy} onClick={copyAllLinks}>Copy all table links</AdminButton>
+        <AdminButton Icon={Printer} onClick={() => showQr(tables.map((table) => table.number), "print")}>Print QR stickers (PDF)</AdminButton>
+        <AdminButton Icon={Plus} onClick={() => { setAddCountText("1"); setIsAddingTables(true); }}>Add table</AdminButton>
       </PageHeaderActions>
 
       <StatCardRow>
@@ -143,6 +191,7 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
                     actions={[
                       { label: "Copy ordering link", Icon: Link2, onSelect: () => copyLink(table.number) },
                       { label: "Open ordering page", Icon: ExternalLink, onSelect: () => window.open(orderLinkFor(table.number), "_blank", "noopener") },
+                      { label: "Remove table", Icon: Trash2, onSelect: () => setTableToRemove(table) },
                     ]}
                   />
                 </header>
@@ -187,14 +236,24 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
             { key: "table", header: "Table", isMainColumn: true, render: (table) => <b>Table {table.number}</b> },
             { key: "link", header: "Link", render: (table) => <code className={styles["table-link-text"]}>{orderLinkFor(table.number).replace(/^https?:\/\//, "")}</code> },
             {
-              key: "actions", header: "", render: (table) => (
-                <RowActionsMenu
-                  menuLabel={`Table ${table.number} link actions`}
-                  actions={[
-                    { label: "Copy link", Icon: Copy, onSelect: () => copyLink(table.number) },
-                    { label: "Open ordering page", Icon: ExternalLink, onSelect: () => window.open(orderLinkFor(table.number), "_blank", "noopener") },
-                  ]}
-                />
+              // the options sit in the row itself; on smaller screens they show as icons, named on hover
+              key: "qr-and-link", header: "QR & link", align: "end", render: (table) => (
+                <div className={styles["link-actions"]}>
+                  {[
+                    { label: "View QR", title: `View the QR for table ${table.number}`, Icon: QrCode, onClick: () => showQr([table.number], "view") },
+                    { label: "Print", title: `Print the QR sticker for table ${table.number}`, Icon: Printer, onClick: () => showQr([table.number], "print") },
+                    { label: "Copy link", title: `Copy the ordering link for table ${table.number}`, Icon: Copy, onClick: () => copyLink(table.number) },
+                    { label: "Open page", title: `Open the ordering page for table ${table.number}`, Icon: ExternalLink, onClick: () => window.open(orderLinkFor(table.number), "_blank", "noopener") },
+                    { label: "Remove", title: `Remove table ${table.number}`, Icon: Trash2, onClick: () => setTableToRemove(table), isRemove: true },
+                  ].map(({ label, title, Icon, onClick, isRemove }) => (
+                    <AdminButton
+                      key={label} variant="secondary" isSmall Icon={Icon} title={title} aria-label={title} onClick={onClick}
+                      className={isRemove ? styles["link-action-remove"] : ""}
+                    >
+                      <span className={styles["link-action-label"]}>{label}</span>
+                    </AdminButton>
+                  ))}
+                </div>
               ),
             },
           ]}
@@ -223,6 +282,63 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
           )}
         </AdminModal>
       )}
+      {isAddingTables && (
+        <AdminModal
+          title="Add tables"
+          subtitle={`You have ${TABLES} ${TABLES === 1 ? "table" : "tables"}. ${data.removedTables.length ? "Removed table numbers come back first, then new ones." : "New ones get the next numbers."}`}
+          onClose={() => { if (!isSavingTables) setIsAddingTables(false); }}
+          onSubmit={() => void saveAddTables()}
+          footer={
+            <>
+              <AdminButton variant="secondary" onClick={() => setIsAddingTables(false)} disabled={isSavingTables}>Cancel</AdminButton>
+              <AdminButton type="submit" disabled={isSavingTables || !addCountIsValid}>
+                {isSavingTables ? "Adding…" : addCountIsValid ? `Add ${addCount} ${addCount === 1 ? "table" : "tables"}` : "Add tables"}
+              </AdminButton>
+            </>
+          }
+        >
+          {roomForMore < 1 ? (
+            <p className={styles["clear-table-warning"]}>The café already has the most tables allowed ({MAX_TABLES}).</p>
+          ) : (
+            <FormField
+              label="How many tables to add?" htmlFor="add-table-count"
+              error={addCountText && !addCountIsValid ? `Enter a number from 1 to ${roomForMore}.` : undefined}
+              hint={addCountIsValid ? `${listTables(numbersToAdd)} will be added. The ordering link and QR are made for you${numbersToAdd.some((n) => n <= data.tableCount) ? ", and an old sticker with that number works again" : ""}.` : undefined}
+            >
+              <input
+                id="add-table-count" className={formInputClass} inputMode="numeric" autoComplete="off"
+                value={addCountText} onChange={(event) => setAddCountText(event.target.value.replace(/[^\d]/g, "").slice(0, 3))}
+                aria-invalid={Boolean(addCountText) && !addCountIsValid}
+              />
+            </FormField>
+          )}
+        </AdminModal>
+      )}
+
+      {tableToRemove && (() => {
+        const whyStays = whyTableStays(tableToRemove);
+        return (
+          <AdminModal
+            title={`Remove table ${tableToRemove.number}?`}
+            subtitle="The other tables keep their numbers and QR stickers."
+            onClose={() => { if (!isSavingTables) setTableToRemove(null); }}
+            footer={
+              <>
+                <AdminButton variant="secondary" onClick={() => setTableToRemove(null)} disabled={isSavingTables}>{whyStays ? "Close" : "Cancel"}</AdminButton>
+                {!whyStays && (
+                  <AdminButton variant="danger" onClick={() => void saveRemoveTable(tableToRemove)} disabled={isSavingTables}>
+                    {isSavingTables ? "Removing…" : `Remove table ${tableToRemove.number}`}
+                  </AdminButton>
+                )}
+              </>
+            }
+          >
+            {whyStays
+              ? <p className={styles["clear-table-warning"]}>{whyStays}</p>
+              : <p>Table {tableToRemove.number} is free. Once it's removed, its QR sticker stops working, so take the sticker off the table. "Add table" brings it back with the same number, and the same sticker works again.</p>}
+          </AdminModal>
+        );
+      })()}
       {toast}
     </>
   );

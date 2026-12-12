@@ -11,7 +11,8 @@ export async function readMenuFromSupabase(supabase) {
     supabase.from("menu_categories").select("id, name, cover_item_id, sort_order").order("sort_order").order("id").then((r) => answer(r, "menu_categories")),
     supabase.from("menu_items").select("id, category_id, name, note, price, photo_path, is_available, popular_rank, sort_order").order("sort_order").order("id").then((r) => answer(r, "menu_items")),
     supabase.from("menu_add_on_rules").select("category_id, add_on_item_id, sort_order").order("sort_order").then((r) => answer(r, "menu_add_on_rules")),
-    supabase.from("cafe_settings").select("table_count, stars_needed, drink_min_order, star_min_order, reward_low_min, reward_low_percent, reward_high_min, reward_high_percent, spin_min_order, wheel_is_on").maybeSingle().then((r) => answer(r, "cafe_settings")),
+    // every column, so the site keeps working before 010_removed-tables.sql has been run (no removed_tables yet)
+    supabase.from("cafe_settings").select("*").maybeSingle().then((r) => answer(r, "cafe_settings")),
     supabase.from("order_offers").select("min_subtotal, percent_off").eq("is_active", true).order("min_subtotal").then((r) => answer(r, "order_offers")),
     supabase.from("wheel_prizes").select("name, photo_item_id, is_active").order("sort_order").order("name").then((r) => answer(r, "wheel_prizes")),
   ]);
@@ -44,7 +45,7 @@ export async function readMenuFromSupabase(supabase) {
   return {
     categories, items, addOns, popular,
     rules: {
-      tables: settings.table_count, starsNeeded: settings.stars_needed,
+      tables: settings.table_count, removedTables: settings.removed_tables || [], starsNeeded: settings.stars_needed,
       drinkMinOrder: settings.drink_min_order, starMinOrder: settings.star_min_order,
       // the gold reward's two levels, smallest first (supabase/migrations/006_drink-stars.sql)
       rewardTiers: [[settings.reward_low_min, settings.reward_low_percent], [settings.reward_high_min, settings.reward_high_percent]],

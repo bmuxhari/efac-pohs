@@ -228,7 +228,11 @@ export function findItem(id) {
 export let POPULAR = ["spanish-latte", "social-crust-ice-latte", "classic-matcha", "hazelnut-frappe"];
 
 /* Café rules (starting values: the live ones are in Supabase, cafe_settings / order_offers / wheel_prizes) */
-export let TABLES = 10;
+export let TABLES = 10; // the highest table number
+/* the tables in use: 1 to TABLES, less any the admin has removed (cafe_settings.removed_tables, 010_removed-tables.sql).
+   Removed tables keep their number free, so every other table keeps its number and QR sticker. */
+export let TABLE_NUMBERS = Array.from({ length: TABLES }, (_, i) => i + 1);
+export const isTable = (n) => TABLE_NUMBERS.includes(n);
 /* nobody moves orders along by hand, so each one moves on by the clock: minutes after it was placed */
 export const ORDER_TIMES = [["preparing", 1], ["ready", 12], ["served", 30]];
 const ORDER_FLOW = ["placed", "preparing", "ready", "served"];
@@ -292,6 +296,8 @@ export function applyMenu(menu) {
   ADD_ONS = menu.addOns || {};
   POPULAR = menu.popular || [];
   TABLES = menu.rules.tables;
+  const removed = new Set(Array.isArray(menu.rules.removedTables) ? menu.rules.removedTables : []);
+  TABLE_NUMBERS = Array.from({ length: TABLES }, (_, i) => i + 1).filter((n) => !removed.has(n));
   STARS_NEEDED = menu.rules.starsNeeded;
   DRINK_MIN_ORDER = menu.rules.drinkMinOrder;
   STAR_MIN_ORDER = menu.rules.starMinOrder;

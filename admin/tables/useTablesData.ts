@@ -6,18 +6,24 @@ import { readOrders, type LiveOrder } from "../live-orders/useLiveOrders";
 
 export type TablesData = {
   orders: LiveOrder[];                      // today's orders, oldest first
-  tableCount: number;
+  tableCount: number;                       // the highest table number
+  removedTables: number[];                  // numbers taken out (010_removed-tables.sql); the rest of 1 to tableCount are in use
+  canRemoveAnyTable: boolean;               // false until 010_removed-tables.sql has been run: then only the last table can go
   clearedAt: Record<number, number>;        // table number → when it was last cleared
 };
 
 export type TableState = "free" | "ordering" | "eating";
 export type TableSummary = { number: number; state: TableState; orders: LiveOrder[]; guests: string; total: number; seatedAt: number | null };
 
-/* Every table, 1 to tableCount: its orders since it was last cleared, and whether it's free,
+/* the tables in use: 1 to tableCount, less the removed ones */
+export const tableNumbersInUse = ({ tableCount, removedTables }: Pick<TablesData, "tableCount" | "removedTables">) =>
+  Array.from({ length: tableCount }, (_, index) => index + 1).filter((number) => !removedTables.includes(number));
+
+/* Every table in use: its orders since it was last cleared, and whether it's free,
    waiting for food (an order not served yet) or eating (all served) */
-export function summariseTables({ orders, tableCount, clearedAt }: TablesData): TableSummary[] {
-  return Array.from({ length: tableCount }, (_, index) => {
-    const number = index + 1;
+export function summariseTables(data: TablesData): TableSummary[] {
+  const { orders, clearedAt } = data;
+  return tableNumbersInUse(data).map((number) => {
     const tableOrders = orders.filter((order) => order.table === number && order.placedAt > (clearedAt[number] ?? 0));
     const state: TableState = tableOrders.length === 0 ? "free" : tableOrders.some((order) => order.status !== "served") ? "ordering" : "eating";
     return {
@@ -37,11 +43,14 @@ export async function readTables(): Promise<TablesData> {
   const [orders, clearings, settings] = await Promise.all([
     readOrders((query) => query.gte("placed_at", todayStart)),
     readClearings(),
-    adminRead(supabase.from("cafe_settings").select("table_count").maybeSingle()),
+    adminRead(supabase.from("cafe_settings").select("*").maybeSingle()), // every column: removed_tables may not exist yet
   ]);
+  const row = settings as { table_count: number; removed_tables?: number[] } | null;
   return {
     orders,
-    tableCount: (settings as { table_count: number } | null)?.table_count ?? 0,
+    tableCount: row?.table_count ?? 0,
+    removedTables: row?.removed_tables ?? [],
+    canRemoveAnyTable: Array.isArray(row?.removed_tables),
     clearedAt: Object.fromEntries(clearings.map((row) => [row.table_number, Date.parse(row.cleared_at)])),
   };
 }
@@ -56,6 +65,43 @@ async function readClearings(): Promise<ClearingRow[]> {
       : explainSupabaseError(error));
   }
   return data as ClearingRow[];
+}
+
+/* Adding or removing tables. Each table's ordering link and QR code come from its number, so a new table gets them
+   by itself, and no table is ever renumbered: a removed number is kept free (removed_tables), so every other printed
+   sticker keeps working. Only owners and managers may change it. The live site picks it up within 30 seconds. */
+export const MAX_TABLES = 200; // the database allows table numbers up to 200
+
+/* the numbers "Add table" gives next: removed ones first (their old stickers work again), then new ones */
+export function nextTableNumbers(data: TablesData, count: number): number[] {
+  const reused = [...data.removedTables].sort((a, b) => a - b).slice(0, count);
+  const fresh = Array.from({ length: count - reused.length }, (_, index) => data.tableCount + index + 1);
+  return [...reused, ...fresh];
+}
+
+export async function addTables(data: TablesData, count: number): Promise<number[]> {
+  const numbers = nextTableNumbers(data, count);
+  const highest = Math.max(data.tableCount, ...numbers);
+  if (highest > MAX_TABLES) throw new AdminRequestError(`Table numbers can go up to ${MAX_TABLES}.`);
+  await saveTables(data, highest, data.removedTables.filter((number) => !numbers.includes(number)));
+  return numbers;
+}
+
+export async function removeTable(data: TablesData, tableNumber: number): Promise<void> {
+  if (tableNumbersInUse(data).length <= 1) throw new AdminRequestError("The café needs at least one table.");
+  let tableCount = data.tableCount;
+  let removed = [...data.removedTables, tableNumber];
+  if (tableNumber === tableCount) { // the last table: the count goes down, past any removed numbers just below it
+    while (removed.includes(tableCount)) { removed = removed.filter((number) => number !== tableCount); tableCount--; }
+  } else if (!data.canRemoveAnyTable) {
+    throw new AdminRequestError("To remove a table that isn't the last one, run supabase/migrations/010_removed-tables.sql in the Supabase SQL Editor first.");
+  }
+  await saveTables(data, tableCount, removed);
+}
+
+async function saveTables(data: TablesData, tableCount: number, removedTables: number[]) {
+  const change = data.canRemoveAnyTable ? { table_count: tableCount, removed_tables: [...removedTables].sort((a, b) => a - b) } : { table_count: tableCount };
+  await adminSave(needAdminSupabase().from("cafe_settings").update(change).eq("id", true).select("id"), { mustChangeRows: true });
 }
 
 /* Marks the table as cleared now (the database's clock). Any active staff member may do this. */

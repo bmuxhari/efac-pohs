@@ -1,6 +1,6 @@
 /* Demo only: the same answers as server/api.js, kept in this browser. No message is sent,
    and the café does not receive these orders. */
-import { findItem, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, PRIZES, priceOrder } from "./menu-data.js";
+import { findItem, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, PRIZES, priceOrder } from "./menu-data.js";
 const KEY = "kaapi-demo", FLOW = ["placed", "preparing", "ready", "served"];
 const fail = (status, msg) => { throw Object.assign(new Error(msg), { status }); };
 const load = () => { try { return moved(JSON.parse(localStorage.getItem(KEY))) || fresh(); } catch { return fresh(); } };
@@ -51,7 +51,7 @@ export function demoApi(path, body, headers) {
     case "orders post": {
       needUser();
       const table = Number(body.table);
-      if (!Number.isInteger(table) || table < 1 || table > TABLES) fail(400, "Please choose your table first.");
+      if (!isTable(table)) fail(400, "Please choose your table first.");
       const items = body.items.map(({ id, qty }) => ({ ...findItem(id), qty })).map(({ id, name, price, qty }) => ({ id, name, price, qty }));
       if (!items.length) fail(400, "Your order is empty.");
       const o = { id: crypto.getRandomValues(new Uint32Array(2)).join("-"), number: db.next++, phone: u.phone, name: u.name, table, items, ...priceOrder(items, u), status: "placed", createdAt: Date.now(), placedAt: Date.now() };
