@@ -54,7 +54,10 @@ export function createApi({ dev = false } = {}) {
   const whatsapp = Boolean(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID && env.WHATSAPP_TEMPLATE);
   const pin = env.KITCHEN_PIN || (allowDemo ? "1234" : "");
   if (!hasSupabase()) console.warn("[kaapi] SUPABASE_URL and SUPABASE_SECRET_KEY are missing from .env, so logins and orders won't work.");
-  const kot = createKitchenKotPrinter(env); // the kitchen ticket printer: on only when KOT_PRINTER_IP is set
+  // Kitchen tickets (KOT). This server prints them only when KOT_PRINTER_IP is set (a computer in the café).
+  // On Vercel the print helper in the café prints them: KOT_PRINTING=on there shows the kitchen whether each ticket has printed.
+  const kot = createKitchenKotPrinter(env);
+  const kotOn = kot.prints || env.KOT_PRINTING === "on";
 
   /* ---------- storage: Supabase ---------- */
   function db() {
@@ -139,7 +142,9 @@ export function createApi({ dev = false } = {}) {
   }
 
   /* ---------- customers and their logins ---------- */
-  const otps = new Map();
+  // the WhatsApp login code each phone is waiting to type in (login_codes, 008_live-server.sql).
+  // It is kept in Supabase, not in memory, because on Vercel each request can reach a different copy of the server.
+  const readCode = async (phone) => must(await db().from("login_codes").select("*").eq("phone", phone).maybeSingle(), "read login code");
   const cookieToken = (req) => /(?:^|;\s*)kaapi=([a-f0-9]{64})/.exec(req.headers.cookie || "")?.[1];
   async function currentUser(req) {
     const token = cookieToken(req);
@@ -244,24 +249,35 @@ export function createApi({ dev = false } = {}) {
       const name = String(body.name || "").trim().slice(0, 40), phone = readPhone(body.phone);
       if (name.length < 2) throw new Fail(400, "Please enter your name.");
       if (!whatsapp && !allowDemo) throw new Fail(503, "WhatsApp login isn't set up yet. Please ask our staff.");
-      const old = otps.get(phone);
-      if (old && Date.now() - old.sentAt < RESEND_WAIT) throw new Fail(429, "Please wait a few seconds before asking for another code.");
-      limit("otp" + phone, 5, 60 * MIN, "Too many codes requested. Please try again in an hour.");
+      const old = await readCode(phone), now = Date.now();
+      if (old && now - Date.parse(old.sent_at) < RESEND_WAIT) throw new Fail(429, "Please wait a few seconds before asking for another code.");
+      const sameHour = old && now - Date.parse(old.sends_since) < 60 * MIN;
+      if (sameHour && old.sends >= 5) throw new Fail(429, "Too many codes requested. Please try again in an hour.");
       limit("otpip" + req.socket.remoteAddress, 60, 60 * MIN, "Too many codes requested. Please try again later.");
       const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-      otps.set(phone, { hash: sha(phone + code), name, tries: 0, sentAt: Date.now() });
+      must(await db().from("login_codes").upsert({
+        phone, name, code_hash: sha(phone + code), tries: 0, sent_at: new Date(now).toISOString(),
+        sends: sameHour ? old.sends + 1 : 1, sends_since: sameHour ? old.sends_since : new Date(now).toISOString(),
+      }, { onConflict: "phone" }), "save login code");
       if (!whatsapp) return { sent: true, demoCode: code };
-      try { await sendWhatsApp(phone, code); } catch (e) { otps.delete(phone); throw e; }
+      try { await sendWhatsApp(phone, code); } catch (e) {
+        must(await db().from("login_codes").update({ code_hash: null, sent_at: new Date(0).toISOString() }).eq("phone", phone), "clear login code");
+        throw e;
+      }
       return { sent: true };
     },
 
     "POST /api/verify": async (req, body, res) => {
-      const phone = readPhone(body.phone), o = otps.get(phone);
-      if (!o || Date.now() - o.sentAt > OTP_LIFE) throw new Fail(400, "That code has expired. Please ask for a new one.");
+      const phone = readPhone(body.phone), o = await readCode(phone);
+      if (!o?.code_hash || Date.now() - Date.parse(o.sent_at) > OTP_LIFE) throw new Fail(400, "That code has expired. Please ask for a new one.");
       if (o.tries >= 5) throw new Fail(429, "Too many wrong tries. Please ask for a new code.");
-      o.tries++;
-      if (!same(o.hash, sha(phone + String(body.code || "")))) throw new Fail(400, "That code isn't right. Please check and try again.");
-      otps.delete(phone);
+      // count this try first; two tries sent at once can't both count as the same one
+      const counted = must(await db().from("login_codes").update({ tries: o.tries + 1 }).eq("phone", phone).eq("tries", o.tries).select("phone"), "count try");
+      if (!counted.length) throw new Fail(429, "Please wait a moment and try again.");
+      if (!same(o.code_hash, sha(phone + String(body.code || "")))) throw new Fail(400, "That code isn't right. Please check and try again.");
+      // a code works once
+      const used = must(await db().from("login_codes").update({ code_hash: null }).eq("phone", phone).eq("code_hash", o.code_hash).select("phone"), "use login code");
+      if (!used.length) throw new Fail(400, "That code has already been used. Please ask for a new one.");
       // new customers are added; returning ones keep their stars and get their name updated
       const u = must(await db().from("customers").upsert({ phone, name: o.name }, { onConflict: "phone" }).select(CUSTOMER_COLUMNS).single(), "save customer");
       const token = randomBytes(32).toString("hex"), now = new Date();
@@ -327,24 +343,27 @@ export function createApi({ dev = false } = {}) {
 
     "GET /api/kitchen": async (req) => {
       needPin(req);
-      // with a KOT printer, each order also says whether its ticket has printed (kot_printed_at, 007_kot-printing.sql)
-      const orders = must(await db().from("orders").select(ORDER_COLUMNS + (kot.on ? ", kot_printed_at" : ""))
+      // with KOT printing, each order also says whether its ticket has printed (007_kot-printing.sql, 008_live-server.sql)
+      const orders = must(await db().from("orders").select(ORDER_COLUMNS + (kotOn ? ", kot_printed_at, kot_requested_at" : ""))
         .not("placed_at", "is", null)
         .or("status.neq.served,and(prize.not.is.null,prize_given.is.false)")
         .order("created_at", { ascending: true }), "read kitchen orders");
+      // a ticket asked for over a minute ago and still not printed: the printer (or the print helper) isn't working
+      const stuck = orders.some((o) => !o.kot_printed_at && Date.now() - Date.parse(o.kot_requested_at) > MIN);
       return {
-        orders: orders.map((o) => ({ ...publicOrder(o), name: o.customer_name, ...(kot.on && { kotPrinted: Boolean(o.kot_printed_at) }) })),
-        printer: kot.health(),
+        orders: orders.map((o) => ({ ...publicOrder(o), name: o.customer_name, ...(kotOn && { kotPrinted: Boolean(o.kot_printed_at) }) })),
+        printer: kotOn ? { on: true, ok: kot.health().ok && !stuck } : { on: false },
       };
     },
-    "POST /api/kitchen-kot": async (req, body) => { // "Reprint KOT" on the kitchen screen
+    "POST /api/kitchen-kot": async (req, body) => { // "Reprint KOT" on the kitchen screen: back in the print queue
       needPin(req);
       const id = String(body.id || "");
-      if (!kot.on) throw new Fail(400, "No KOT printer is set up on the server.");
-      if (!UUID.test(id)) throw new Fail(400, "That order isn't there any more.");
-      let printed;
-      try { printed = await kot.reprint(id); } catch { throw new Fail(503, "The KOT printer isn't answering. Check it is on, has paper and is connected."); }
-      if (!printed) throw new Fail(400, "That order isn't there any more.");
+      if (!kotOn) throw new Fail(400, "KOT printing isn't set up on the server.");
+      const again = UUID.test(id) ? must(await db().from("orders")
+        .update({ kot_printed_at: null, kot_reprint: true, kot_requested_at: new Date().toISOString() })
+        .eq("id", id).not("placed_at", "is", null).select("id"), "reprint KOT") : [];
+      if (!again.length) throw new Fail(400, "That order isn't there any more.");
+      kot.nudge();
       return { ok: true };
     },
     "POST /api/kitchen": async (req, body) => {
@@ -369,6 +388,7 @@ export function createApi({ dev = false } = {}) {
     if (!/^application\/json/.test(req.headers["content-type"] || "")) throw new Fail(415, "Send JSON.");
     let text = "";
     for await (const chunk of req) { text += chunk; if (text.length > 20_000) throw new Fail(413, "Too large."); }
+    if (!text && req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) return req.body; // Vercel may have read it already
     try { const v = JSON.parse(text || "{}"); return v && typeof v === "object" ? v : {}; } catch { throw new Fail(400, "Bad JSON."); }
   }
 

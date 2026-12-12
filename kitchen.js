@@ -19,7 +19,7 @@ function login(msg = "") {
 async function load() {
   try {
     const { orders, printer } = await call();
-    const warn = printer?.on && !printer.ok ? `<p class="printer-warn" role="alert">The KOT printer isn't answering. Check it is switched on, has paper and its network cable is in. Tickets will print once it is back.</p>` : "";
+    const warn = printer?.on && !printer.ok ? `<p class="printer-warn" role="alert">KOTs aren't printing. Check the printer is switched on, has paper and its network cable is in, and that the print helper is running on the café computer. Tickets will print once it is back.</p>` : "";
     const told = Date.now() < note.until ? `<p class="printer-note" role="status">${esc(note.text)}</p>` : "";
     root.innerHTML = `<div class="head"><div><h1>Orders</h1><p>${orders.length ? `${orders.length} to look after. Updates by itself.` : "Nothing waiting. New orders will appear here."}</p></div></div>
       ${warn}${told}
@@ -46,7 +46,7 @@ root.addEventListener("click", async (e) => {
   if (k) {
     if (k.disabled) return;
     k.disabled = true; k.textContent = "Printing…";
-    try { await call({ id: k.dataset.kot }, "kitchen-kot"); note = { text: "KOT sent to the printer.", until: Date.now() + 6000 }; }
+    try { await call({ id: k.dataset.kot }, "kitchen-kot"); note = { text: "The KOT will print again in a few seconds.", until: Date.now() + 6000 }; }
     catch (err) { note = { text: err.message, until: Date.now() + 10000 }; }
     load();
     return;
