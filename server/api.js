@@ -229,9 +229,9 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
   }
 
   const routes = {
-    // until Supabase and WhatsApp are both set up, the pages run everything as the in-browser demo (demo-api.js):
-    // the login code shows on screen, and orders, stars and the kitchen screen live in that browser
-    "GET /api/config": () => ({ demo: !hasSupabase() || !whatsapp, demoOtp: demoLogin, pushKey: vapid ? publicKeyOf(vapid) : null }),
+    // demo: only with no Supabase do the pages run everything as the in-browser demo (demo-api.js), where orders stay in that browser.
+    // demoOtp: until WhatsApp is set up, the login code shows on screen, but orders still go to Supabase, the admin and the KOT printer
+    "GET /api/config": () => ({ demo: !hasSupabase(), demoOtp: demoLogin, pushKey: vapid ? publicKeyOf(vapid) : null }),
 
     /* this browser wants to hear about the customer's orders: up to 5 browsers each */
     "POST /api/push": async (req, body) => {
