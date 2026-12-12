@@ -273,7 +273,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     /* the admin panel calls this straight after staff move an order on, so the customer's notification goes out at once.
        It only sends news for steps already saved in the database, so calling it more often does no harm. */
     "POST /api/order-news": async (req) => {
-      limit("news" + req.socket.remoteAddress, 60, MIN, "Too many updates. Please wait a moment.");
+      limit("news" + clientIp(req), 60, MIN, "Too many updates. Please wait a moment.");
       await advanceOrders(true);
       return { ok: true };
     },
