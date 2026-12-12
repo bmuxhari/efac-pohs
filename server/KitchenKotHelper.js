@@ -4,6 +4,7 @@
    It needs in .env: SUPABASE_URL, SUPABASE_SECRET_KEY and KOT_PRINTER_IP (see .env.example).
    If this computer is off, ordering still works; the tickets print once it is back on. */
 import { existsSync } from "node:fs";
+import { createApi } from "./api.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
 import { hasSupabase } from "./supabase-client.js";
 
@@ -17,3 +18,7 @@ if (missing.length || !hasSupabase()) {
 
 console.log("\n  Kaapi KOT print helper. Keep this window open: new orders print here by themselves.\n  Press Ctrl+C to stop.\n");
 createKitchenKotPrinter(process.env, { keepAlive: true });
+// it also winds the order clock every 15 seconds: orders move on and customers get their alerts, even with the site closed.
+// Set the same VAPID_PRIVATE_KEY here as on Vercel, or the alerts can't be sent.
+if (!process.env.VAPID_PRIVATE_KEY) console.warn("  VAPID_PRIVATE_KEY is missing from .env, so order alerts won't be sent from here.\n");
+createApi({ clockOnly: true });

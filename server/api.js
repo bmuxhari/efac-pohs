@@ -4,7 +4,7 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
+import { keysFrom, makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
 import { MENU, findItem, ORDER_NEWS, stageOf, TABLES, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, priceOrder, applyMenu } from "../menu-data.js";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
@@ -47,7 +47,8 @@ const publicOrder = (o) => ({
   createdAt: time(o.created_at), placedAt: time(o.placed_at),
 });
 
-export function createApi({ dev = false } = {}) {
+// clockOnly: just the order clock and its alerts, with no KOT printing (the print helper prints on its own)
+export function createApi({ dev = false, clockOnly = false } = {}) {
   if (existsSync(".env")) process.loadEnvFile(".env");
   const env = process.env;
   const allowDemo = dev || env.DEMO_MODE === "true";
@@ -56,7 +57,7 @@ export function createApi({ dev = false } = {}) {
   if (!hasSupabase()) console.warn("[kaapi] SUPABASE_URL and SUPABASE_SECRET_KEY are missing from .env, so logins and orders won't work.");
   // Kitchen tickets (KOT). This server prints them only when KOT_PRINTER_IP is set (a computer in the café).
   // On Vercel the print helper in the café prints them: KOT_PRINTING=on there shows the kitchen whether each ticket has printed.
-  const kot = createKitchenKotPrinter(env);
+  const kot = clockOnly ? { prints: false, nudge() {}, health: () => ({ ok: true }) } : createKitchenKotPrinter(env);
   const kotOn = kot.prints || env.KOT_PRINTING === "on";
 
   /* ---------- storage: Supabase ---------- */
@@ -93,14 +94,19 @@ export function createApi({ dev = false } = {}) {
   const findOrder = async (filter, what) => must(await filter(db().from("orders").select(ORDER_COLUMNS)).maybeSingle(), what);
 
   /* ---------- push: tells a customer how their order is going, even with the site closed ----------
-     The site's key pair is kept in data/push-keys.json; browsers subscribed with it are kept in Supabase (008_push-and-delete.sql). */
+     The site's key is VAPID_PRIVATE_KEY (npm run push-key makes one). Every copy of the server, on Vercel and in the café,
+     must use the same key. Without it, a computer in the café keeps its own in data/push-keys.json; on Vercel alerts stay off.
+     The browsers that want alerts are kept in Supabase (009_push-and-delete.sql). */
   const keyFile = resolve(env.PUSH_KEYS_FILE || "data/push-keys.json");
-  const vapid = existsSync(keyFile) ? JSON.parse(readFileSync(keyFile, "utf8")) : makeKeys();
-  if (!existsSync(keyFile)) { mkdirSync(dirname(keyFile), { recursive: true }); writeFileSync(keyFile, JSON.stringify(vapid)); }
+  let vapid = null;
+  if (env.VAPID_PRIVATE_KEY) vapid = keysFrom(env.VAPID_PRIVATE_KEY);
+  else if (existsSync(keyFile)) vapid = JSON.parse(readFileSync(keyFile, "utf8"));
+  else if (!env.VERCEL) { vapid = makeKeys(); mkdirSync(dirname(keyFile), { recursive: true }); writeFileSync(keyFile, JSON.stringify(vapid)); }
+  else console.warn("[kaapi] VAPID_PRIVATE_KEY is missing, so order alerts are off. Run npm run push-key and add it to Vercel.");
   const pushFrom = env.VAPID_SUBJECT || "mailto:admin@localhost"; // set VAPID_SUBJECT in .env to the café's real email or site
-  const photoOf = (o) => { const m = o.items.map((i) => findItem(i.id)).find((m) => m && existsSync(resolve("public/images", m.img))); return m ? "/images/" + m.img : undefined; };
+  const photoOf = (o) => { const m = o.items.map((i) => findItem(i.id)).find((m) => m && !m.dish); return m ? "/images/" + m.img : undefined; };
   async function pushOrder(row) {
-    if (!row.customer_id || !ORDER_NEWS[row.status] || row.status === "placed") return;
+    if (!vapid || !row.customer_id || !ORDER_NEWS[row.status] || row.status === "placed") return;
     const subs = must(await db().from("customer_push").select("endpoint, p256dh, auth").eq("customer_id", row.customer_id), "read alerts");
     if (!subs.length) return;
     const o = publicOrder(row), [title, body] = ORDER_NEWS[o.status](o);
@@ -111,13 +117,15 @@ export function createApi({ dev = false } = {}) {
     }
   }
 
-  /* nobody moves orders on by hand, so every 15 seconds open orders move on by the clock (ORDER_TIMES in menu-data.js),
-     and their customers hear about it. The kitchen screen can still move an order on sooner. */
-  let ticking = false;
-  const tick = setInterval(async () => {
-    if (ticking || !hasSupabase()) return;
-    ticking = true;
-    try {
+  /* nobody moves orders on by hand, so open orders move on by the clock (ORDER_TIMES in menu-data.js), and their customers hear about it.
+     Vercel keeps no server running between requests, so the clock is wound by whatever asks: a customer's page checking their order,
+     the kitchen screen, and the KOT print helper in the café (every 15 seconds). A computer running npm start winds it itself.
+     The kitchen screen can still move an order on sooner. */
+  let lastTick = 0, ticking = null;
+  function advanceOrders() {
+    if (!hasSupabase() || Date.now() - lastTick < 10_000) return ticking || Promise.resolve();
+    lastTick = Date.now();
+    return (ticking ||= (async () => {
       const open = must(await db().from("orders").select(ORDER_COLUMNS + ", customer_id")
         .not("placed_at", "is", null).neq("status", "served")
         .gt("placed_at", new Date(Date.now() - DAY).toISOString()), "read open orders");
@@ -127,10 +135,9 @@ export function createApi({ dev = false } = {}) {
         const moved = must(await db().from("orders").update({ status }).eq("id", row.id).eq("status", row.status).select("id"), "move order on");
         if (moved.length) await pushOrder({ ...row, status });
       }
-    } catch (e) { if (!(e instanceof Fail)) console.error("[kaapi] order clock:", e.message); }
-    finally { ticking = false; }
-  }, 15_000);
-  tick.unref?.();
+    })().catch((e) => { if (!(e instanceof Fail)) console.error("[kaapi] order clock:", e.message); }).finally(() => { ticking = null; }));
+  }
+  if (!env.VERCEL) setInterval(advanceOrders, 15_000).unref?.();
 
   /* ---------- rate limits (memory) ---------- */
   const hits = new Map();
@@ -220,7 +227,7 @@ export function createApi({ dev = false } = {}) {
   }
 
   const routes = {
-    "GET /api/config": () => ({ demoOtp: !whatsapp && allowDemo, pushKey: publicKeyOf(vapid) }),
+    "GET /api/config": () => ({ demoOtp: !whatsapp && allowDemo, pushKey: vapid ? publicKeyOf(vapid) : null }),
 
     /* this browser wants to hear about the customer's orders: up to 5 browsers each */
     "POST /api/push": async (req, body) => {
@@ -298,6 +305,7 @@ export function createApi({ dev = false } = {}) {
 
     "GET /api/orders": async (req) => {
       const u = await needUser(req);
+      await advanceOrders();
       const orders = must(await db().from("orders").select(ORDER_COLUMNS)
         .eq("customer_id", u.id).not("placed_at", "is", null)
         .order("created_at", { ascending: false }).limit(10), "read orders");
@@ -343,6 +351,7 @@ export function createApi({ dev = false } = {}) {
 
     "GET /api/kitchen": async (req) => {
       needPin(req);
+      await advanceOrders();
       // with KOT printing, each order also says whether its ticket has printed (007_kot-printing.sql, 008_live-server.sql)
       const orders = must(await db().from("orders").select(ORDER_COLUMNS + (kotOn ? ", kot_printed_at, kot_requested_at" : ""))
         .not("placed_at", "is", null)
@@ -392,7 +401,7 @@ export function createApi({ dev = false } = {}) {
     try { const v = JSON.parse(text || "{}"); return v && typeof v === "object" ? v : {}; } catch { throw new Fail(400, "Bad JSON."); }
   }
 
-  return async function api(req, res, next) {
+  return Object.assign(async function api(req, res, next) {
     const path = (req.url || "").split("?")[0];
     if (!path.startsWith("/api/")) return next();
     res.setHeader("Content-Type", "application/json");
@@ -407,5 +416,5 @@ export function createApi({ dev = false } = {}) {
       res.statusCode = e.status || 500;
       res.end(JSON.stringify({ error: e instanceof Fail ? e.message : "Something went wrong. Please try again." }));
     }
-  };
+  }, { advanceOrders });
 }

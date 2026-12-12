@@ -20,6 +20,12 @@ export function makeKeys() {
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   return privateKey.export({ format: "jwk" });
 }
+/* the key from VAPID_PRIVATE_KEY: its private part, base64url. The public part is worked out from it. */
+export function keysFrom(d) {
+  const ecdh = createECDH("prime256v1"); ecdh.setPrivateKey(unb64u(d));
+  const pub = ecdh.getPublicKey();
+  return { kty: "EC", crv: "P-256", d: b64u(unb64u(d)), x: b64u(pub.subarray(1, 33)), y: b64u(pub.subarray(33)) };
+}
 export const publicKeyOf = (jwk) => b64u(Buffer.concat([Buffer.from([4]), unb64u(jwk.x), unb64u(jwk.y)]));
 
 function vapidHeader(endpoint, jwk, subject) {

@@ -10,7 +10,8 @@
     "start": "node server/index.js",
     "kot-helper": "node server/KitchenKotHelper.js",
     "supabase:check": "node server/supabase-check.js",
-    "supabase:seed-menu": "node server/supabase-seed-menu.js"
+    "supabase:seed-menu": "node server/supabase-seed-menu.js",
+    "push-key": "node server/push-key.js"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",

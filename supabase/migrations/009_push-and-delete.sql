@@ -1,5 +1,5 @@
 -- Kaapi: order alerts (web push) and customers deleting their own account.
--- Run once in Supabase > SQL Editor, after 007_kot-printing.sql.
+-- Run once in Supabase > SQL Editor, after 008_live-server.sql.
 
 -- ---------------------------------------------------------------------------
 -- customer_push: the browsers that want a notification when a customer's order moves on.
