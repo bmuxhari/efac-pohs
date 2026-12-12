@@ -312,7 +312,7 @@ const views = {
     const flow = [["placed", "Order placed", "We've got it. Our baristas start in a moment."], ["preparing", "Being prepared", "Made fresh for you, about 10 mins to go."], ["ready", "Ready", `On its way to table ${o.table}.`]];
     const at = o.status === "served" ? 3 : flow.findIndex(([s]) => s === o.status);
     const title = ["Thank you, your order is placed", "We're making it now", "Your order is ready", "Enjoy your order"][at];
-    return `<div class="narrow"><div><h1>${title}</h1><p class="lede">Here's your bill. Your order will be served within 10–15 mins.</p></div>
+    return `<div class="narrow"><div><h1>${title}</h1><p class="lede">Here's your bill.</p></div>
       ${earnedNote(o)}
       ${billSlip(o)}
       ${spinCard(o)}
