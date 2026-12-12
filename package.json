@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview --open",
     "start": "node server/index.js",
+    "kot-helper": "node server/KitchenKotHelper.js",
     "supabase:check": "node server/supabase-check.js",
     "supabase:seed-menu": "node server/supabase-seed-menu.js"
   },

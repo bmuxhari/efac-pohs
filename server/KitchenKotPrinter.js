@@ -1,19 +1,23 @@
-/* Prints each new order's kitchen ticket (KOT) on the kitchen's LAN printer (an Essae, or any ESC/POS printer).
-   It is on only when KOT_PRINTER_IP is set in .env, and the server must be on the café's own network.
+/* Prints kitchen tickets (KOT) on the kitchen's LAN printer (an Essae, or any ESC/POS printer).
+   It prints only where KOT_PRINTER_IP is set, on a computer inside the café, on the same network as the printer:
+   the print helper (npm run kot-helper, server/KitchenKotHelper.js), or npm start / npm run dev run there.
+   The live site on Vercel never prints: it can't reach a printer inside the café.
 
-   A LAN receipt printer takes a ticket as plain bytes on port 9100. Every few seconds, and right after
-   an order is placed, the server looks for orders whose ticket hasn't printed (orders.kot_printed_at is empty,
-   supabase/migrations/007_kot-printing.sql), marks one as printed and sends it. If the printer doesn't take it,
-   the mark comes off again, so the ticket prints once the printer is back on. Each order prints once, even with
-   two servers running, because only the one that marks the order first prints it. */
+   The print queue is in Supabase (supabase/migrations/007_kot-printing.sql and 008_live-server.sql):
+   an order whose kot_printed_at is empty is waiting for its ticket. Placing an order puts it in the queue,
+   and "Reprint KOT" puts it back (with kot_reprint, so the ticket says REPRINT).
+   Every few seconds the printer looks for waiting tickets, marks one as printed and sends it to port 9100,
+   which is how LAN receipt printers take print jobs. If the printer doesn't take it, the mark comes off again
+   and it prints once the printer is back. Two computers printing at once never print a ticket twice,
+   because only the one that marks the order first prints it. */
 import { Socket } from "node:net";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { kitchenKotTicket } from "./KitchenKotTicket.js";
 
 const LOOK_EVERY = 4000;           // how often to check for tickets still to print
 const SEND_TIMEOUT = 8000;         // a printer that hasn't answered by then is off or unreachable
-const KEEP_TRYING = 12 * 3600_000; // an order still unprinted after 12 hours is left (reprint it by hand)
-const KOT_COLUMNS = "id, order_number, customer_name, table_number, free_drink_name, prize, placed_at, order_items(id, menu_item_id, item_name, quantity)";
+const KEEP_TRYING = 12 * 3600_000; // a ticket still unprinted 12 hours after it was asked for is left
+const KOT_COLUMNS = "id, order_number, customer_name, table_number, free_drink_name, prize, placed_at, kot_reprint, order_items(id, menu_item_id, item_name, quantity)";
 
 /* sends the bytes to host:port, the way LAN receipt printers take print jobs */
 export function sendToKotPrinter(host, port, bytes) {
@@ -34,20 +38,15 @@ const kotOrder = (o) => ({
   freeDrink: o.free_drink_name ? { name: o.free_drink_name } : null, prize: o.prize,
 });
 
-export function createKitchenKotPrinter(env = process.env) {
+/* keepAlive: keep the program running for the printer alone (the print helper); a web server runs anyway */
+export function createKitchenKotPrinter(env = process.env, { keepAlive = false } = {}) {
   const host = String(env.KOT_PRINTER_IP || "").trim();
-  if (!host) {
-    return {
-      on: false, nudge() {}, health: () => ({ on: false }),
-      reprint: async () => { throw new Error("No KOT printer is set up. Add KOT_PRINTER_IP to .env."); },
-    };
-  }
+  if (!host) return { prints: false, nudge() {}, health: () => ({ ok: true }) };
   const port = Number(env.KOT_PRINTER_PORT) || 9100;
   const ticket = { cafeName: env.KOT_CAFE_NAME || "Social Crust", width: env.KOT_PAPER_WIDTH === "58" ? 32 : 48 };
-  const send = (o, reprint = false) => sendToKotPrinter(host, port, kitchenKotTicket(kotOrder(o), { ...ticket, reprint }));
 
   let problem = "", busy = false, again = false;
-  const fine = () => { if (problem) console.log("[kaapi] KOT printer is working again."); problem = ""; };
+  const fine = (what) => { if (problem) console.log("[kaapi] KOT printer is working again."); problem = ""; if (what) console.log(`[kaapi] KOT printed: ${what}`); };
   const trouble = (what, e) => {
     const msg = `${what}: ${e.message || e}`;
     if (msg !== problem) console.error(`[kaapi] KOT printer (${host}:${port}) ${msg}`); // once, not every few seconds
@@ -55,29 +54,29 @@ export function createKitchenKotPrinter(env = process.env) {
   };
 
   async function printWaiting() {
-    if (!hasSupabase()) return;
+    if (!hasSupabase()) return trouble("can't read orders", "SUPABASE_URL and SUPABASE_SECRET_KEY are missing from .env");
     const db = getSupabase();
     const { data: waiting, error } = await db.from("orders").select(KOT_COLUMNS)
       .not("placed_at", "is", null).is("kot_printed_at", null)
-      .gte("placed_at", new Date(Date.now() - KEEP_TRYING).toISOString())
-      .order("placed_at", { ascending: true }).limit(10);
-    if (error) return trouble("can't read orders (has 007_kot-printing.sql been run in Supabase?)", error);
+      .gte("kot_requested_at", new Date(Date.now() - KEEP_TRYING).toISOString())
+      .order("kot_requested_at", { ascending: true }).limit(10);
+    if (error) return trouble("can't read orders (have 007_kot-printing.sql and 008_live-server.sql been run in Supabase?)", error);
     for (const o of waiting) {
-      const { data: mine, error: markError } = await db.from("orders").update({ kot_printed_at: new Date().toISOString() })
+      const { data: mine, error: markError } = await db.from("orders").update({ kot_printed_at: new Date().toISOString(), kot_reprint: false })
         .eq("id", o.id).is("kot_printed_at", null).select("id");
       if (markError) return trouble("can't mark an order printed", markError);
-      if (!mine.length) continue; // another server printed it
+      if (!mine.length) continue; // another computer printed it
       try {
-        await send(o);
-        fine();
+        await sendToKotPrinter(host, port, kitchenKotTicket(kotOrder(o), { ...ticket, reprint: o.kot_reprint }));
+        fine(`#${o.order_number}, table ${o.table_number}${o.kot_reprint ? " (reprint)" : ""}`);
       } catch (e) {
-        await db.from("orders").update({ kot_printed_at: null }).eq("id", o.id); // try again on the next look
+        await db.from("orders").update({ kot_printed_at: null, kot_reprint: o.kot_reprint }).eq("id", o.id); // try again on the next look
         return trouble("isn't taking tickets", e);
       }
     }
   }
 
-  // looks for tickets now; a look already running looks again when it ends, so no order waits for the next round
+  // looks for tickets now; a look already running looks again when it ends, so no ticket waits for the next round
   function nudge() {
     if (busy) { again = true; return; }
     busy = true;
@@ -85,22 +84,10 @@ export function createKitchenKotPrinter(env = process.env) {
       do { again = false; await printWaiting().catch((e) => trouble("failed", e)); } while (again);
     })().finally(() => { busy = false; });
   }
-  setInterval(nudge, LOOK_EVERY).unref();
+  const timer = setInterval(nudge, LOOK_EVERY);
+  if (!keepAlive) timer.unref();
   nudge();
   console.log(`[kaapi] KOT printer on: ${host}:${port}`);
 
-  return {
-    on: true,
-    nudge,
-    health: () => ({ on: true, ok: !problem }),
-    /* prints the ticket again, marked REPRINT (the kitchen screen's "Reprint KOT") */
-    async reprint(id) {
-      const { data: o, error } = await getSupabase().from("orders").select(KOT_COLUMNS).eq("id", id).not("placed_at", "is", null).maybeSingle();
-      if (error) throw error;
-      if (!o) return false;
-      try { await send(o, true); fine(); } catch (e) { trouble("isn't taking tickets", e); throw e; }
-      await getSupabase().from("orders").update({ kot_printed_at: new Date().toISOString() }).eq("id", id).is("kot_printed_at", null);
-      return true;
-    },
-  };
+  return { prints: true, nudge, health: () => ({ ok: !problem }) };
 }
