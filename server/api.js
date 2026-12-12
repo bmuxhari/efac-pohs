@@ -143,6 +143,9 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
 
   /* ---------- rate limits (memory) ---------- */
   const hits = new Map();
+  // who is asking, for the limits. On Vercel the connection is gone once the request is read, and Vercel itself
+  // sets x-real-ip (a visitor can't fake it there). Elsewhere the header could be faked, so the connection is used.
+  const clientIp = (req) => (env.VERCEL && req.headers["x-real-ip"]) || req.socket?.remoteAddress || "unknown";
   function limit(key, max, windowMs, msg) {
     const now = Date.now(), list = (hits.get(key) || []).filter((t) => now - t < windowMs);
     if (list.length >= max) throw new Fail(429, msg);
@@ -220,7 +223,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
 
   function needPin(req) {
     if (!pin) throw new Fail(503, "Set KITCHEN_PIN on the server first.");
-    const key = "pin" + req.socket.remoteAddress;
+    const key = "pin" + clientIp(req);
     if ((hits.get(key) || []).filter((t) => Date.now() - t < 10 * MIN).length >= 10) throw new Fail(429, "Too many wrong PINs. Wait 10 minutes.");
     if (!same(req.headers["x-kitchen-pin"] || "", pin)) {
       limit(key, 10, 10 * MIN, "Too many wrong PINs. Wait 10 minutes.");
@@ -263,7 +266,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       if (old && now - Date.parse(old.sent_at) < RESEND_WAIT) throw new Fail(429, "Please wait a few seconds before asking for another code.");
       const sameHour = old && now - Date.parse(old.sends_since) < 60 * MIN;
       if (sameHour && old.sends >= 5) throw new Fail(429, "Too many codes requested. Please try again in an hour.");
-      limit("otpip" + req.socket.remoteAddress, 60, 60 * MIN, "Too many codes requested. Please try again later.");
+      limit("otpip" + clientIp(req), 60, 60 * MIN, "Too many codes requested. Please try again later.");
       const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
       must(await db().from("login_codes").upsert({
         phone, name, code_hash: sha(phone + code), tries: 0, sent_at: new Date(now).toISOString(),
