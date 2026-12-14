@@ -13,6 +13,8 @@ const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").match
 /* ================= Popular drinks ================= */
 let user = null; // the logged-in customer, once we know
 const drinksGrid = $("#drinksGrid");
+/* "Add"; once it's in the cart: − 1 + and a "View cart" button */
+const drinkBuy = (d, qty) => buyButton(d, qty) + (qty ? `<a class="drink-card-view-cart-link" href="orders.html#cart">View cart</a>` : "");
 const drinkCard = (d, i) => `
     <article class="dcard" style="--i:${i % 4}">
       <div class="dcard__img">
@@ -22,7 +24,7 @@ const drinkCard = (d, i) => `
       ${d.desc ? `<p>${d.desc}</p>` : ""}
       <div class="dcard__foot">
         <div><b>₹${d.price}</b></div>
-        <div class="buy" data-buy="${d.id}">${buyButton(d, user && getCart()[d.id])}</div>
+        <div class="buy" data-buy="${d.id}">${drinkBuy(d, user && getCart()[d.id])}</div>
       </div>
     </article>`;
 function paintMenu() {
@@ -47,7 +49,7 @@ let customer;
 function paintBuy(id) {
   const cart = getCart();
   $$(id ? `[data-buy="${id}"]` : "[data-buy]").forEach((box) => {
-    box.innerHTML = buyButton(MENU.find((m) => m.id === box.dataset.buy), user && cart[box.dataset.buy]);
+    box.innerHTML = drinkBuy(MENU.find((m) => m.id === box.dataset.buy), user && cart[box.dataset.buy]);
   });
   paintCart(cart);
 }
