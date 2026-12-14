@@ -9,7 +9,7 @@ const answer = ({ data, error }, table) => {
 export async function readMenuFromSupabase(supabase) {
   const [categoryRows, itemRows, addOnRows, settings, offerRows, prizeRows] = await Promise.all([
     supabase.from("menu_categories").select("id, name, cover_item_id, sort_order").order("sort_order").order("id").then((r) => answer(r, "menu_categories")),
-    supabase.from("menu_items").select("id, category_id, name, note, price, photo_path, is_available, popular_rank, sort_order").order("sort_order").order("id").then((r) => answer(r, "menu_items")),
+    supabase.from("menu_items").select("id, category_id, name, note, price, photo_path, is_available, has_add_ons, popular_rank, sort_order").order("sort_order").order("id").then((r) => answer(r, "menu_items")),
     supabase.from("menu_add_on_rules").select("category_id, add_on_item_id, sort_order").order("sort_order").then((r) => answer(r, "menu_add_on_rules")),
     // every column, so the site keeps working before 010_removed-tables.sql has been run (no removed_tables yet)
     supabase.from("cafe_settings").select("*").maybeSingle().then((r) => answer(r, "cafe_settings")),
@@ -22,7 +22,8 @@ export async function readMenuFromSupabase(supabase) {
   const items = itemRows
     .filter((i) => i.is_available && categoryOrder.has(i.category_id))
     .sort((a, b) => categoryOrder.get(a.category_id) - categoryOrder.get(b.category_id) || a.sort_order - b.sort_order)
-    .map((i) => ({ id: i.id, cat: i.category_id, name: i.name, desc: i.note, price: i.price, img: i.photo_path || `menu/${i.id}.jpg` }));
+    .map((i) => ({ id: i.id, cat: i.category_id, name: i.name, desc: i.note, price: i.price, img: i.photo_path || `menu/${i.id}.jpg`,
+      ...(i.has_add_ons === false ? { noAddOns: true } : {}) })); // add-ons switched off for this item (migration 008)
   if (!items.length) throw new Error("menu_items has nothing on sale. Run npm run supabase:seed-menu, or mark items available.");
   const onSale = new Set(items.map((i) => i.id));
 

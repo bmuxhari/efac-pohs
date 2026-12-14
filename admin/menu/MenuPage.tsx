@@ -237,6 +237,7 @@ function MenuEditor({ menu, reload, searchText }: { menu: MenuData; reload: () =
         <MenuItemModal
           item={itemBeingEdited === "new" ? null : itemBeingEdited}
           categories={categories}
+          addOnsByCategory={menu.addOnsByCategory}
           existingIds={items.map((item) => item.id)}
           isSaving={Boolean(busyKey)}
           onSave={saveItem}
