@@ -2,7 +2,7 @@
    guests leave, and each table's ordering link (orders.html?table=N), which goes on the QR sticker.
    Fetched again every 10 seconds, so a new order or another device clearing a table shows up by itself. */
 import { useEffect, useState } from "react";
-import { Armchair, Copy, ExternalLink, Hourglass, Link2, Plus, Printer, QrCode, ReceiptIndianRupee, Trash2, Utensils } from "lucide-react";
+import { Armchair, Copy, ExternalLink, Hourglass, Link2, Plus, Printer, QrCode, ReceiptIndianRupee, Trash2, Utensils, type LucideIcon } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
@@ -31,6 +31,23 @@ const TABLE_STATE_TEXT: Record<TableState, { label: string; tone: "grey" | "oran
   eating: { label: "Eating", tone: "sage" },
 };
 const STEP_TEXT = { placed: "New", preparing: "Preparing", ready: "Ready", served: "Served" };
+
+/* the buttons in one cell of the ordering-links table (QR, Download, Link or Remove) */
+type LinkAction = { label: string; title: string; Icon: LucideIcon; onClick: () => void; isRemove?: boolean };
+function linkActions(actions: LinkAction[]) {
+  return (
+    <div className={styles["link-actions"]}>
+      {actions.map(({ label, title, Icon, onClick, isRemove }) => (
+        <AdminButton
+          key={label} variant="secondary" isSmall Icon={Icon} title={title} aria-label={title} onClick={onClick}
+          className={isRemove ? styles["link-action-remove"] : ""}
+        >
+          <span className={styles["link-action-label"]}>{label}</span>
+        </AdminButton>
+      ))}
+    </div>
+  );
+}
 
 function minutesSince(time: number, now: number) {
   const minutes = Math.max(0, Math.floor((now - time) / 60_000));
@@ -234,27 +251,27 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
           emptyMessage="No tables."
           columns={[
             { key: "table", header: "Table", isMainColumn: true, render: (table) => <b>Table {table.number}</b> },
-            { key: "link", header: "Link", render: (table) => <code className={styles["table-link-text"]}>{orderLinkFor(table.number).replace(/^https?:\/\//, "")}</code> },
+            // one kind of option per column, each with its heading; on smaller screens the buttons show as icons, named on hover
             {
-              // the options sit in the row itself; on smaller screens they show as icons, named on hover
-              key: "qr-and-link", header: "QR & link", align: "end", render: (table) => (
-                <div className={styles["link-actions"]}>
-                  {[
-                    { label: "View QR", title: `View the QR for table ${table.number}`, Icon: QrCode, onClick: () => showQr([table.number], "view") },
-                    { label: "Print", title: `Print the QR sticker for table ${table.number}`, Icon: Printer, onClick: () => showQr([table.number], "print") },
-                    { label: "Copy link", title: `Copy the ordering link for table ${table.number}`, Icon: Copy, onClick: () => copyLink(table.number) },
-                    { label: "Open page", title: `Open the ordering page for table ${table.number}`, Icon: ExternalLink, onClick: () => window.open(orderLinkFor(table.number), "_blank", "noopener") },
-                    { label: "Remove", title: `Remove table ${table.number}`, Icon: Trash2, onClick: () => setTableToRemove(table), isRemove: true },
-                  ].map(({ label, title, Icon, onClick, isRemove }) => (
-                    <AdminButton
-                      key={label} variant="secondary" isSmall Icon={Icon} title={title} aria-label={title} onClick={onClick}
-                      className={isRemove ? styles["link-action-remove"] : ""}
-                    >
-                      <span className={styles["link-action-label"]}>{label}</span>
-                    </AdminButton>
-                  ))}
-                </div>
-              ),
+              key: "qr", header: "QR", render: (table) => linkActions([
+                { label: "View QR", title: `View the QR for table ${table.number}`, Icon: QrCode, onClick: () => showQr([table.number], "view") },
+              ]),
+            },
+            {
+              key: "download", header: "Download", render: (table) => linkActions([
+                { label: "Sticker PDF", title: `Print or save the QR sticker for table ${table.number} as a PDF`, Icon: Printer, onClick: () => showQr([table.number], "print") },
+              ]),
+            },
+            {
+              key: "link", header: "Link", render: (table) => linkActions([
+                { label: "Copy", title: `Copy the ordering link for table ${table.number}`, Icon: Copy, onClick: () => copyLink(table.number) },
+                { label: "Open page", title: `Open the ordering page for table ${table.number}`, Icon: ExternalLink, onClick: () => window.open(orderLinkFor(table.number), "_blank", "noopener") },
+              ]),
+            },
+            {
+              key: "remove", header: "Remove", align: "end", render: (table) => linkActions([
+                { label: "Remove", title: `Remove table ${table.number}`, Icon: Trash2, onClick: () => setTableToRemove(table), isRemove: true },
+              ]),
             },
           ]}
         />
