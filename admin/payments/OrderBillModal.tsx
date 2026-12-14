@@ -19,6 +19,7 @@ export function OrderBillModal({ order, onClose }: { order: HistoryOrder; onClos
       </ul>
       <dl className={styles["bill-sum-list"]}>
         <div><dt>Items</dt><dd>{rupees(order.subtotal)}</dd></div>
+        {(order.drinkOff ?? 0) > 0 && <div><dt>Free drink{order.freeDrinkName ? ` (${order.freeDrinkName})` : ""}</dt><dd>− {rupees(order.drinkOff!)}</dd></div>}
         {order.discount > 0 && <div><dt>{order.usedReward ? `Star reward (${order.percent}% off)` : `Offer (${order.percent}% off)`}</dt><dd>− {rupees(order.discount)}</dd></div>}
         <div className={styles["bill-total-row"]}><dt>Total</dt><dd>{rupees(order.total)}</dd></div>
         <div><dt>Paid</dt><dd>{order.paymentStatus === "waiting" ? "Not yet" : `By ${order.paymentMethod}`}</dd></div>

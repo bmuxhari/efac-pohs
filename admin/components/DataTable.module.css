@@ -11,6 +11,7 @@
 .data-table tbody tr:hover { background: var(--admin-warm-white); }
 .data-table tbody tr:last-child td { border-bottom: 0; }
 .data-table-cell-end { text-align: right !important; font-variant-numeric: tabular-nums; }
+.data-table-cell-center { text-align: center !important; }
 .data-table-actions-cell { width: 1%; text-align: right; }
 .data-table-row-highlighted { background: #fdf0e3; }
 .data-table-row-highlighted:hover { background: #fbe8d6 !important; }
@@ -34,7 +35,7 @@
   .data-table tbody tr { position: relative; padding: var(--space-12) var(--space-16); border: 1px solid var(--admin-line); border-radius: 14px; background: var(--admin-warm-white); }
   .data-table td { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); padding: var(--space-4) 0; border: 0; text-align: right; white-space: normal; }
   .data-table td::before { content: attr(data-label); flex: none; font-size: var(--text-small-size); font-weight: var(--weight-semibold); color: var(--admin-text-muted); text-align: left; }
-  .data-table-cell-end { text-align: right; }
+  .data-table-cell-end, .data-table-cell-center { text-align: right !important; }
   .data-table .data-table-main-cell { display: block; padding: 0 calc(var(--space-32) + var(--space-8)) var(--space-8) 0; margin-bottom: var(--space-4); border-bottom: 1px dashed var(--admin-line); text-align: left; font-size: var(--text-body-size); }
   .data-table .data-table-main-cell::before { display: none; }
   .data-table .data-table-actions-cell { position: absolute; top: .55rem; right: .55rem; width: auto; padding: 0; }

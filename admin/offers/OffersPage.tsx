@@ -100,7 +100,7 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
             { key: "when", header: "When", render: (offer) => `Order of ${rupees(offer.minSpend)} or more` },
             { key: "used", header: "Used this month", align: "end", render: (offer) => ordersThisMonth.filter((order) => !order.usedReward && order.percent === offer.percent).length },
             {
-              key: "on", header: "On / off", render: (offer) => (
+              key: "on", header: "On / off", align: "center", render: (offer) => (
                 <ToggleSwitch
                   isOn={offer.isOn} label={`${offer.percent}% off offer on`} onText="On" offText="Off"
                   isDisabled={!canEdit || busyKey === `offer-on-${offer.id}`}

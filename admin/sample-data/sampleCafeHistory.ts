@@ -16,6 +16,8 @@ export type HistoryOrder = {
   customerName: string;
   items: HistoryOrderItem[];
   subtotal: number;
+  freeDrinkName?: string | null; // real bills: the drink that came off with drink stars
+  drinkOff?: number;
   percent: number;
   usedReward: boolean;
   discount: number;

@@ -154,7 +154,7 @@ export function ReportsPage() {
           rowKey={(item) => item.name}
           emptyMessage="No sales in this period yet."
           columns={[
-            { key: "rank", header: "#", render: (item) => topItems.indexOf(item) + 1 },
+            { key: "rank", header: "#", align: "center", render: (item) => topItems.indexOf(item) + 1 },
             { key: "item", header: "Item", isMainColumn: true, render: (item) => <b>{item.name}</b> },
             { key: "category", header: "Category", render: (item) => categoryLabel(item.category) },
             { key: "sold", header: "Sold", align: "end", render: (item) => item.sold },

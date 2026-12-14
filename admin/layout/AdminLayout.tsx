@@ -1,8 +1,10 @@
 /* The frame every admin page sits in: the side menu, the page title row, then the page itself. */
 import { useEffect, useState, type ReactNode } from "react";
-import { Bell, Menu, Search } from "lucide-react";
+import { Bell, BellRing, Menu, Search } from "lucide-react";
 import { AdminSidebar, BrandLogo, type AdminPageKey } from "./AdminSidebar";
 import { PageHeaderActionsSpot } from "./PageHeaderActions";
+import { useAdminOrderAlerts } from "./useAdminOrderAlerts";
+import { useAdminToast } from "../components/useAdminToast";
 import type { StaffMember } from "../supabase/useAdminSession";
 import styles from "./AdminLayout.module.css";
 
@@ -24,6 +26,28 @@ export function AdminLayout({
   const [isPhoneMenuOpen, setIsPhoneMenuOpen] = useState(false);
   const closePhoneMenu = () => setIsPhoneMenuOpen(false);
   const [headerActionsSpot, setHeaderActionsSpot] = useState<HTMLDivElement | null>(null); // where the page's main button goes
+  const orderAlerts = useAdminOrderAlerts();
+  const { toast, showToast } = useAdminToast();
+  const isAlertsOn = orderAlerts.state === "on";
+  const bellLabel = isAlertsOn ? "New-order alerts are on. Turn them off on this device" : "Turn on new-order alerts on this device";
+  const toggleAlerts = async () => {
+    const result = await orderAlerts.toggle();
+    showToast(result.text, result.isError ? "error" : "done");
+  };
+  // the bell: rings (and shows a dot) while this device gets an alert for every new order
+  const bellButton = (extraClass = "") => (
+    <button
+      type="button"
+      className={`${styles["round-icon-button"]} ${extraClass} ${isAlertsOn ? styles["bell-button-on"] : ""}`}
+      aria-label={bellLabel}
+      title={bellLabel}
+      aria-pressed={isAlertsOn}
+      disabled={orderAlerts.state === "busy" || orderAlerts.state === "checking"}
+      onClick={() => void toggleAlerts()}
+    >
+      {isAlertsOn ? <BellRing aria-hidden="true" strokeWidth={1.8} /> : <Bell aria-hidden="true" strokeWidth={1.8} />}
+    </button>
+  );
 
   // While the phone menu is open: Esc closes it and the page behind does not scroll
   useEffect(() => {
@@ -58,9 +82,7 @@ export function AdminLayout({
             <span className={styles["phone-top-bar-badge"]}><BrandLogo /></span>
             Social Crust
           </a>
-          <button type="button" className={styles["round-icon-button"]} aria-label="Notifications">
-            <Bell aria-hidden="true" strokeWidth={1.8} />
-          </button>
+          {bellButton()}
         </header>
 
         <main className={styles["admin-page"]}>
@@ -82,13 +104,12 @@ export function AdminLayout({
                   />
                 </label>
               )}
-              <button type="button" className={`${styles["round-icon-button"]} ${styles["header-bell-button"]}`} aria-label="Notifications">
-                <Bell aria-hidden="true" strokeWidth={1.8} />
-              </button>
+              {bellButton(styles["header-bell-button"])}
               <div ref={setHeaderActionsSpot} className={styles["page-header-actions"]} />
             </div>
           </div>
           <PageHeaderActionsSpot.Provider value={headerActionsSpot}>{children}</PageHeaderActionsSpot.Provider>
+          {toast}
         </main>
       </div>
     </div>

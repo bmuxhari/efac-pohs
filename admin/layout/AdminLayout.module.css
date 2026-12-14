@@ -32,6 +32,10 @@
 }
 .round-icon-button svg { width: 20px; height: 20px; }
 .round-icon-button:hover { background: var(--admin-sage-light); }
+.round-icon-button:disabled { opacity: .6; cursor: default; }
+/* the bell while new-order alerts are on for this device: green, with a small dot */
+.bell-button-on { position: relative; background: var(--admin-sage-light); color: var(--admin-green); border-color: rgba(62, 90, 68, .35); }
+.bell-button-on::after { content: ""; position: absolute; top: 9px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--admin-orange, #e8772e); box-shadow: 0 0 0 2px var(--admin-cream-card); }
 
 /* Phone: a top bar with the menu button; the title row stacks */
 .phone-top-bar { display: none; }

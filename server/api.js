@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { keysFrom, makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
-import { MENU, findItem, ORDER_NEWS, stageOf, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, priceOrder, applyMenu } from "../menu-data.js";
+import { MENU, findItem, ORDER_NEWS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, priceOrder, applyMenu } from "../menu-data.js";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
@@ -119,8 +119,34 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     }
   }
 
-  /* Open orders move on by the clock (ORDER_TIMES in menu-data.js), or sooner when staff move them on in the admin panel
-     or on the kitchen screen. Either way the customer gets a notification for "being prepared" and for "ready".
+  /* staff alerts: every new order reaches the staff phones and computers that turned alerts on with the bell in the
+     admin panel (staff_push, 013_admin-alerts-and-payments.sql). Only active staff are told. */
+  let staffAlertsOn = true;
+  async function pushStaff(row) {
+    if (!vapid || !staffAlertsOn) return;
+    const subs = await db().from("staff_push").select("endpoint, user_id, p256dh, auth");
+    if (subs.error) {
+      if (/staff_push/.test(subs.error.message)) { staffAlertsOn = false; console.warn("[kaapi] Run supabase/migrations/013_admin-alerts-and-payments.sql so staff hear about new orders."); return; }
+      return void console.error("[kaapi] Supabase (read staff alerts):", subs.error.message);
+    }
+    if (!subs.data.length) return;
+    const active = must(await db().from("staff_members").select("user_id").eq("is_active", true), "read staff");
+    const ids = new Set(active.map((m) => m.user_id));
+    const o = publicOrder(row), count = o.items.reduce((n, i) => n + i.qty, 0);
+    const message = {
+      title: `New order · Table ${o.table}`,
+      body: `#${o.number} · ${row.customer_name || "Guest"} · ₹${o.total.toLocaleString("en-IN")} · ${count} ${count === 1 ? "item" : "items"}`,
+      tag: "staff-order-" + o.id, url: "/admin.html#/live-orders",
+    };
+    for (const sub of subs.data) {
+      if (!ids.has(sub.user_id) || !pushHostOk(sub.endpoint, dev)) continue;
+      const r = await sendPush({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, message, vapid, pushFrom).catch(() => "failed");
+      if (r === "gone") await db().from("staff_push").delete().eq("endpoint", sub.endpoint); // that browser turned alerts off
+    }
+  }
+
+  /* Open orders move on only when staff move them, in the admin panel or on the kitchen screen; nothing moves by the clock.
+     The customer gets a notification for "being prepared" and for "ready" each time staff make that step.
      notified_status (012_order-news.sql) remembers which step the customer last heard about, so each step is told once,
      however many copies of the server look at the same moment.
      Vercel keeps no server running between requests, so this runs whenever something asks: a customer's page checking their
@@ -133,21 +159,14 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     if (tracksNews) {
       const r = await read(", notified_status");
       if (!/notified_status/.test(r.error?.message || "")) return must(r, "read open orders");
-      tracksNews = false; // 012_order-news.sql hasn't been run yet: tell customers only about the clock's own moves
+      tracksNews = false; // 012_order-news.sql hasn't been run yet: staff moves tell the customer straight away instead
       console.warn("[kaapi] Run supabase/migrations/012_order-news.sql so customers hear about steps staff make.");
     }
     return must(await read(""), "read open orders");
   }
   async function catchUp() {
     for (const row of await openOrders()) {
-      let status = row.status;
-      const timed = stageOf({ status, placedAt: time(row.placed_at) });
-      if (timed !== status) {
-        const moved = must(await db().from("orders").update({ status: timed }).eq("id", row.id).eq("status", status).select("id"), "move order on");
-        if (!moved.length) continue; // someone moved it at the same moment: the next look picks it up
-        status = timed;
-        if (!tracksNews) { await pushOrder({ ...row, status }); continue; }
-      }
+      const status = row.status;
       if (!tracksNews || row.notified_status === status || !["preparing", "ready"].includes(status)) continue;
       // claim this step's news, so only one copy of the server sends it
       const claimed = must(await db().from("orders").update({ notified_status: status }).eq("id", row.id).eq("notified_status", row.notified_status).select("id"), "note order news");
@@ -370,6 +389,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       const orderId = await placeOrder(u, table, items, key);
       kot.nudge(); // the kitchen ticket prints straight away
       const order = await findOrder((q) => q.eq("id", orderId), "read order");
+      await pushStaff(order).catch((e) => console.error("[kaapi] staff alert:", e.message)); // the order is placed whatever happens here
       return { order: publicOrder(order), user: publicUser(await reloadUser(u.id)) };
     },
 

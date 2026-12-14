@@ -7,7 +7,7 @@ export type DataTableColumn<Row> = {
   key: string;
   header: string;
   render: (row: Row) => ReactNode;
-  align?: "start" | "end";
+  align?: "start" | "center" | "end";
   isMainColumn?: boolean; // shown as the card title on a phone
   isHiddenOnSmallTablet?: boolean; // left out from 721 to 900 px wide, where the table is tight
 };
@@ -21,6 +21,8 @@ type DataTableProps<Row> = {
   isRowHighlighted?: (row: Row) => boolean;
 };
 
+const ALIGN_CLASS = { start: "", center: styles["data-table-cell-center"], end: styles["data-table-cell-end"] };
+
 export function DataTable<Row>({ caption, columns, rows, rowKey, emptyMessage, isRowHighlighted }: DataTableProps<Row>) {
   if (rows.length === 0) return <p className={styles["data-table-empty-message"]}>{emptyMessage}</p>;
   return (
@@ -33,7 +35,7 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, emptyMessage, i
               <th
                 key={column.key}
                 scope="col"
-                className={`${column.align === "end" ? styles["data-table-cell-end"] : ""} ${column.isHiddenOnSmallTablet ? styles["data-table-cell-small-tablet-hidden"] : ""}`}
+                className={`${ALIGN_CLASS[column.align ?? "start"]} ${column.isHiddenOnSmallTablet ? styles["data-table-cell-small-tablet-hidden"] : ""}`}
               >
                 {column.header || <span className="admin-visually-hidden">Actions</span>}
               </th>
@@ -48,7 +50,7 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, emptyMessage, i
                   key={column.key}
                   data-label={column.header}
                   className={[
-                    column.align === "end" ? styles["data-table-cell-end"] : "",
+                    ALIGN_CLASS[column.align ?? "start"],
                     column.isMainColumn ? styles["data-table-main-cell"] : "",
                     column.header ? "" : styles["data-table-actions-cell"],
                     column.isHiddenOnSmallTablet ? styles["data-table-cell-small-tablet-hidden"] : "",
