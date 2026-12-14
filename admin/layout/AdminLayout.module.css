@@ -5,7 +5,7 @@
 /* Title row: page name on the left; search, bell and the page's main button on the right */
 .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-16) var(--space-24); flex-wrap: wrap; margin-bottom: var(--title-to-content); }
 .page-header-text { min-width: 0; }
-.page-title { font-size: var(--text-page-title-size); font-weight: var(--weight-bold); letter-spacing: -.03em; }
+.page-title { font-size: var(--text-page-title-size); font-weight: var(--weight-bold); }
 .page-subtitle { margin-top: var(--space-4); font-size: var(--text-page-subtitle-size); font-weight: var(--weight-regular); color: var(--admin-text-muted); }
 /* search, bell and the page's buttons stay on the right, also when they wrap onto a second line */
 .page-header-tools { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-8); margin-left: auto; }
@@ -46,7 +46,7 @@
     border-bottom: 1px solid var(--admin-line);
   }
   .phone-top-bar .round-icon-button { width: 42px; height: 42px; }
-  .phone-top-bar-brand { display: flex; align-items: center; gap: var(--space-8); font-weight: var(--weight-bold); font-size: var(--text-section-title-size); color: var(--admin-text-dark); }
+  .phone-top-bar-brand { display: flex; font-family: var(--font-heading); align-items: center; gap: var(--space-8); font-weight: var(--weight-bold); font-size: var(--text-section-title-size); color: var(--admin-text-dark); }
   .phone-top-bar-badge { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--admin-green); color: #e7efe2; }
   .phone-top-bar-badge img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
   .phone-menu-backdrop { display: block; position: fixed; inset: 0; z-index: 50; background: rgba(35, 38, 31, .4); }

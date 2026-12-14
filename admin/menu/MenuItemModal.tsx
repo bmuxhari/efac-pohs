@@ -1,4 +1,5 @@
-/* Add or edit one menu item: 1 Item details, 2 Price, 3 Photo, 4 Availability. Saved to Supabase by MenuPage. */
+/* Add or edit one menu item: 1 Item details, 2 Price, 3 Photo, 4 Availability, 5 Add-ons (only for categories
+   that have add-ons). Saved to Supabase by MenuPage. */
 import { useState } from "react";
 import { ImageOff } from "lucide-react";
 import { AdminModal, FormField, ModalSection, formInputClass, formTwoColumnClass } from "../components/AdminModal";
@@ -10,6 +11,7 @@ import styles from "./MenuPage.module.css";
 type MenuItemModalProps = {
   item: AdminMenuItem | null; // null = a new item
   categories: MenuCategory[];
+  addOnsByCategory: Record<string, string[]>; // category id -> add-on names, e.g. "Whipped Cream for Drinks"
   existingIds: string[];
   isSaving: boolean;
   onSave: (item: AdminMenuItem) => void;
@@ -17,13 +19,14 @@ type MenuItemModalProps = {
 };
 type FieldErrors = Partial<Record<"name" | "price", string>>;
 
-export function MenuItemModal({ item, categories, existingIds, isSaving, onSave, onClose }: MenuItemModalProps) {
+export function MenuItemModal({ item, categories, addOnsByCategory, existingIds, isSaving, onSave, onClose }: MenuItemModalProps) {
   const [name, setName] = useState(item?.name ?? "");
   const [categoryId, setCategoryId] = useState(item?.categoryId ?? categories[0]?.id ?? "");
   const [missingPhotoPath, setMissingPhotoPath] = useState(""); // the photo file that wasn't found
   const [note, setNote] = useState(item?.note ?? "");
   const [priceText, setPriceText] = useState(item ? String(item.price) : "");
   const [isAvailable, setIsAvailable] = useState(item?.isAvailable ?? true);
+  const [hasAddOns, setHasAddOns] = useState(item?.hasAddOns ?? true);
   const [errors, setErrors] = useState<FieldErrors>({});
 
   function save() {
@@ -43,13 +46,15 @@ export function MenuItemModal({ item, categories, existingIds, isSaving, onSave,
     }
     if (isSaving) return;
     onSave({
-      id: item?.id ?? newId, name: trimmedName, categoryId, note: note.trim(), price, photo: item?.photo ?? null, isAvailable,
+      id: item?.id ?? newId, name: trimmedName, categoryId, note: note.trim(), price, photo: item?.photo ?? null, isAvailable, hasAddOns,
       popularRank: item?.popularRank ?? null, sortOrder: item?.sortOrder ?? 0,
     });
   }
 
   // a new item's photo is looked for at menu/<id>.jpg, the same as the customer site does
   const photoPath = sitePhotoPath({ ...(item ?? { photo: null }), id: item?.id ?? idFromName(name) } as AdminMenuItem);
+  // the add-ons this category gives, named the way the customer sees them ("Whipped Cream for Drinks" -> "Whipped Cream")
+  const addOnNames = (addOnsByCategory[categoryId] ?? []).map((addOnName) => addOnName.replace(/ for .*/, ""));
 
   return (
     <AdminModal
@@ -97,6 +102,12 @@ export function MenuItemModal({ item, categories, existingIds, isSaving, onSave,
       <ModalSection number={4} title="Availability" note="Turn this off when the kitchen runs out. Customers then see it as sold out.">
         <ToggleSwitch isOn={isAvailable} onChange={setIsAvailable} label="Available to order" onText="Available" offText="Sold out" />
       </ModalSection>
+
+      {addOnNames.length > 0 && (
+        <ModalSection number={5} title="Add-ons" note={`Customers can add ${addOnNames.join(" or ")} to this item. Turn this off if it shouldn't have them.`}>
+          <ToggleSwitch isOn={hasAddOns} onChange={setHasAddOns} label="Offer add-ons on this item" onText="Add-ons offered" offText="No add-ons" />
+        </ModalSection>
+      )}
     </AdminModal>
   );
 }

@@ -211,7 +211,7 @@ export let ADD_ONS = {
   pide: MAIN, pasta: MAIN, burgers: MAIN, mains: MAIN,
   desserts: ["whipped-cream-for-desserts", "ice-cream"],
 };
-export const addOnsFor = (dish) => (ADD_ONS[dish.cat] || [])
+export const addOnsFor = (dish) => (dish.noAddOns ? [] : ADD_ONS[dish.cat] || []) // noAddOns: switched off for this item in the admin
   .map((id) => MENU.find((m) => m.id === id))
   .filter(Boolean) // a sold-out add-on is simply not offered
   .map((a) => {

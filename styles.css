@@ -256,6 +256,14 @@ body.intro-done .spark { animation: twinkle 3.2s ease-in-out infinite 3.6s; }
 .dcard__foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; padding: 0 .3rem; }
 .dcard__foot b { font-size: 1.05rem; color: var(--ink); }
 .dcard__foot small { display: block; font-size: .66rem; color: var(--muted); font-weight: 600; }
+/* In the cart: price on top, then − 1 + and "View cart" side by side */
+.dcard__foot:has(.drink-card-view-cart-link) { flex-wrap: wrap; row-gap: .7rem; }
+.dcard__foot:has(.drink-card-view-cart-link) > div:first-child { flex-basis: 100%; }
+.buy:has(.drink-card-view-cart-link) { display: flex; gap: .5rem; width: 100%; }
+.buy:has(.drink-card-view-cart-link) .qty { flex: 1; width: auto; min-width: 0; }
+.drink-card-view-cart-link { flex: 1; display: grid; place-items: center; height: 38px; padding: 0 .6rem; border-radius: 10px; background: var(--green); color: #fff; font-size: .88rem; font-weight: 700; white-space: nowrap; transition: background .25s; }
+.drink-card-view-cart-link:hover { background: #2f4734; }
+.drink-card-view-cart-link:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
 
 /* ================= Recommended ================= */
 .recs { padding: clamp(2rem, 4vw, 2.8rem) var(--pad); }
@@ -471,6 +479,11 @@ body.intro-done .spark { animation: twinkle 3.2s ease-in-out infinite 3.6s; }
   .dcard p { font-size: .7rem; }
   .dcard__foot { flex-direction: column; align-items: stretch; gap: .6rem; }
   .dcard__foot .qty { width: 100%; height: 42px; }
+  .dcard__foot:has(.drink-card-view-cart-link) { flex-wrap: nowrap; }
+  .dcard__foot:has(.drink-card-view-cart-link) > div:first-child { flex-basis: auto; }
+  .buy:has(.drink-card-view-cart-link) { flex-direction: column; }
+  .buy:has(.drink-card-view-cart-link) .qty { flex: none; width: 100%; }
+  .drink-card-view-cart-link { flex: none; height: 42px; }
   .recs__grid { grid-template-columns: 1fr; }
   .rec:last-child { grid-column: auto; width: auto; }
   .divider { gap: .6rem; }

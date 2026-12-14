@@ -15,7 +15,7 @@
 .customer-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-12); }
 .customer-facts div { padding: var(--space-12); border-radius: 14px; background: var(--admin-warm-white); border: 1px solid var(--admin-line); }
 .customer-facts dt { font-size: var(--text-small-size); color: var(--admin-text-muted); }
-.customer-facts dd { font-size: var(--text-section-title-size); font-weight: var(--weight-bold); color: var(--admin-text-dark); font-variant-numeric: tabular-nums; }
+.customer-facts dd { font-family: var(--font-heading); font-size: var(--text-section-title-size); font-weight: var(--weight-bold); color: var(--admin-text-dark); font-variant-numeric: tabular-nums; }
 .customer-orders-title { font-size: var(--text-body-size); font-weight: var(--weight-bold); }
 .customer-order-list { display: grid; }
 .customer-order-list li { display: flex; justify-content: space-between; gap: var(--space-16); padding: var(--space-12) 0; border-bottom: 1px solid var(--admin-line); }
