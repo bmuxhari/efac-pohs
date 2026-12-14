@@ -6,7 +6,7 @@ import { MENU, STARS_NEEDED, STAR_MIN_ORDER, TABLES, discountFor } from "../../m
 import { createSampleStore } from "./sampleStore";
 
 export type PaymentMethod = "UPI" | "Cash" | "Card";
-export type PaymentStatus = "paid" | "waiting" | "refunded";
+export type PaymentStatus = "paid" | "waiting" | "refunded" | "cancelled"; // cancelled: by the owner or a manager, never paid (014_order-cancel.sql)
 export type HistoryOrderItem = { id: string; name: string; category: string; price: number; qty: number };
 export type HistoryOrder = {
   id: string;
@@ -27,6 +27,9 @@ export type HistoryOrder = {
   paymentStatus: PaymentStatus;
   refundedAmount: number;
   starEarned: boolean;
+  cancelReason?: string | null;  // real bills: why the order was cancelled
+  cancelledBy?: string | null;   // …and who cancelled it
+  cancelledAt?: number | null;
 };
 export type SampleCustomer = { phone: string; name: string; since: number };
 

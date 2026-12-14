@@ -62,10 +62,20 @@
 }
 .order-next-step-button:hover:not(:disabled) { background: var(--admin-green-dark); transform: translateY(-1px); }
 .order-next-step-button:disabled { opacity: .6; cursor: progress; }
+/* "Cancel order" (owner and managers): a quiet red link beside the main button, so it isn't tapped by mistake */
+.order-actions { display: flex; align-items: center; gap: var(--space-12); flex-wrap: wrap; }
+.order-cancel-button {
+  display: inline-flex; align-items: center; gap: var(--space-4); min-height: 42px; padding: 0 var(--space-8);
+  border-radius: 10px; color: var(--admin-red); font-size: var(--text-body-size); font-weight: var(--weight-semibold);
+}
+.order-cancel-button svg { width: 16px; height: 16px; }
+.order-cancel-button:hover:not(:disabled) { background: #fbe4e1; }
+.order-cancel-button:disabled { opacity: .5; cursor: not-allowed; }
 
 @media (max-width: 720px) {
   .table-group-grid { grid-template-columns: 1fr; }
   .table-group-card { padding: var(--space-12); }
   .order-block { padding: var(--space-12); }
+  .order-actions { width: 100%; }
   .order-next-step-button { width: 100%; min-height: 46px; }
 }

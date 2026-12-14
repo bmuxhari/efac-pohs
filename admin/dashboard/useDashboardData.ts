@@ -21,7 +21,7 @@ export async function readDashboard(): Promise<DashboardData> {
   const todaysCustomerIds = [...new Set(orders.filter((order) => order.placedAt >= todayStart).map((order) => order.customerId).filter((id): id is string => Boolean(id)))]; // a deleted account's orders have none
   const earlierOrders = todaysCustomerIds.length
     ? await adminReadAll<{ customer_id: string }>((from, to) => supabase.from("orders").select("customer_id")
-      .in("customer_id", todaysCustomerIds).lt("placed_at", new Date(todayStart).toISOString()).order("id").range(from, to))
+      .in("customer_id", todaysCustomerIds).lt("placed_at", new Date(todayStart).toISOString()).neq("status", "cancelled").order("id").range(from, to))
     : [];
   return {
     orders,

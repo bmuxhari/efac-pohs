@@ -22,9 +22,14 @@ export function OrderBillModal({ order, onClose }: { order: HistoryOrder; onClos
         {(order.drinkOff ?? 0) > 0 && <div><dt>Free drink{order.freeDrinkName ? ` (${order.freeDrinkName})` : ""}</dt><dd>− {rupees(order.drinkOff!)}</dd></div>}
         {order.discount > 0 && <div><dt>{order.usedReward ? `Star reward (${order.percent}% off)` : `Offer (${order.percent}% off)`}</dt><dd>− {rupees(order.discount)}</dd></div>}
         <div className={styles["bill-total-row"]}><dt>Total</dt><dd>{rupees(order.total)}</dd></div>
-        <div><dt>Paid</dt><dd>{order.paymentStatus === "waiting" ? "Not yet" : `By ${order.paymentMethod}`}</dd></div>
+        {order.paymentStatus === "cancelled"
+          ? <div><dt>Cancelled</dt><dd>{order.cancelledBy ? `by ${order.cancelledBy}` : "Yes"}{order.cancelledAt ? `, ${dayAndTime(order.cancelledAt)}` : ""}</dd></div>
+          : <div><dt>Paid</dt><dd>{order.paymentStatus === "waiting" ? "Not yet" : `By ${order.paymentMethod}`}</dd></div>}
         {order.refundedAmount > 0 && <div><dt>Refunded</dt><dd>− {rupees(order.refundedAmount)}</dd></div>}
       </dl>
+      {order.paymentStatus === "cancelled" && order.cancelReason && (
+        <p className={styles["bill-cancel-note"]}><b>Why it was cancelled:</b> {order.cancelReason}. Not counted as a sale.</p>
+      )}
     </AdminModal>
   );
 }

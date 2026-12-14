@@ -112,7 +112,8 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     const subs = must(await db().from("customer_push").select("endpoint, p256dh, auth").eq("customer_id", row.customer_id), "read alerts");
     if (!subs.length) return;
     const o = publicOrder(row), [title, body] = ORDER_NEWS[o.status](o);
-    const message = { title, body, image: photoOf(o), tag: "order-" + o.id, step: FLOW.indexOf(o.status), url: "/orders.html#order" };
+    // step: a later step replaces an earlier one on the phone; "cancelled" replaces them all
+    const message = { title, body, image: photoOf(o), tag: "order-" + o.id, step: o.status === "cancelled" ? 9 : FLOW.indexOf(o.status), url: "/orders.html#order" };
     for (const sub of subs) {
       const r = await sendPush({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, message, vapid, pushFrom).catch(() => "failed");
       if (r === "gone") await db().from("customer_push").delete().eq("endpoint", sub.endpoint); // the browser unsubscribed
@@ -167,7 +168,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
   async function catchUp() {
     for (const row of await openOrders()) {
       const status = row.status;
-      if (!tracksNews || row.notified_status === status || !["preparing", "ready"].includes(status)) continue;
+      if (!tracksNews || row.notified_status === status || !["preparing", "ready", "cancelled"].includes(status)) continue;
       // claim this step's news, so only one copy of the server sends it
       const claimed = must(await db().from("orders").update({ notified_status: status }).eq("id", row.id).eq("notified_status", row.notified_status).select("id"), "note order news");
       if (claimed.length) await pushOrder({ ...row, status });
@@ -297,11 +298,22 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       return { ok: true };
     },
 
-    /* removes the account and its logins; past orders stay for the café's records as "Guest", with no customer attached */
+    /* removes the account and its logins; past orders stay for the café's records as "Guest", with no customer attached.
+       Only once nothing is still open: every order served, paid and its wheel treat given (or cancelled by the café). */
     "POST /api/account-delete": async (req, body, res) => {
       const u = await needUser(req);
+      const mine = must(await db().from("orders").select("order_number, status, paid_at, prize, prize_given")
+        .eq("customer_id", u.id).not("placed_at", "is", null).neq("status", "cancelled")
+        .order("placed_at", { ascending: false }), "read orders");
+      const open = mine.find((o) => o.status !== "served");
+      if (open) throw new Fail(409, `Your order #${open.order_number} hasn't been served yet. You can delete your account once it's served and paid.`);
+      const unpaid = mine.find((o) => !o.paid_at);
+      if (unpaid) throw new Fail(409, `Your order #${unpaid.order_number} hasn't been paid yet. Please pay at the counter, then you can delete your account.`);
+      const treat = mine.find((o) => o.prize && !o.prize_given);
+      if (treat) throw new Fail(409, `Your free ${treat.prize} from order #${treat.order_number} is still on its way. You can delete your account once it's served.`);
       must(await db().from("orders").update({ customer_id: null, customer_name: "Guest" }).eq("customer_id", u.id), "unlink orders");
       must(await db().from("customers").delete().eq("id", u.id), "delete customer"); // logins and alerts go with it (on delete cascade)
+      must(await db().from("login_codes").delete().eq("phone", u.phone), "delete login code"); // their name and phone from the last login code
       res.setHeader("Set-Cookie", "kaapi=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
       return { ok: true };
     },
@@ -398,6 +410,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       const mine = (q) => q.eq("id", id).eq("customer_id", u.id).not("placed_at", "is", null);
       let order = UUID.test(id) ? await findOrder(mine, "read order") : null;
       if (!order?.has_spin) throw new Fail(400, "This order doesn't have a spin.");
+      if (order.status === "cancelled") throw new Fail(400, "This order was cancelled, so its spin is off.");
       if (!order.prize) { // one spin only: asking again gives the same treat
         await freshMenu();
         if (!PRIZES.length) throw new Fail(503, "The treat wheel has no prizes right now. Please ask our staff.");
@@ -412,7 +425,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       await advanceOrders();
       // with KOT printing, each order also says whether its ticket has printed (007_kot-printing.sql, 008_live-server.sql)
       const orders = must(await db().from("orders").select(ORDER_COLUMNS + (kotOn ? ", kot_printed_at, kot_requested_at" : ""))
-        .not("placed_at", "is", null)
+        .not("placed_at", "is", null).neq("status", "cancelled") // a cancelled order leaves the kitchen (014_order-cancel.sql)
         .or("status.neq.served,and(prize.not.is.null,prize_given.is.false)")
         .order("created_at", { ascending: true }), "read kitchen orders");
       // a ticket asked for over a minute ago and still not printed: the printer (or the print helper) isn't working
@@ -428,7 +441,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       if (!kotOn) throw new Fail(400, "KOT printing isn't set up on the server.");
       const again = UUID.test(id) ? must(await db().from("orders")
         .update({ kot_printed_at: null, kot_reprint: true, kot_requested_at: new Date().toISOString() })
-        .eq("id", id).not("placed_at", "is", null).select("id"), "reprint KOT") : [];
+        .eq("id", id).not("placed_at", "is", null).neq("status", "cancelled").select("id"), "reprint KOT") : [];
       if (!again.length) throw new Fail(400, "That order isn't there any more.");
       kot.nudge();
       return { ok: true };

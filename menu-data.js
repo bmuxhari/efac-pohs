@@ -241,6 +241,7 @@ export const ORDER_NEWS = {
   placed: (o) => ["Order confirmed ✅", `We've got your order #${o.number}: ${dishesOf(o)}. Our baristas will start on it in a moment.`],
   preparing: (o) => ["Your order is being prepared 👩‍🍳", `${dishesOf(o)} ${are(o)} being made fresh for table ${o.table}. It'll be with you in about 10 mins.`],
   ready: (o) => ["Your order is ready ☕", `${dishesOf(o)} ${are(o) === "are" ? "are on their way" : "is on its way"} to table ${o.table}. Enjoy, and thanks for choosing Social Crust 💚`],
+  cancelled: (o) => ["Your order was cancelled", `Order #${o.number} was cancelled by the café, so you won't be charged for it. Any reward you used on it is back in your account. Please ask our staff if you have a question.`],
 };
 /* Two kinds of stars. An order earns them by its food and drink total, before tax, service and any discount.
    Six of a kind in one calendar month give a reward on the next order. */

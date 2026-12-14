@@ -29,7 +29,7 @@ const PAGE_CONTENT: Record<AdminPageKey, { Page: ComponentType<{ searchText: str
   menu: { Page: MenuPage, searchPlaceholder: "Item or category…" },
   offers: { Page: OffersPage },
   customers: { Page: CustomersPage, searchPlaceholder: "Name or phone…" },
-  reports: { Page: ReportsPage },
+  reports: { Page: ReportsPage, searchPlaceholder: "Customer, phone, order no. or item…" },
   staff: { Page: StaffPage, searchPlaceholder: "Name, email or phone…" },
   roles: { Page: RolesPage },
   settings: { Page: SettingsPage },

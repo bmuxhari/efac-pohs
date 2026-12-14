@@ -253,23 +253,23 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
             { key: "table", header: "Table", isMainColumn: true, render: (table) => <b>Table {table.number}</b> },
             // one kind of option per column, each with its heading; on smaller screens the buttons show as icons, named on hover
             {
-              key: "qr", header: "QR", align: "center", render: (table) => linkActions([
+              key: "qr", header: "QR", render: (table) => linkActions([
                 { label: "View QR", title: `View the QR for table ${table.number}`, Icon: QrCode, onClick: () => showQr([table.number], "view") },
               ]),
             },
             {
-              key: "download", header: "Download", align: "center", render: (table) => linkActions([
+              key: "download", header: "Download", render: (table) => linkActions([
                 { label: "Sticker PDF", title: `Print or save the QR sticker for table ${table.number} as a PDF`, Icon: Printer, onClick: () => showQr([table.number], "print") },
               ]),
             },
             {
-              key: "link", header: "Link", align: "center", render: (table) => linkActions([
+              key: "link", header: "Link", render: (table) => linkActions([
                 { label: "Copy", title: `Copy the ordering link for table ${table.number}`, Icon: Copy, onClick: () => copyLink(table.number) },
                 { label: "Open page", title: `Open the ordering page for table ${table.number}`, Icon: ExternalLink, onClick: () => window.open(orderLinkFor(table.number), "_blank", "noopener") },
               ]),
             },
             {
-              key: "remove", header: "Remove", align: "center", render: (table) => linkActions([
+              key: "remove", header: "Remove", render: (table) => linkActions([
                 { label: "Remove", title: `Remove table ${table.number}`, Icon: Trash2, onClick: () => setTableToRemove(table), isRemove: true },
               ]),
             },

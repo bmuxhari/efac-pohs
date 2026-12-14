@@ -48,7 +48,7 @@ export async function readOffers(): Promise<OffersData> {
     adminRead(supabase.from("order_offers").select("id, min_subtotal, percent_off, is_active").order("min_subtotal")),
     adminRead(supabase.from("cafe_settings").select(`${STAR_RULE_COLUMNS}, spin_min_order, wheel_is_on`).maybeSingle()),
     adminRead(supabase.from("wheel_prizes").select("name, is_active, sort_order").order("sort_order").order("name")),
-    adminRead(supabase.from("orders").select("discount, drink_off, discount_percent, used_reward, free_drink_id, has_spin").not("placed_at", "is", null).gte("placed_at", monthStartInIndia())),
+    adminRead(supabase.from("orders").select("discount, drink_off, discount_percent, used_reward, free_drink_id, has_spin").not("placed_at", "is", null).neq("status", "cancelled").gte("placed_at", monthStartInIndia())), // a cancelled order's discount was never given
   ]);
   const settings = settingsRow as unknown as SettingsRow | null;
   if (!settings) throw new AdminRequestError("The cafe's settings are missing in Supabase. Run npm run supabase:seed-menu.");

@@ -99,8 +99,8 @@ export function StaffPage({ searchText }: { searchText: string }) {
                 </span>
               ),
             },
-            { key: "role", header: "Role", align: "center", render: (person) => <StatusPill tone={ROLE_TONE[person.role]}>{roleLabel(person.role)}</StatusPill> },
-            { key: "access", header: "Access", align: "center", render: (person) => (person.hasAccess ? <StatusPill tone="sage">Can log in</StatusPill> : <StatusPill tone="grey">Off</StatusPill>) },
+            { key: "role", header: "Role", render: (person) => <StatusPill tone={ROLE_TONE[person.role]}>{roleLabel(person.role)}</StatusPill> },
+            { key: "access", header: "Access", render: (person) => (person.hasAccess ? <StatusPill tone="sage">Can log in</StatusPill> : <StatusPill tone="grey">Off</StatusPill>) },
             { key: "last", header: "Last login", render: (person) => (person.lastLogin ? dayAndTime(person.lastLogin) : "Never") },
             {
               key: "actions", header: "", render: (person) => (

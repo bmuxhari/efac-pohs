@@ -69,9 +69,9 @@ export function RolesPage() {
             emptyMessage="No pages."
             columns={[
               { key: "page", header: "Page", isMainColumn: true, render: (page) => <span className={styles["page-cell"]}><page.Icon aria-hidden="true" strokeWidth={1.8} /><b>{page.label}</b></span> },
-              { key: "owner", header: "Owner", align: "center", render: () => <span className={styles["owner-full-access"]}><Lock aria-hidden="true" strokeWidth={1.8} />Full access</span> },
-              { key: "cashier", header: "Cashier / Waiter", align: "center", render: accessSelect("cashier", "Cashier / Waiter") },
-              { key: "kitchen", header: "Kitchen", align: "center", render: accessSelect("kitchen", "Kitchen") },
+              { key: "owner", header: "Owner", render: () => <span className={styles["owner-full-access"]}><Lock aria-hidden="true" strokeWidth={1.8} />Full access</span> },
+              { key: "cashier", header: "Cashier / Waiter", render: accessSelect("cashier", "Cashier / Waiter") },
+              { key: "kitchen", header: "Kitchen", render: accessSelect("kitchen", "Kitchen") },
             ]}
           />
         </SectionCard>
