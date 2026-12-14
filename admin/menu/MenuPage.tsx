@@ -2,7 +2,7 @@
    add, edit and remove items; and choose the 4 "Popular drinks" shown first on the home page.
    Owners and managers can change things; other staff can look. The site shows changes within 30 seconds. */
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Coffee, ImageOff, LayoutGrid, Pencil, Plus, Sparkles, Trash2, CircleSlash } from "lucide-react";
+import { ArrowDown, ArrowUp, Coffee, ImageOff, LayoutGrid, Plus, Sparkles, CircleSlash } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
@@ -10,7 +10,6 @@ import { PillSelect } from "../components/PillSelect";
 import { StatusPill } from "../components/StatusPill";
 import { AdminButton } from "../components/AdminButton";
 import { AdminModal, FormField, formInputClass } from "../components/AdminModal";
-import { RowActionsMenu } from "../components/RowActionsMenu";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { useAdminToast } from "../components/useAdminToast";
 import { PageHeaderActions } from "../layout/PageHeaderActions";
@@ -19,7 +18,7 @@ import { canChangeMenu, useStaffMember } from "../supabase/useAdminSession";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import {
   DRINK_CATEGORY_IDS, POPULAR_DRINK_SLOTS, removeMenuItem, saveMenuItem, savePopularDrinks, setMenuItemAvailability,
-  sitePhotoPath, useMenuData, type AdminMenuItem, type MenuData,
+  menuPhotoSrc, stockAmountText, stockStateOf, useMenuData, type AddOnChanges, type AdminMenuItem, type MenuData,
 } from "./useMenuData";
 import { MenuItemModal } from "./MenuItemModal";
 import styles from "./MenuPage.module.css";
@@ -42,9 +41,23 @@ export function MenuPage({ searchText }: { searchText: string }) {
 
 /* The photo the customer sees. If the file isn't there, it says so instead of showing a broken picture. */
 function MenuItemPhoto({ item, className }: { item: AdminMenuItem; className: string }) {
-  const [isMissing, setIsMissing] = useState(false);
-  if (isMissing) return <span className={styles["menu-item-no-photo"]}><ImageOff aria-hidden="true" strokeWidth={1.8} />No photo yet</span>;
-  return <img src={`images/${sitePhotoPath(item)}`} alt="" loading="lazy" className={className} onError={() => setIsMissing(true)} />;
+  const [missingSrc, setMissingSrc] = useState(""); // remembered by address, so a newly uploaded photo shows straight away
+  const src = menuPhotoSrc(item);
+  if (missingSrc === src) return <span className={styles["menu-item-no-photo"]}><ImageOff aria-hidden="true" strokeWidth={1.8} />No photo yet</span>;
+  return <img src={src} alt="" loading="lazy" className={className} onError={() => setMissingSrc(src)} />;
+}
+
+/* On the card photo: Sold out, stock (018_product-stock.sql) when it is tracked and low or out, and the small note */
+function MenuItemPhotoTags({ item }: { item: AdminMenuItem }) {
+  const stockState = stockStateOf(item.stock);
+  return (
+    <span className={styles["menu-item-photo-tags"]}>
+      {!item.isAvailable && <StatusPill tone="red">Sold out</StatusPill>}
+      {stockState === "out-of-stock" && <StatusPill tone="red">Out of stock</StatusPill>}
+      {stockState === "low-stock" && <StatusPill tone="orange">Low stock · {stockAmountText(item.stock.left, item.stock.unit)}</StatusPill>}
+      {item.note && <StatusPill tone="sage">{item.note}</StatusPill>}
+    </span>
+  );
 }
 
 function MenuEditor({ menu, reload, searchText }: { menu: MenuData; reload: () => Promise<void>; searchText: string }) {
@@ -87,9 +100,9 @@ function MenuEditor({ menu, reload, searchText }: { menu: MenuData; reload: () =
     }
   }
 
-  async function saveItem(savedItem: AdminMenuItem) {
+  async function saveItem(savedItem: AdminMenuItem, addOnChanges: AddOnChanges, newPhoto: Blob | null) {
     const isNew = itemBeingEdited === "new";
-    const saved = await runSave(`item-${savedItem.id}`, () => saveMenuItem(savedItem, isNew, items), isNew ? `${savedItem.name} added to the menu` : `${savedItem.name} saved`);
+    const saved = await runSave(`item-${savedItem.id}`, () => saveMenuItem(savedItem, isNew, items, addOnChanges, newPhoto), isNew ? `${savedItem.name} added to the menu` : `${savedItem.name} saved`);
     if (saved) setItemBeingEdited(null);
   }
   function setAvailability(item: AdminMenuItem, isAvailable: boolean) {
@@ -135,7 +148,7 @@ function MenuEditor({ menu, reload, searchText }: { menu: MenuData; reload: () =
             return (
               <li key={`${slot}-${id}`} className={styles["popular-drink-slot"]}>
                 <span className={styles["popular-drink-number"]} aria-hidden="true">{slot + 1}</span>
-                {drink ? <img src={`images/${sitePhotoPath(drink)}`} alt="" className={styles["popular-drink-photo"]} loading="lazy" /> : <span className={styles["popular-drink-photo"]} />}
+                {drink ? <img src={menuPhotoSrc(drink)} alt="" className={styles["popular-drink-photo"]} loading="lazy" /> : <span className={styles["popular-drink-photo"]} />}
                 <span className={styles["popular-drink-text"]}>
                   <b>{drink?.name ?? "Empty"}</b>
                   <span>{drink ? `${rupees(drink.price)}${drink.isAvailable ? "" : " · sold out"}` : "Choose a drink"}</span>
@@ -194,25 +207,22 @@ function MenuEditor({ menu, reload, searchText }: { menu: MenuData; reload: () =
           <ul className={styles["menu-item-grid"]}>
             {visibleItems.map((item) => (
               <li key={item.id} className={`${styles["menu-item-card"]} ${item.isAvailable ? "" : styles["menu-item-card-sold-out"]}`}>
-                <div className={styles["menu-item-photo-box"]}>
-                  <MenuItemPhoto item={item} className={styles["menu-item-photo"]} />
-                  <span className={styles["menu-item-photo-tags"]}>
-                    {!item.isAvailable && <StatusPill tone="red">Sold out</StatusPill>}
-                    {item.note && <StatusPill tone="sage">{item.note}</StatusPill>}
-                  </span>
-                </div>
+                {/* Owners and managers click the photo to open Edit item; other staff only see it */}
+                {canEdit ? (
+                  <button type="button" className={`${styles["menu-item-photo-box"]} ${styles["menu-item-photo-edit-button"]}`}
+                    onClick={() => setItemBeingEdited(item)} aria-label={`Edit ${item.name}`}>
+                    <MenuItemPhoto item={item} className={styles["menu-item-photo"]} />
+                    <MenuItemPhotoTags item={item} />
+                  </button>
+                ) : (
+                  <div className={styles["menu-item-photo-box"]}>
+                    <MenuItemPhoto item={item} className={styles["menu-item-photo"]} />
+                    <MenuItemPhotoTags item={item} />
+                  </div>
+                )}
                 <div className={styles["menu-item-body"]}>
                   <div className={styles["menu-item-title-row"]}>
                     <h3 className={styles["menu-item-name"]}>{item.name}</h3>
-                    {canEdit && (
-                      <RowActionsMenu
-                        menuLabel={`${item.name} actions`}
-                        actions={[
-                          { label: "Edit item", Icon: Pencil, onSelect: () => setItemBeingEdited(item) },
-                          { label: "Remove from menu", Icon: Trash2, isDanger: true, onSelect: () => setItemToRemove(item) },
-                        ]}
-                      />
-                    )}
                   </div>
                   <p className={styles["menu-item-category"]}>{categoryLabel(item.categoryId)}</p>
                   <div className={styles["menu-item-bottom-row"]}>
@@ -237,11 +247,13 @@ function MenuEditor({ menu, reload, searchText }: { menu: MenuData; reload: () =
         <MenuItemModal
           item={itemBeingEdited === "new" ? null : itemBeingEdited}
           categories={categories}
-          addOnsByCategory={menu.addOnsByCategory}
+          allItems={items}
+          addOnDefaultsByCategory={menu.addOnDefaultsByCategory}
           existingIds={items.map((item) => item.id)}
           isSaving={Boolean(busyKey)}
           onSave={saveItem}
           onClose={() => setItemBeingEdited(null)}
+          onRemove={itemBeingEdited === "new" ? undefined : () => { setItemToRemove(itemBeingEdited); setItemBeingEdited(null); }}
         />
       )}
 

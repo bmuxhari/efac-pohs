@@ -1,4 +1,4 @@
-import { MENU, CATEGORIES, POPULAR, getCart, saveCart } from "./menu-data.js";
+import { MENU, CATEGORIES, POPULAR, getCart, saveCart, isOutOfStock, mostYouCanOrder, stockNote, findItem } from "./menu-data.js";
 import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
@@ -9,6 +9,8 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = (a, b) => a + Math.random() * (b - a);
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/* a photo uploaded in the admin is a full https link (Supabase Storage); the others are files under public/images */
+const photoSrc = (img) => (/^https:\/\//.test(img) ? img : "images/" + img);
 
 /* ================= Popular drinks ================= */
 let user = null; // the logged-in customer, once we know
@@ -18,10 +20,11 @@ const drinkBuy = (d, qty) => buyButton(d, qty) + (qty ? `<a class="drink-card-vi
 const drinkCard = (d, i) => `
     <article class="dcard" style="--i:${i % 4}">
       <div class="dcard__img">
-        <img src="images/${d.img}" alt="" loading="lazy" />
+        <img src="${photoSrc(d.img)}" alt="" loading="lazy" />
       </div>
       <h3>${d.name}</h3>
       ${d.desc ? `<p>${d.desc}</p>` : ""}
+      ${stockNote(d) ? `<span class="item-stock-note">${stockNote(d)}</span>` : ""}
       <div class="dcard__foot">
         <div><b>₹${d.price}</b></div>
         <div class="buy" data-buy="${d.id}">${drinkBuy(d, user && getCart()[d.id])}</div>
@@ -72,7 +75,9 @@ document.addEventListener("click", async (e) => {
     location.href = "orders.html";
     return;
   }
-  const q = Math.min(Math.max((cart[id] || 0) + by, 0), 20);
+  const item = findItem(id);
+  if (!item || (by > 0 && isOutOfStock(item))) return;
+  const q = Math.min(Math.max((cart[id] || 0) + by, 0), mostYouCanOrder(item)); // never more than is left in stock
   if (q) cart[id] = q; else delete cart[id];
   saveCart(cart);
   paintBuy(id);

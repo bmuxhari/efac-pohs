@@ -1,12 +1,14 @@
 import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
-import { MENU, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, REWARD_TIERS, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart } from "./menu-data.js";
+import { MENU, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, REWARD_TIERS, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote } from "./menu-data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const rs = (n) => "₹" + Number(n).toLocaleString("en-IN");
+/* a photo uploaded in the admin is a full https link (Supabase Storage); the others are files under public/images */
+const photoSrc = (img) => (/^https:\/\//.test(img) ? img : "images/" + img);
 const app = $("#app");
 const state = { user: null, table: 0, view: "", login: null, draft: null, order: null, orders: [], cart: getCart(), next: "", fromCart: false, cat: "" };
 let poll, tick;
@@ -230,7 +232,7 @@ const views = {
           <label class="find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg><input id="find" type="search" placeholder="Search the menu" aria-label="Search the menu" autocomplete="off" /></label>
           <p class="find__none" id="findNone" role="status"></p>
           ${CATEGORIES.map(([id, l]) => `<section class="cat" id="cat-${id}"><div class="cat__head"><h2>${l}</h2><span>${MENU.filter((m) => m.cat === id).length} items</span></div><div class="items">${MENU.filter((m) => m.cat === id).map((m) => `
-            <article class="item"><div class="item__img"><img src="images/${m.img}" alt="" loading="lazy" /></div><div class="item__txt"><h3>${m.name}</h3><p>Eggless${m.desc ? ` · ${m.desc}` : ""}</p></div><span class="item__price">${rs(m.price)}</span><div data-step="${m.id}">${stepper(m)}</div><div class="extras" data-extras="${m.id}">${extras(m)}</div></article>`).join("")}</div></section>`).join("")}
+            <article class="item"><div class="item__img"><img src="${photoSrc(m.img)}" alt="" loading="lazy" /></div><div class="item__txt"><h3>${m.name}</h3><p>Eggless${m.desc ? ` · ${m.desc}` : ""}</p>${stockNote(m) ? `<span class="item-stock-note">${stockNote(m)}</span>` : ""}</div><span class="item__price">${rs(m.price)}</span><div data-step="${m.id}">${stepper(m)}</div><div class="extras" data-extras="${m.id}">${extras(m)}</div></article>`).join("")}</div></section>`).join("")}
         </div>
         <aside class="bill"><div class="receipt" id="bill"></div></aside>
       </div>
@@ -245,17 +247,17 @@ const views = {
           <button class="btn btn--dark" data-act="browse">Browse the menu<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
         <div class="void__art"><img src="images/latte-top.jpg" alt="" /><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0 H55 C 20 25, 30 60, 8 78 S 0 95, 0 100 Z"/></svg></div>
       </section></div>`;
-    const tray = t.items.filter((i) => !i.dish), more = PAIRS.map(findItem).filter((m) => m && !state.cart[m.id]).slice(0, 4);
+    const tray = t.items.filter((i) => !i.dish), more = PAIRS.map(findItem).filter((m) => m && !state.cart[m.id] && !isOutOfStock(m)).slice(0, 4);
     return `<div class="cart">
       <div class="cart__main">
         <header class="cart__head"><div><h1>Your tray</h1><p>${t.count} ${t.count === 1 ? "item" : "items"}, made fresh when you order</p></div>
           ${state.user && state.table ? `<button class="cart__table" data-act="cartTable" aria-label="Change table, now table ${state.table}"><span>Table</span><b>${state.table}</b><small>Change</small></button>` : ""}</header>
         <div class="tray">${tray.map((i, n) => `<article class="dish" style="--n:${n}">
-          <img src="images/${i.img}" alt="" />
+          <img src="${photoSrc(i.img)}" alt="" />
           <div class="dish__txt"><h3>${esc(i.name)}</h3><span>${rs(i.price)} each</span></div>
           <div class="dish__buy"><div data-step="${i.id}">${stepper(i)}</div><b>${rs(i.price * i.qty)}</b></div>
           <div class="extras">${extras(i)}</div></article>`).join("")}</div>
-        ${more.length ? `<section class="cart__more"><h2>Goes well with your order</h2><div class="picks">${more.map((m) => `<article class="pick"><img src="images/${m.img}" alt="" loading="lazy" /><div><h3>${esc(m.name)}</h3><b>${rs(m.price)}</b></div><button class="pick__add" data-id="${m.id}" data-qty="1" aria-label="Add ${esc(m.name)}"></button></article>`).join("")}</div></section>` : ""}
+        ${more.length ? `<section class="cart__more"><h2>Goes well with your order</h2><div class="picks">${more.map((m) => `<article class="pick"><img src="${photoSrc(m.img)}" alt="" loading="lazy" /><div><h3>${esc(m.name)}</h3><b>${rs(m.price)}</b></div><button class="pick__add" data-id="${m.id}" data-qty="1" aria-label="Add ${esc(m.name)}"></button></article>`).join("")}</div></section>` : ""}
       </div>
       <aside class="chit"><div class="chit__paper">
         <div class="chit__top"><img src="images/logo.png" alt="" /><div><b>Order ticket</b><small>${state.table ? `Table ${state.table}` : "Social Crust"}</small></div></div>
@@ -405,9 +407,12 @@ function renderBill() {
   bar.innerHTML = t.count ? `<span><b>${rs(t.total)}</b><small>${nextOffer(t)}</small></span><button class="btn btn--orange" data-act="cart">View order</button>` : "";
 }
 function changeQty(id, by) {
-  const item = findItem(id), most = item.dish ? state.cart[item.dish] || 0 : 20;
+  const item = findItem(id), forDishes = item.dish ? state.cart[item.dish] || 0 : 20, most = Math.min(forDishes, mostYouCanOrder(item));
   const q = Math.min(Math.max((state.cart[id] || 0) + by, 0), most);
-  if (item.dish && by > 0 && (state.cart[id] || 0) >= most) toast(`That's one for each ${findItem(item.dish).name}. Add another to have more.`);
+  if (by > 0 && (state.cart[id] || 0) >= most) {
+    if (most < forDishes) toast(most ? `Only ${most} ${item.name} left.` : `${item.name} is out of stock.`); // stock (menu-data.js)
+    else if (item.dish) toast(`That's one for each ${findItem(item.dish).name}. Add another to have more.`);
+  }
   if (q) state.cart[id] = q; else delete state.cart[id];
   addOnsFor(item).forEach((a) => { if (state.cart[a.id] > q) { if (q) state.cart[a.id] = q; else delete state.cart[a.id]; } });
   saveCart(state.cart); orderKey = "";
@@ -542,13 +547,22 @@ function tellAway() { // once per step of each open order, while the customer is
   const [title, body] = ORDER_NEWS[o.status](o), step = o.status === "cancelled" ? 9 : ["placed", "preparing", "ready"].indexOf(o.status);
   notify(title, body, "order-" + o.id, step, photoFor(o));
 }
-const photoFor = (o) => { const m = o.items.map((i) => findItem(i.id)).find((m) => m && !m.dish); return m ? "/images/" + m.img : undefined; };
+const photoFor = (o) => { const m = o.items.map((i) => findItem(i.id)).find((m) => m && !m.dish); return m ? (/^https:\/\//.test(m.img) ? m.img : "/images/" + m.img) : undefined; };
 document.addEventListener("visibilitychange", tellAway);
 addEventListener("pagehide", tellAway);
 async function place() {
   readyAlerts();
   orderKey ||= crypto.getRandomValues(new Uint32Array(4)).join("-");
-  const done = await call("orders", { table: state.table, items: lines().map(({ id, qty }) => ({ id, qty })), key: orderKey });
+  let done;
+  try { done = await call("orders", { table: state.table, items: lines().map(({ id, qty }) => ({ id, qty })), key: orderKey }); }
+  catch (e) {
+    if (e.status === 409) { // not enough stock (someone ordered it first): show the stock as it is now, then the message
+      orderKey = "";
+      await api("menu").then((answer) => applyMenu(answer.menu)).catch(() => {});
+      state.cart = getCart(); saveCart(state.cart); render();
+    }
+    throw e;
+  }
   orderKey = "";
   state.order = done.order; state.user = done.user;
   state.cart = {}; saveCart(state.cart);

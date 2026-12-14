@@ -106,7 +106,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
   else if (!env.VERCEL) { vapid = makeKeys(); mkdirSync(dirname(keyFile), { recursive: true }); writeFileSync(keyFile, JSON.stringify(vapid)); }
   else console.warn("[kaapi] VAPID_PRIVATE_KEY is missing, so order alerts are off. Run npm run push-key and add it to Vercel.");
   const pushFrom = env.VAPID_SUBJECT || "mailto:admin@localhost"; // set VAPID_SUBJECT in .env to the café's real email or site
-  const photoOf = (o) => { const m = o.items.map((i) => findItem(i.id)).find((m) => m && !m.dish); return m ? "/images/" + m.img : undefined; };
+  const photoOf = (o) => { const m = o.items.map((i) => findItem(i.id)).find((m) => m && !m.dish); return m ? (/^https:\/\//.test(m.img) ? m.img : "/images/" + m.img) : undefined; }; // uploaded photos are full links
   async function pushOrder(row) {
     if (!vapid || !row.customer_id || !ORDER_NEWS[row.status] || row.status === "placed") return;
     const subs = must(await db().from("customer_push").select("endpoint, p256dh, auth").eq("customer_id", row.customer_id), "read alerts");
@@ -262,6 +262,15 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     let answer = await save(u);
     // another order from them used the reward or free drink a moment ago: work the bill out again as they are now
     if (/(reward|drink)_already_used/.test(answer.error?.message || "")) answer = await save(await reloadUser(u.id));
+    // not enough stock left (018_product-stock.sql): nothing was saved; the next menu read shows the new stock
+    if (answer.error?.message === "out_of_stock") {
+      menuReadAt = 0;
+      let short = {}; try { short = JSON.parse(answer.error.details || "{}"); } catch {}
+      const name = short.name || "Something in your order";
+      throw new Fail(409, short.left > 0
+        ? `Sorry, only ${short.left} ${name} left. Please lower the quantity and place the order again.`
+        : `Sorry, ${name} just went out of stock. Please remove it and place the order again.`);
+    }
     return must(answer, "place order");
   }
 
@@ -399,6 +408,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       });
       limit("order" + u.phone, 20, 60 * MIN, "Too many orders. Please wait a while.");
       const orderId = await placeOrder(u, table, items, key);
+      if (items.some((i) => findItem(i.id.split("~").pop())?.stockLeft !== undefined)) menuReadAt = 0; // stock went down: the next menu read shows it
       kot.nudge(); // the kitchen ticket prints straight away
       const order = await findOrder((q) => q.eq("id", orderId), "read order");
       await pushStaff(order).catch((e) => console.error("[kaapi] staff alert:", e.message)); // the order is placed whatever happens here

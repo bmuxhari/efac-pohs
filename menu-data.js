@@ -211,13 +211,24 @@ export let ADD_ONS = {
   pide: MAIN, pasta: MAIN, burgers: MAIN, mains: MAIN,
   desserts: ["whipped-cream-for-desserts", "ice-cream"],
 };
-export const addOnsFor = (dish) => (dish.noAddOns ? [] : ADD_ONS[dish.cat] || []) // noAddOns: switched off for this item in the admin
-  .map((id) => MENU.find((m) => m.id === id))
-  .filter(Boolean) // a sold-out add-on is simply not offered
+/* Each item's own add-ons from Supabase, chosen in the admin (015_item-add-ons.sql): { latte: [["ice-cream", null], …] }.
+   The second value is this item's own price for that add-on, or null for the add-on's usual price.
+   null = not loaded from Supabase (demo mode, or a fresh database): then the category lists above are used. */
+export let ITEM_ADD_ONS = null;
+const addOnPicks = (dish) => ITEM_ADD_ONS ? ITEM_ADD_ONS[dish.id] || [] : (ADD_ONS[dish.cat] || []).map((id) => [id, null]);
+export const addOnsFor = (dish) => (dish.noAddOns ? [] : addOnPicks(dish)) // noAddOns: switched off for this item in the admin
+  .map(([id, ownPrice]) => { const a = MENU.find((m) => m.id === id); return a && { ...a, price: ownPrice ?? a.price }; })
+  .filter((a) => a && !isOutOfStock(a)) // a sold-out or out-of-stock add-on is simply not offered
   .map((a) => {
     const label = a.name.replace(/ for .*/, "");
     return { ...a, id: `${dish.id}~${a.id}`, dish: dish.id, label, name: `${label} for ${dish.name}` };
   });
+/* Stock, on items whose stock the admin tracks (supabase/migrations/018_product-stock.sql):
+   stockLeft = how many more can be ordered (0 = out of stock: shown, but can't be added); lowStock = "Only 4 left".
+   The database still has the last word when the order is placed. */
+export const isOutOfStock = (item) => item.stockLeft === 0;
+export const mostYouCanOrder = (item) => Math.min(20, item.stockLeft ?? 20);
+export const stockNote = (item) => (item.lowStock && !isOutOfStock(item) ? `Only ${item.stockLeft} left` : ""); // out of stock: the button says it
 /* a dish, or an add-on on a dish */
 export function findItem(id) {
   const dish = MENU.find((m) => m.id === String(id).split("~")[0]);
@@ -288,6 +299,7 @@ export function applyMenu(menu) {
   CATEGORIES = menu.categories;
   MENU = menu.items;
   ADD_ONS = menu.addOns || {};
+  ITEM_ADD_ONS = menu.itemAddOns || null;
   POPULAR = menu.popular || [];
   TABLES = menu.rules.tables;
   const removed = new Set(Array.isArray(menu.rules.removedTables) ? menu.rules.removedTables : []);
@@ -311,7 +323,8 @@ export const getCart = () => {
     return Object.fromEntries(Object.entries(saved).filter(([id, q]) => {
       const item = findItem(id);
       return item && Number.isInteger(q) && q > 0 && q <= (item.dish ? Math.min(saved[item.dish] || 0, 20) : 20); // no more add-ons than dishes
-    }));
+    }).map(([id, q]) => [id, Math.min(q, mostYouCanOrder(findItem(id)))]) // never more than is left in stock
+      .filter(([, q]) => q > 0));
   } catch { return {}; }
 };
 export const saveCart = (cart) => { try { localStorage.setItem("kaapi-cart", JSON.stringify(cart)); } catch {} };
