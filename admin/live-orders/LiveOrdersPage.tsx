@@ -2,7 +2,7 @@
    moving New → Preparing → Ready → Served with one tap. The same steps as her kitchen screen (kitchen.js),
    so staff see the same thing in both places. Fetched again every 5 seconds, like the kitchen screen. */
 import { useEffect, useMemo, useState } from "react";
-import { BellRing, ChefHat, CircleCheck, ConciergeBell, CupSoda, Gift, XCircle } from "lucide-react";
+import { BellRing, ChefHat, CircleCheck, ConciergeBell, Cookie, CupSoda, Gift, XCircle } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
@@ -206,6 +206,13 @@ function LiveOrdersBoard({ orders, isStale, reload, searchText }: { orders: Live
                           ))}
                         </ul>
 
+                        {order.freeDessertName && (
+                          <p className={styles["order-note-treat"]}>
+                            <Cookie aria-hidden="true" strokeWidth={1.8} />
+                            Free with dessert stars: <b>{order.freeDessertName}</b> (−{rupees(order.dessertOff)})
+                          </p>
+                        )}
+
                         {order.freeDrinkName && (
                           <p className={styles["order-note-treat"]}>
                             <CupSoda aria-hidden="true" strokeWidth={1.8} />
@@ -223,7 +230,7 @@ function LiveOrdersBoard({ orders, isStale, reload, searchText }: { orders: Live
                         <div className={styles["order-block-bottom"]}>
                           <p className={styles["order-total"]}>
                             Total <b>{rupees(order.total)}</b>
-                            {order.discount > 0 && <span> · {order.usedReward ? `gold reward ${order.percent}% off` : `${order.percent}% off`}</span>}
+                            {order.discount > 0 && <span> · {order.usedReward && !order.dessertOff ? `star reward ${order.percent}% off` : `${order.percent}% off`}</span>}
                           </p>
                           <div className={styles["order-actions"]}>
                             {canCancel && (

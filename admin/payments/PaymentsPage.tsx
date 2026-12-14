@@ -221,7 +221,8 @@ export function PaymentsBoard({ data, isStale, reload, searchText, choice, onCho
               key: "amount", header: "Amount", render: (order) => (
                 <span className={styles["amount-cell"]}>
                   <b>{rupees(order.total)}</b>
-                  {order.discount > 0 && <small>{order.usedReward ? "star reward" : `${order.percent}% off`}</small>}
+                  {(order.dessertOff ?? 0) > 0 && <small>free dessert</small>}
+                  {order.discount > 0 && <small>{order.usedReward && !order.dessertOff ? "star reward" : `${order.percent}% off`}</small>}
                 </span>
               ),
             },

@@ -16,26 +16,28 @@ export type LiveOrder = {
   subtotal: number;
   freeDrinkName: string | null; // the drink that came off with drink stars
   drinkOff: number;
+  freeDessertName: string | null; // the dessert that came off with dessert stars
+  dessertOff: number;
   percent: number;
-  usedReward: boolean;          // a gold reward was used
+  usedReward: boolean;          // a star reward was used: a free dessert (older orders: a percent off)
   discount: number;
-  total: number;                // subtotal − drinkOff − discount
+  total: number;                // subtotal − drinkOff − dessertOff − discount
   status: LiveOrderStatus;
   placedAt: number;
-  starEarned: boolean;          // a gold star
+  starEarned: boolean;          // a dessert star
   drinkStarEarned: boolean;
   spin: boolean;          // ordered enough for a spin of the treat wheel
   prize: string | null;   // what the wheel gave, once they spun
   prizeGiven: boolean;
 };
 
-export const ORDER_COLUMNS = "id, order_number, customer_id, customer_name, table_number, subtotal, free_drink_name, drink_off, discount, discount_percent, used_reward, total, " +
+export const ORDER_COLUMNS = "id, order_number, customer_id, customer_name, table_number, subtotal, free_drink_name, drink_off, free_dessert_name, dessert_off, discount, discount_percent, used_reward, total, " +
   "status, star_earned, drink_star_earned, has_spin, prize, prize_given, placed_at, order_items(id, menu_item_id, item_name, unit_price, quantity)";
 
 type OrderItemRow = { id: number; menu_item_id: string; item_name: string; unit_price: number; quantity: number };
 export type OrderRow = {
   id: string; order_number: number; customer_id: string | null; customer_name: string; table_number: number;
-  subtotal: number; free_drink_name: string | null; drink_off: number; discount: number; discount_percent: number; used_reward: boolean; total: number;
+  subtotal: number; free_drink_name: string | null; drink_off: number; free_dessert_name: string | null; dessert_off: number; discount: number; discount_percent: number; used_reward: boolean; total: number;
   status: LiveOrderStatus; star_earned: boolean; drink_star_earned: boolean; has_spin: boolean; prize: string | null; prize_given: boolean;
   placed_at: string; order_items: OrderItemRow[];
 };
@@ -43,7 +45,7 @@ export type OrderRow = {
 export const toLiveOrder = (row: OrderRow): LiveOrder => ({
   id: row.id, number: row.order_number, table: row.table_number, customerId: row.customer_id, customerName: row.customer_name,
   items: [...row.order_items].sort((a, b) => a.id - b.id).map((item) => ({ id: item.menu_item_id, name: item.item_name, price: item.unit_price, qty: item.quantity })),
-  subtotal: row.subtotal, freeDrinkName: row.free_drink_name, drinkOff: row.drink_off,
+  subtotal: row.subtotal, freeDrinkName: row.free_drink_name, drinkOff: row.drink_off, freeDessertName: row.free_dessert_name, dessertOff: row.dessert_off ?? 0,
   percent: row.discount_percent, usedReward: row.used_reward, discount: row.discount, total: row.total,
   status: row.status, placedAt: Date.parse(row.placed_at), starEarned: row.star_earned, drinkStarEarned: row.drink_star_earned,
   spin: row.has_spin, prize: row.prize, prizeGiven: row.prize_given,

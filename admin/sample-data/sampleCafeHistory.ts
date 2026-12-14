@@ -18,6 +18,8 @@ export type HistoryOrder = {
   subtotal: number;
   freeDrinkName?: string | null; // real bills: the drink that came off with drink stars
   drinkOff?: number;
+  freeDessertName?: string | null; // real bills: the dessert that came off with dessert stars
+  dessertOff?: number;
   percent: number;
   usedReward: boolean;
   discount: number;
@@ -144,7 +146,7 @@ function buildSampleHistory(now: number) {
     const date = new Date(order.placedAt), month = date.getFullYear() * 12 + date.getMonth();
     const customer = loyalty.get(order.customerPhone) ?? { month, stars: 0, rewards: 0 };
     if (customer.month !== month) { customer.month = month; customer.stars = 0; }
-    const { percent, usedReward, discount } = discountFor(order.subtotal, customer.rewards);
+    const { percent, usedReward, discount } = discountFor(order.subtotal);
     if (usedReward) customer.rewards--;
     Object.assign(order, { percent, usedReward, discount, total: order.subtotal - discount });
     if (order.total >= STAR_MIN_ORDER) {

@@ -5,9 +5,10 @@ import { useCallback, useEffect, useState } from "react";
 import { AdminRequestError, adminRead, adminSave, needAdminSupabase, problemMessage } from "../supabase/adminSupabaseRequests";
 
 export type BillOffer = { id: number | null; minSpend: number; percent: number; isOn: boolean }; // id null = new
-/* The two kinds of stars (supabase/migrations/006_drink-stars.sql). An order earns them by its food and drink
-   total, before any discount. starsNeeded of a kind in one month: a free drink, or the gold reward —
-   lowPercent off an order from lowMin, highPercent off one from highMin. */
+/* The two kinds of stars (supabase/migrations/020_dessert-stars.sql). An order earns them by its food and drink
+   total, before any discount. starsNeeded of a kind in one month: the next order of that size gets a dessert
+   (goldMinOrder, the dessert star amount; star_min_order in Supabase) or a drink (drinkMinOrder) free.
+   lowMin/lowPercent/highMin/highPercent belong to the old percent-off reward: no longer used, saved as they are. */
 export type StarRules = {
   starsNeeded: number;
   drinkMinOrder: number;
@@ -25,7 +26,7 @@ export const toStarRules = (row: StarRulesRow): StarRules => ({
   lowMin: row.reward_low_min, lowPercent: row.reward_low_percent, highMin: row.reward_high_min, highPercent: row.reward_high_percent,
 });
 export type TreatWheel = { minOrder: number; prizes: string[]; isOn: boolean };
-export type OrderForOffers = { discount: number; drinkOff: number; percent: number; usedReward: boolean; hadFreeDrink: boolean; hasSpin: boolean };
+export type OrderForOffers = { discount: number; drinkOff: number; dessertOff: number; percent: number; usedReward: boolean; hadFreeDrink: boolean; hadFreeDessert: boolean; hasSpin: boolean };
 export type OffersData = {
   billOffers: BillOffer[];
   starRules: StarRules;
@@ -48,7 +49,7 @@ export async function readOffers(): Promise<OffersData> {
     adminRead(supabase.from("order_offers").select("id, min_subtotal, percent_off, is_active").order("min_subtotal")),
     adminRead(supabase.from("cafe_settings").select(`${STAR_RULE_COLUMNS}, spin_min_order, wheel_is_on`).maybeSingle()),
     adminRead(supabase.from("wheel_prizes").select("name, is_active, sort_order").order("sort_order").order("name")),
-    adminRead(supabase.from("orders").select("discount, drink_off, discount_percent, used_reward, free_drink_id, has_spin").not("placed_at", "is", null).neq("status", "cancelled").gte("placed_at", monthStartInIndia())), // a cancelled order's discount was never given
+    adminRead(supabase.from("orders").select("discount, drink_off, dessert_off, discount_percent, used_reward, free_drink_id, free_dessert_id, has_spin").not("placed_at", "is", null).neq("status", "cancelled").gte("placed_at", monthStartInIndia())), // a cancelled order's discount was never given
   ]);
   const settings = settingsRow as unknown as SettingsRow | null;
   if (!settings) throw new AdminRequestError("The cafe's settings are missing in Supabase. Run npm run supabase:seed-menu.");
@@ -58,8 +59,8 @@ export async function readOffers(): Promise<OffersData> {
     treatWheel: { minOrder: settings.spin_min_order, isOn: settings.wheel_is_on, prizes: prizeRows.filter((row) => row.is_active).map((row) => row.name) },
     oldPrizes: prizeRows.filter((row) => !row.is_active).map((row) => row.name),
     ordersThisMonth: orderRows.map((row) => ({
-      discount: row.discount, drinkOff: row.drink_off, percent: row.discount_percent,
-      usedReward: row.used_reward, hadFreeDrink: Boolean(row.free_drink_id), hasSpin: row.has_spin,
+      discount: row.discount, drinkOff: row.drink_off, dessertOff: row.dessert_off ?? 0, percent: row.discount_percent,
+      usedReward: row.used_reward, hadFreeDrink: Boolean(row.free_drink_id), hadFreeDessert: Boolean(row.free_dessert_id), hasSpin: row.has_spin,
     })),
   };
 }
@@ -100,7 +101,7 @@ export async function saveStarRules(rules: StarRules) {
       stars_needed: rules.starsNeeded, drink_min_order: rules.drinkMinOrder, star_min_order: rules.goldMinOrder,
       reward_low_min: rules.lowMin, reward_low_percent: rules.lowPercent, reward_high_min: rules.highMin, reward_high_percent: rules.highPercent,
     })
-    .eq("id", true).select("id"), { mustChangeRows: true, messages: { "23514": "The bigger gold reward needs a bigger order than the smaller one." } });
+    .eq("id", true).select("id"), { mustChangeRows: true });
 }
 
 /* The wheel's settings, then its treats: the ones listed are switched on (new ones added) in this order;

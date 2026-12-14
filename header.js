@@ -1,3 +1,10 @@
+import Lenis from "lenis";
+import "lenis/dist/lenis.css";
+
+/* Smooth, gliding scroll for mouse wheels and trackpads, like scrolling on an iPhone.
+   Phones keep their own native momentum scroll; people who ask for reduced motion get normal scrolling. */
+export const smooth = new Lenis({ autoRaf: true, lerp: 0.085, anchors: true, autoToggle: true, allowNestedScroll: true, stopInertiaOnNavigate: true });
+
 /* Cart count and profile initial in the navbar, on every page. */
 import { isOutOfStock, mostYouCanOrder } from "./menu-data.js";
 export function paintCart(cart) {

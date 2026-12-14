@@ -9,8 +9,8 @@ export type CustomerSummary = {
   phone: string;
   name: string;
   since: number;           // when they first logged in
-  stars: number;           // gold stars this month
-  rewards: number;         // gold rewards waiting to be used
+  stars: number;           // dessert stars this month
+  rewards: number;         // free desserts waiting to be used
   drinkStars: number;      // drink stars this month
   drinks: number;          // free drinks waiting
   orderCount: number;

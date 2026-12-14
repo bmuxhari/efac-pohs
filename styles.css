@@ -20,6 +20,8 @@
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { scroll-behavior: smooth; }
+html.lenis { scroll-behavior: auto; } /* Lenis (header.js) does the gliding scroll itself */
+html:has(body.intro-running) { overflow: hidden; } /* also pauses Lenis during the intro */
 body { font-family: var(--font); color: var(--text); background: var(--cream); line-height: 1.55; font-size: 15px; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
 body.intro-running { overflow: hidden; }
 img { display: block; max-width: 100%; }
@@ -512,3 +514,15 @@ body.intro-done .spark { animation: twinkle 3.2s ease-in-out infinite 3.6s; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
 }
+
+/* Monday and Wednesday specials on the home page, straight after the hero (only 11am to 4pm on those days) */
+.specials-home[hidden] { display: none; }
+.specials-home { margin-top: clamp(1.6rem, 3.4vw, 2.6rem); margin-bottom: clamp(1.6rem, 3.4vw, 2.6rem); background: radial-gradient(120% 140% at 0% 0%, #fbe3cf 0%, #f6cfae 55%, #eeb98f 100%); }
+.specials-home .drinks__head p { color: #5a3a22; }
+.specials-home__tag { display: inline-block; margin-bottom: .6rem; padding: .32rem .8rem; border-radius: 99px; background: var(--orange); color: #fff; font-size: .82rem; font-weight: 800; }
+.specials-home__grid { grid-template-columns: repeat(3, 1fr); }
+.specials-home__price { display: flex; align-items: baseline; gap: .45rem; }
+.specials-home__price s { color: #8a7a6c; font-size: .9rem; }
+.specials-home__price b { color: var(--orange-2) !important; }
+@media (max-width: 880px) { .specials-home__grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 520px) { .specials-home__grid { grid-template-columns: 1fr; } }

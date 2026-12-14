@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Social Crust — Specialty Coffee</title>
-  <link rel="icon" href="/images/logo.png" type="image/png" />
+  <link rel="icon" href="/images/logo-192.png" type="image/png" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/images/logo.png" />
   <meta name="theme-color" content="#3e5a44" />
@@ -48,9 +48,9 @@
 
   <!-- ================= Opening ================= -->
   <div class="intro" id="intro" aria-hidden="true">
-    <div class="intro__half"><div class="intro__bg"></div><img class="intro__bean" src="images/cut-bean.png" alt="" /></div>
-    <div class="intro__half"><div class="intro__bg"></div><img class="intro__bean" src="images/cut-bean.png" alt="" /></div>
-    <div class="intro__brand"><img class="logo__img" src="images/logo.png" alt="" width="450" height="450" /></div>
+    <div class="intro__half"><div class="intro__bg"></div><img class="intro__bean" src="images/cut-bean.webp" alt="" /></div>
+    <div class="intro__half"><div class="intro__bg"></div><img class="intro__bean" src="images/cut-bean.webp" alt="" /></div>
+    <div class="intro__brand"><img class="logo__img" src="images/logo-sm.webp" alt="" width="450" height="450" /></div>
     <div class="intro__bar"><span id="introBar"></span></div>
     <div class="intro__crumbs" id="introCrumbs"></div>
   </div>
@@ -59,7 +59,7 @@
     <!-- ================= Header ================= -->
     <header class="header" id="header">
       <a href="#home" class="logo" aria-label="Social Crust home">
-        <img class="logo__img" src="images/logo.png" alt="" width="450" height="450" />
+        <img class="logo__img" src="images/logo-sm.webp" alt="" width="450" height="450" />
         <span class="wordmark">Social Crust</span>
       </a>
       <nav class="nav" id="nav" aria-label="Main">
@@ -108,15 +108,28 @@
         <img class="stage__cup" src="images/cup-rosetta.webp" alt="" />
         <svg class="stage__leaf stage__leaf--1" viewBox="0 0 60 40"><path d="M2 30C14 6 40 0 58 8 46 30 22 40 2 30z" /><path class="v" d="M4 29C22 20 38 13 56 9" /></svg>
         <svg class="stage__leaf stage__leaf--2" viewBox="0 0 60 40"><path d="M2 30C14 6 40 0 58 8 46 30 22 40 2 30z" /><path class="v" d="M4 29C22 20 38 13 56 9" /></svg>
-        <img class="stage__bean stage__bean--1" src="images/cut-bean.png" alt="" />
-        <img class="stage__bean stage__bean--2" src="images/cut-bean.png" alt="" />
-        <img class="stage__bean stage__bean--3" src="images/cut-bean.png" alt="" />
-        <img class="stage__bean stage__bean--4" src="images/cut-bean.png" alt="" />
+        <img class="stage__bean stage__bean--1" src="images/cut-bean.webp" alt="" />
+        <img class="stage__bean stage__bean--2" src="images/cut-bean.webp" alt="" />
+        <img class="stage__bean stage__bean--3" src="images/cut-bean.webp" alt="" />
+        <img class="stage__bean stage__bean--4" src="images/cut-bean.webp" alt="" />
         <svg class="steam" viewBox="0 0 120 160"><path pathLength="200" d="M38 150c-14-22 14-34 0-60s14-36 0-62" /><path pathLength="200" d="M62 150c-14-22 14-34 0-60s14-36 0-62" /><path pathLength="200" d="M86 150c-14-22 14-34 0-60s14-36 0-62" /></svg>
         <svg class="spark spark--1" viewBox="0 0 24 24"><path d="M12 0l2.6 9.4L24 12l-9.4 2.6L12 24l-2.6-9.4L0 12l9.4-2.6z" /></svg>
         <svg class="spark spark--2" viewBox="0 0 24 24"><path d="M12 0l2.6 9.4L24 12l-9.4 2.6L12 24l-2.6-9.4L0 12l9.4-2.6z" /></svg>
         <svg class="spark spark--3" viewBox="0 0 24 24"><path d="M12 0l2.6 9.4L24 12l-9.4 2.6L12 24l-2.6-9.4L0 12l9.4-2.6z" /></svg>
       </div>
+    </section>
+
+    <!-- ================= Monday and Wednesday specials: shown only 11am to 4pm on those days (script.js) ================= -->
+    <section class="drinks specials-home" id="specials" aria-labelledby="specialsTitle" hidden>
+      <div class="drinks__head">
+        <div>
+          <span class="specials-home__tag" id="specialsTag"></span>
+          <h2 id="specialsTitle">Today's specials</h2>
+          <p id="specialsWhen"></p>
+        </div>
+        <a class="btn btn--cream" href="orders.html">Order now</a>
+      </div>
+      <div class="drinks__grid specials-home__grid" id="specialsGrid"></div>
     </section>
 
     <!-- ================= Values ================= -->
@@ -239,9 +252,9 @@
       <div class="club__art" aria-hidden="true">
         <svg class="club__plant" viewBox="0 0 120 160"><path d="M60 158C58 110 66 60 92 6" /><path d="M61 128c-22-2-36-14-40-34 22 0 36 12 40 34z" /><path d="M62 104c18-8 34-6 46 6-16 10-32 8-46-6z" /><path d="M66 78c-20-6-30-22-28-42 20 6 30 20 28 42z" /><path d="M72 56c14-12 30-14 44-6-12 14-28 14-44 6z" /></svg>
         <img class="club__cup" src="images/cut-cup.webp" alt="" />
-        <img class="club__bean club__bean--1" src="images/cut-bean.png" alt="" />
-        <img class="club__bean club__bean--2" src="images/cut-bean.png" alt="" />
-        <img class="club__bean club__bean--3" src="images/cut-bean.png" alt="" />
+        <img class="club__bean club__bean--1" src="images/cut-bean.webp" alt="" />
+        <img class="club__bean club__bean--2" src="images/cut-bean.webp" alt="" />
+        <img class="club__bean club__bean--3" src="images/cut-bean.webp" alt="" />
       </div>
     </section>
 
@@ -251,7 +264,7 @@
         <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs><linearGradient id="leafA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7fae63"/><stop offset=".55" stop-color="#4f8443"/><stop offset="1" stop-color="#33612f"/></linearGradient><linearGradient id="leafB" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#94bd74"/><stop offset=".6" stop-color="#5f9450"/><stop offset="1" stop-color="#3f6f37"/></linearGradient></defs></svg>
         <span class="mockup__blob" aria-hidden="true"></span>
         <svg class="mockup__leaf leaf--1" viewBox="0 0 60 120" aria-hidden="true"><path fill="url(#leafA)" d="M30 118C26 80 6 64 8 34 10 14 22 4 30 2c8 2 20 12 22 32 2 30-18 46-22 84z"/><path class="vein" d="M30 116C30 80 30 40 30 8M30 30l-11-9M30 30l11-9M30 50l-14-10M30 50l14-10M30 70l-13-9M30 70l13-9M30 88l-9-6M30 88l9-6"/></svg><svg class="mockup__leaf leaf--2" viewBox="0 0 60 120" aria-hidden="true"><path fill="url(#leafB)" d="M30 118C26 80 6 64 8 34 10 14 22 4 30 2c8 2 20 12 22 32 2 30-18 46-22 84z"/><path class="vein" d="M30 116C30 80 30 40 30 8M30 30l-11-9M30 30l11-9M30 50l-14-10M30 50l14-10M30 70l-13-9M30 70l13-9M30 88l-9-6M30 88l9-6"/></svg><svg class="mockup__leaf leaf--3" viewBox="0 0 60 120" aria-hidden="true"><path fill="url(#leafA)" d="M30 118C26 80 6 64 8 34 10 14 22 4 30 2c8 2 20 12 22 32 2 30-18 46-22 84z"/><path class="vein" d="M30 116C30 80 30 40 30 8M30 30l-11-9M30 30l11-9M30 50l-14-10M30 50l14-10M30 70l-13-9M30 70l13-9M30 88l-9-6M30 88l9-6"/></svg><svg class="mockup__leaf leaf--4" viewBox="0 0 60 120" aria-hidden="true"><path fill="url(#leafB)" d="M30 118C26 80 6 64 8 34 10 14 22 4 30 2c8 2 20 12 22 32 2 30-18 46-22 84z"/><path class="vein" d="M30 116C30 80 30 40 30 8M30 30l-11-9M30 30l11-9M30 50l-14-10M30 50l14-10M30 70l-13-9M30 70l13-9M30 88l-9-6M30 88l9-6"/></svg>
-        <img class="mockup__bean bean--1" src="images/cut-bean.png" alt="" /><img class="mockup__bean bean--2" src="images/cut-bean.png" alt="" /><img class="mockup__bean bean--3" src="images/cut-bean.png" alt="" />
+        <img class="mockup__bean bean--1" src="images/cut-bean.webp" alt="" /><img class="mockup__bean bean--2" src="images/cut-bean.webp" alt="" /><img class="mockup__bean bean--3" src="images/cut-bean.webp" alt="" />
         <div class="mockup__phone">
           <div class="mockup__screen">
             <div class="mockup__status" aria-hidden="true"><b>9:41</b><i class="mockup__island"></i><span><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg class="batt" viewBox="0 0 26 12"><rect x=".5" y=".5" width="22" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2.5" y="2.5" width="16" height="7" rx="2"/><path d="M24 4v4a2 2 0 0 0 0-4z" opacity=".45"/></svg></span></div>
@@ -277,7 +290,7 @@
       <div class="footer__top">
         <div class="footer__brand">
           <a href="#home" class="logo" aria-label="Social Crust home">
-            <img class="logo__img" src="images/logo.png" alt="" width="450" height="450" />
+            <img class="logo__img" src="images/logo-sm.webp" alt="" width="450" height="450" />
             <span class="wordmark">Social Crust</span>
           </a>
           <p>Freshly roasted beans, morning bakes and a calm corner in the heart of the city. Come for a cup, stay for a chapter.</p>

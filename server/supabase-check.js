@@ -35,11 +35,11 @@ console.log("  ✓ drink stars: ready");
 // The order function: asked for a customer that doesn't exist, it should answer "customer_not_found" and change nothing
 const { error: placeError } = await supabase.rpc("place_customer_order", {
   p_customer_id: "00000000-0000-0000-0000-000000000000", p_table_number: 1, p_items: [], p_request_key: null,
-  p_subtotal: 0, p_free_drink: null, p_discount: 0, p_discount_percent: 0, p_used_reward: false, p_has_spin: false,
+  p_subtotal: 0, p_free_drink: null, p_free_dessert: null, p_discount: 0, p_discount_percent: 0, p_used_reward: false, p_has_spin: false,
   p_drink_min_order: 0, p_star_min_order: 0, p_stars_needed: 1, p_month: "2000-01",
 });
-if (/customer_not_found/.test(placeError?.message || "")) console.log("  ✓ place_customer_order: ready (with drink stars)");
-else fail(`place_customer_order isn't ready (${placeError?.message || "no answer"}). Run supabase/migrations/006_drink-stars.sql in the Supabase SQL Editor.`);
+if (/customer_not_found/.test(placeError?.message || "")) console.log("  ✓ place_customer_order: ready (with dessert and drink stars)");
+else fail(`place_customer_order isn't ready (${placeError?.message || "no answer"}). Run supabase/migrations/020_dessert-stars.sql in the Supabase SQL Editor.`);
 
 // Cancelling (014_order-cancel.sql): only staff logins may run it, so the server is refused ("permission denied",
 // or "not_allowed" if it gets that far). Either way the function is there and nothing changes.

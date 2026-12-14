@@ -162,6 +162,7 @@ export let MENU = [
     ["Turkish Basil Pesto Paneer Pide", 365, CHEF],
     ["Exotic Vegetable Pide", 335],
     ["Desi Paneer Tikka Pide", 345],
+    ["Chat Pizza", 295],
   ]),
   ...list("pasta", [
     ["Penne Alfredo", 275],
@@ -170,6 +171,7 @@ export let MENU = [
     ["Mac and Cheese", 285],
     ["Pink Sauce Pasta", 285, CHEF],
     ["Pesto Pasta", 295],
+    ["Basil Pasta", 285],
   ]),
   ...list("mains", [
     ["Mongolian Rice Bowl", 255, CHEF],
@@ -254,15 +256,18 @@ export const ORDER_NEWS = {
   ready: (o) => ["Your order is ready ☕", `${dishesOf(o)} ${are(o) === "are" ? "are on their way" : "is on its way"} to table ${o.table}. Enjoy, and thanks for choosing Social Crust 💚`],
   cancelled: (o) => ["Your order was cancelled", `Order #${o.number} was cancelled by the café, so you won't be charged for it. Any reward you used on it is back in your account. Please ask our staff if you have a question.`],
 };
-/* Two kinds of stars. An order earns them by its food and drink total, before tax, service and any discount.
-   Six of a kind in one calendar month give a reward on the next order. */
+/* Two kinds of stars (loyalty points). An order earns them by its food and drink total, before tax, service and any discount.
+   Six of a kind in one calendar month: the 7th order of at least the same amount gets the treat free.
+   A smaller order keeps the reward for later. */
 export let STARS_NEEDED = 6;
-export let DRINK_MIN_ORDER = 999;  // a drink star; six of them make one drink free
-export let STAR_MIN_ORDER = 1999;  // a gold star; six of them give the next order 25% or 50% off
-/* the gold reward's discount depends on the order's size; a smaller order keeps the reward for later */
-export let REWARD_TIERS = [[2000, 25], [4000, 50]]; // [spend at least, percent off], smallest first
+export let STAR_MIN_ORDER = 499;   // a dessert star; six of them make one dessert, cookie or croissant free
+export let DRINK_MIN_ORDER = 599;  // a drink star; six of them make one coffee or other drink free
+/* no longer used (the dessert reward was once a percent off); kept so older saved rules still load */
+export let REWARD_TIERS = [[2000, 25], [4000, 50]];
 /* the menu sections the free drink can come from */
 export const DRINK_CATS = ["hot-coffee", "iced-coffee", "frappes", "matcha", "shakes", "mocktails", "tea"];
+/* what the free dessert can be: anything from Desserts (brownies, cookies, cakes...) and the croissants */
+export const isFreeDessert = (item) => !!item && (item.cat === "desserts" || /croissant|brownie|cookie/.test(item.id) && !DRINK_CATS.includes(item.cat) && item.cat !== "add-ons");
 
 /* Opens the "write a review" box for Cafe Social Crust on Google (its Place ID is ChIJm4rlGgA_rjsRpudEt-K2W9w) */
 export const GOOGLE_REVIEW_URL = "https://search.google.com/local/writereview?placeid=ChIJm4rlGgA_rjsRpudEt-K2W9w";
@@ -271,25 +276,54 @@ export const GOOGLE_REVIEW_URL = "https://search.google.com/local/writereview?pl
 export let OFFERS = [[1000, 5], [2000, 10]]; // [spend at least, percent off]
 export let SPIN_MIN_ORDER = 4000;            // one spin of the wheel per order this big
 export let WHEEL_IS_ON = true;               // off = no order gets a spin
-export let PRIZES = ["Cookie", "Churros", "Doughnut", "Ice cream", "Cheesecake", "Bombolone", "Tres leches"]; // every spin wins one of these
+export let PRIZES = ["Cookie", "Churros", "Doughnut", "Ice cream", "Cheesecake", "Bombolone", "Tres leches", "Waffle", "Pancakes", "French fries", "Garlic bread", "Hash brown"]; // the treats that take turns on the wheel (wheelPrizes)
 /* the photo shown with each prize once it is won (French fries was a prize earlier) */
-export let PRIZE_PHOTOS = { Cookie: "cookie-of-the-day", Churros: "churros", Doughnut: "doughnut", "Ice cream": "ice-cream", Cheesecake: "strawberry-cheesecake", Bombolone: "bombolone", "Tres leches": "classic-tres-leches", "French fries": "classic-french-fries" };
-/* What an order costs. items: [{ id, name, price, qty }]; user: { rewards, drinks } waiting.
-   A free drink waiting takes off the dearest drink in the order (one cup); if there is no drink, it waits.
-   A gold reward beats the order offers, which are never added to it; either one is taken off what is left after the free drink. */
+export let PRIZE_PHOTOS = { Cookie: "cookie-of-the-day", Churros: "churros", Doughnut: "doughnut", "Ice cream": "ice-cream", Cheesecake: "strawberry-cheesecake", Bombolone: "bombolone", "Tres leches": "classic-tres-leches", "French fries": "classic-french-fries", Waffle: "waffle", Pancakes: "pancake", "Garlic bread": "cheesy-garlic-bread", "Hash brown": "hash-brown" };
+/* The wheel shows ${WHEEL_SLICES} treats a week, taken from PRIZES, and they change every Monday at midnight (India time).
+   With 12 treats, two weeks in a row never share one; then the list is mixed again for the next two weeks.
+   The site and the server both use this, so the wheel always shows what can be won. Every slice has the same chance. */
+export const WHEEL_SLICES = 6;
+const DAY = 86_400_000, IST = 19_800_000;
+
+/* Monday and Wednesday specials: these dishes are SPECIALS.percent% off from 11am to 4pm, India time.
+   The home page and the menu show them only then; the server charges the special price only then. */
+export const SPECIALS = { items: ["chat-pizza", "basil-pasta", "melanzane-parmigiana"], days: [1, 3], from: 11, to: 16, percent: 20 };
+export function specialsOn(now = Date.now()) {
+  const d = new Date(now + IST); // India time, read with the UTC getters
+  return SPECIALS.days.includes(d.getUTCDay()) && d.getUTCHours() >= SPECIALS.from && d.getUTCHours() < SPECIALS.to;
+}
+/* the dishes on special right now (none outside the hours, or if they are sold out) */
+export const specialItems = (now = Date.now()) => specialsOn(now) ? SPECIALS.items.map(findItem).filter(Boolean) : [];
+/* what a dish costs right now: the special price during the hours, else its menu price */
+export const priceNow = (item, now = Date.now()) => item && SPECIALS.items.includes(item.id) && specialsOn(now) ? Math.round(item.price * (100 - SPECIALS.percent) / 100) : item?.price;
+export const weekNumber = (now = Date.now()) => Math.floor(((now + IST) / DAY + 3) / 7); // 1 Jan 1970 was a Thursday; weeks start on Monday
+export function wheelPrizes(now = Date.now(), pool = PRIZES) {
+  const list = [...new Set(pool)].sort((a, b) => a.localeCompare(b)); // the same whatever order they were saved in
+  if (list.length <= WHEEL_SLICES) return list;
+  const perRound = Math.floor(list.length / WHEEL_SLICES), week = weekNumber(now), round = Math.floor(week / perRound);
+  let seed = (round * 2654435761) >>> 0; // a fixed shuffle for each round of weeks
+  const rand = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  const from = (week % perRound) * WHEEL_SLICES;
+  return list.slice(from, from + WHEEL_SLICES);
+}
+/* What an order costs. items: [{ id, name, price, qty }]; user: { rewards, drinks } waiting (rewards = free desserts).
+   A free dessert waiting takes off the dearest dessert in an order of STAR_MIN_ORDER or more (one piece);
+   a free drink waiting takes off the dearest drink in an order of DRINK_MIN_ORDER or more (one cup).
+   Without one in the order, or on a smaller order, the reward waits. The order offers come off what is left. */
 export function priceOrder(items, { rewards = 0, drinks = 0 } = {}) {
   const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
-  const drink = drinks > 0 ? items.filter((i) => !String(i.id).includes("~") && DRINK_CATS.includes(findItem(i.id)?.cat)).sort((a, b) => b.price - a.price)[0] : null;
-  const freeDrink = drink ? { id: drink.id, name: drink.name, price: drink.price } : null, drinkOff = freeDrink?.price || 0;
-  const best = (list) => list.reduce((b, [min, off]) => (subtotal >= min ? off : b), 0);
-  const reward = rewards > 0 ? best(REWARD_TIERS) : 0, usedReward = reward > 0;
-  const percent = usedReward ? reward : best(OFFERS), discount = Math.floor((subtotal - drinkOff) * percent / 100);
-  return { subtotal, freeDrink, drinkOff, percent, usedReward, discount, total: subtotal - drinkOff - discount };
+  const dearest = (fits) => items.filter((i) => !String(i.id).includes("~") && fits(findItem(i.id))).sort((a, b) => b.price - a.price)[0];
+  const asFree = (i) => i ? { id: i.id, name: i.name, price: i.price } : null;
+  const freeDrink = asFree(drinks > 0 && subtotal >= DRINK_MIN_ORDER ? dearest((it) => DRINK_CATS.includes(it?.cat)) : null), drinkOff = freeDrink?.price || 0;
+  const freeDessert = asFree(rewards > 0 && subtotal >= STAR_MIN_ORDER ? dearest(isFreeDessert) : null), dessertOff = freeDessert?.price || 0;
+  const percent = OFFERS.reduce((b, [min, off]) => (subtotal >= min ? off : b), 0), discount = Math.floor((subtotal - drinkOff - dessertOff) * percent / 100);
+  return { subtotal, freeDrink, drinkOff, freeDessert, dessertOff, usedReward: !!freeDessert, percent, discount, total: subtotal - drinkOff - dessertOff - discount };
 }
-/* the bill for a subtotal alone, with no free drink (the admin's sample history uses it) */
-export function discountFor(subtotal, rewards) {
-  const { percent, usedReward, discount } = priceOrder([{ id: "", price: subtotal, qty: 1 }], { rewards });
-  return { percent, usedReward, discount };
+/* the bill for a subtotal alone, with no free treats (the admin's sample history uses it) */
+export function discountFor(subtotal) {
+  const { percent, discount } = priceOrder([{ id: "", price: subtotal, qty: 1 }]);
+  return { percent, usedReward: false, discount };
 }
 
 /* Swaps in the menu and rules from Supabase. Every file that imports the names above sees the new values.

@@ -1,7 +1,7 @@
 import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
-import { paintCart, paintProfile, buyButton } from "./header.js";
-import { MENU, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, REWARD_TIERS, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote } from "./menu-data.js";
+import { paintCart, paintProfile, buyButton, smooth } from "./header.js";
+import { MENU, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, WHEEL_IS_ON, wheelPrizes, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, specialsOn, specialItems, priceNow } from "./menu-data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,36 +34,62 @@ function steps() {
   return `<ol class="steps" aria-label="Order steps">${STEPS.map(([, l], i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}" ${i === at ? 'aria-current="step"' : ""}><span>${i < at ? '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' : i + 1}</span>${l}</li>`).join("")}</ol>`;
 }
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
-// a function, not a value: the rules can change once the live menu has loaded (loadMenu)
-const topReward = () => REWARD_TIERS.at(-1)[1];
-/* "25% off an order of ₹2,000 or more, 50% off ₹4,000 or more" */
-const perks = () => REWARD_TIERS.map(([min, off], i) => `${off}% off ${i ? "" : "an order of "}${rs(min)} or more`).join(", ");
+const COOKIE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 12A8.5 8.5 0 1 1 12 3.5a3 3 0 0 0 3.5 3.5 3 3 0 0 0 5 5z"/><path class="cookie__chips" d="M8.5 9.5h.01M8 14.5h.01M12.5 16h.01M12 11.5h.01M16 15h.01"/></svg>';
 const CUP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9h12v4.5a5.5 5.5 0 0 1-5.5 5.5h-1a5.5 5.5 0 0 1-5.5-5.5z"/><path class="cup__handle" d="M16.5 10.5h1.2a2.6 2.6 0 0 1 0 5.2h-1.6M8 3.5c-.6.8.6 1.6 0 2.6M11.5 3.5c-.6.8.6 1.6 0 2.6"/></svg>';
-/* the two loyalty cards: drink stars (orders of ₹999 or more) and gold stars (₹1,999 or more) */
+/* the two loyalty cards: dessert stars (orders of ₹499 or more) and drink stars (₹599 or more).
+   Six in a month: the 7th order of that size gets a dessert, or a drink, free */
 function starTracks() {
   const u = state.user;
   return [
-    { kind: "drink", icon: CUP, have: u.drinkStars || 0, ready: u.drinks || 0, min: DRINK_MIN_ORDER, goal: "a free drink", done: "Your free drink is ready", note: "Add any drink. The dearest one comes off by itself." },
-    { kind: "gold", icon: STAR, have: u.stars || 0, ready: u.rewards || 0, min: STAR_MIN_ORDER, goal: `up to ${topReward()}% off`, done: "Your gold reward is ready", note: `${perks()}.` },
+    { kind: "dessert", icon: COOKIE, have: u.stars || 0, ready: u.rewards || 0, min: STAR_MIN_ORDER, title: "Free dessert", picks: ["Desserts", "Brownie", "Cookies", "Croissant"], goal: "a free dessert", done: "Your free dessert is ready",
+      note: `Add a dessert, cookie or croissant to an order of ${rs(STAR_MIN_ORDER)} or more. The dearest one comes off by itself.` },
+    { kind: "drink", icon: CUP, have: u.drinkStars || 0, ready: u.drinks || 0, min: DRINK_MIN_ORDER, title: "Free drink", picks: ["Any coffee", "Any drink"], goal: "a free drink", done: "Your free drink is ready",
+      note: `Add any coffee or drink to an order of ${rs(DRINK_MIN_ORDER)} or more. The dearest one comes off by itself.` },
   ];
 }
 function starCard() {
-  return `<section class="stars"><div class="stars__intro"><h2>Your rewards</h2><p>Stars start fresh each month.</p></div>
+  return `<section class="stars"><div class="stars__intro"><h2>Loyalty points</h2><p>Points start fresh each month.</p></div>
     ${starTracks().map((t) => { const left = STARS_NEEDED - t.have; return `<div class="reward reward--${t.kind}${t.ready ? " reward--ready" : ""}">
-      <div class="reward__text"><b>${t.ready ? t.done : `${left} more ${left === 1 ? "order" : "orders"} to ${t.goal}`}</b><small>${t.ready ? t.note : `Each order of ${rs(t.min)} or more, ${t.kind === "gold" ? "including" : "excluding"} taxes and service charge, earns one.`}</small></div>
+      <div class="reward__text"><b>${t.ready ? t.done : `${left} more ${left === 1 ? "order" : "orders"} to ${t.goal}`}</b><small>${t.ready ? t.note : `Each order of ${rs(t.min)} or more, before taxes and service charge, earns one.`}</small></div>
       <div class="stars__row" style="--n:${t.have}" role="img" aria-label="${t.have} of ${STARS_NEEDED} ${t.kind} stars this month">${Array.from({ length: STARS_NEEDED }, (_, i) => `<span class="${i < t.have ? "on" : i === t.have ? "next" : ""}" style="--i:${i}">${t.icon}</span>`).join("")}</div></div>`; }).join("")}
   </section>`;
 }
-const lines = () => MENU.filter((m) => state.cart[m.id]).flatMap((m) => [m, ...addOnsFor(m).filter((a) => state.cart[a.id])]).map((m) => ({ ...m, qty: state.cart[m.id] }));
+/* the two rewards as cards in the menu's green header */
+const LEAF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z"/><path d="M5 19c3-4 6-7 10-10"/></svg>';
+const BREAD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V11a4 4 0 0 1-1.5-7.5C6.5 2.5 9 3 12 3s5.5-.5 7.5.5A4 4 0 0 1 18 11v9z"/><path d="M10 9.5l1.5 2M13.5 8.5l1.5 2"/></svg>';
+function rewardTiles() {
+  return `<section class="perks" aria-label="Loyalty points"><div class="perks__head"><h2>Loyalty points</h2><p>Points start fresh each month</p></div>
+    <div class="perks__grid">${starTracks().map((t) => { const left = STARS_NEEDED - t.have; return `<article class="perk perk--${t.kind}${t.ready ? " perk--ready" : ""}">
+      <div class="perk__top"><span class="perk__icon">${t.icon}</span><div><b>${t.ready ? t.done : t.title}</b><small>${t.ready ? `Comes off your next order of ${rs(t.min)} or more` : `${left} more ${left === 1 ? "order" : "orders"} to go`}</small></div><span class="perk__count">${t.have}<span>/${STARS_NEEDED}</span></span></div>
+      <ul class="perk__picks" aria-label="Pick one">${t.picks.map((p) => `<li>${p}</li>`).join("")}</ul>
+      <div class="perk__bar" role="img" aria-label="${t.have} of ${STARS_NEEDED} ${t.kind} points this month">${Array.from({ length: STARS_NEEDED }, (_, i) => `<span class="${i < t.have ? "on" : i === t.have ? "next" : ""}" style="--i:${i}"></span>`).join("")}</div>
+      <p>${t.ready ? t.note : `1 point with each order of ${rs(t.min)} or more, before taxes and service charge. After ${STARS_NEEDED} points, your next order of ${rs(t.min)} or more gets one free.`}</p>
+    </article>`; }).join("")}</div></section>`;
+}
+const lines = () => MENU.filter((m) => state.cart[m.id]).flatMap((m) => [m, ...addOnsFor(m).filter((a) => state.cart[a.id])]).map((m) => ({ ...m, price: priceNow(m), qty: state.cart[m.id] }));
+/* a dish's price; on special, the menu price struck through and the special price */
+const priceTag = (m) => priceNow(m) !== m.price ? `<s>${rs(m.price)}</s> ${rs(priceNow(m))}` : rs(m.price);
+/* "11am to 4pm" */
+const hour = (h) => `${h % 12 || 12}${h < 12 ? "am" : "pm"}`;
+/* Monday and Wednesday specials, at the top of the menu: only from 11am to 4pm on those days */
+function specialsStrip() {
+  const list = specialItems();
+  if (!list.length) return "";
+  const day = new Date().toLocaleDateString("en-IN", { weekday: "long", timeZone: "Asia/Kolkata" });
+  return `<section class="specials" aria-labelledby="specTitle"><div class="specials__head"><span class="specials__tag">${SPECIALS.percent}% off</span><h2 id="specTitle">${day} specials</h2><p>Today only, ${hour(SPECIALS.from)} to ${hour(SPECIALS.to)}</p></div>
+    <div class="specials__grid">${list.map((m, i) => `<article class="special" style="--i:${i}"><div class="special__img"><img src="${photoSrc(m.img)}" alt="" decoding="async" /></div><div class="special__txt"><h3>${esc(m.name)}</h3><p><s>${rs(m.price)}</s><b>${rs(priceNow(m))}</b></p></div><div data-spec-step="${m.id}">${stepper(m)}</div></article>`).join("")}</div></section>`;
+}
+/* the specials appear at 11am and go at 4pm without a reload */
+let specialsShown = specialsOn();
+setInterval(() => { if (specialsOn() !== specialsShown) { specialsShown = !specialsShown; if (state.view === "menu" || state.view === "cart") render(); } }, 30_000);
 function totals() {
   const items = lines();
   return { items, count: items.reduce((s, i) => s + i.qty, 0), ...priceOrder(items, state.user || {}) };
 }
 /* what the customer gets by spending a little more */
-/* with a gold reward waiting, the marks show its 25% and 50% instead of the usual offers.
-   The treat wheel's mark is left out while the wheel is switched off (admin > Offers). */
+/* The treat wheel's mark is left out while the wheel is switched off (admin > Offers). */
 function offerSteps() {
-  const steps = (state.user?.rewards > 0 ? REWARD_TIERS : OFFERS).map(([min, off]) => [min, `${off}% off`]);
+  const steps = OFFERS.map(([min, off]) => [min, `${off}% off`]);
   if (WHEEL_IS_ON) {
     const same = steps.find(([min]) => min === SPIN_MIN_ORDER);
     if (same) same.push(true); else steps.push([SPIN_MIN_ORDER, "Free treat"]);
@@ -74,7 +100,7 @@ function nextOffer(t) {
   const steps = offerSteps(), next = steps.find(([min]) => t.subtotal < min);
   if (!next) {
     if (WHEEL_IS_ON) return "You get a spin of the treat wheel";
-    return t.usedReward ? "Your gold reward comes off this order" : steps.length ? "You get our best offer" : "";
+    return steps.length ? "You get our best offer" : "";
   }
   const isSpin = WHEEL_IS_ON && next[0] === SPIN_MIN_ORDER;
   const get = !isSpin ? next[1] : next[2] ? `${next[1]} and a spin of the treat wheel` : "a spin of the treat wheel";
@@ -94,8 +120,9 @@ const extras = (m) => state.cart[m.id] ? addOnsFor(m).map((a) => `<div class="ex
 const itemRows = (items) => items.map((i) => `<div class="bill__row"><span>${i.qty} × ${esc(i.name)}</span><span>${rs(i.price * i.qty)}</span></div>`).join("");
 const billRows = (t) => `
   <div class="bill__row"><span>Subtotal</span><span>${rs(t.subtotal)}</span></div>
+  ${t.dessertOff ? `<div class="bill__row bill__row--off"><span>Free dessert (${esc(t.freeDessert.name)})</span><span>−${rs(t.dessertOff)}</span></div>` : ""}
   ${t.drinkOff ? `<div class="bill__row bill__row--off"><span>Free drink (${esc(t.freeDrink.name)})</span><span>−${rs(t.drinkOff)}</span></div>` : ""}
-  ${t.discount ? `<div class="bill__row bill__row--off"><span>${t.usedReward === false ? `${t.percent}% off` : `Gold reward (${t.percent}% off)`}</span><span>−${rs(t.discount)}</span></div>` : ""}
+  ${t.discount ? `<div class="bill__row bill__row--off"><span>${t.percent}% off</span><span>−${rs(t.discount)}</span></div>` : ""}
   <div class="bill__row bill__row--sum"><span>Total</span><span>${rs(t.total)}</span></div>`;
 
 /* the bill for a placed order, laid out like a printed till receipt; add-ons sit under their dish */
@@ -108,7 +135,7 @@ function billSlip(o) {
     const extra = String(i.id).includes("~");
     return `<div class="till__row${extra ? " till__row--extra" : ""}"><span>${extra ? "+ " + esc(i.name.replace(/ for .*/, "")) : esc(i.name)}</span><span>${i.qty}</span><span>${num(i.price * i.qty)}</span></div>`;
   }).join("");
-  const off = o.usedReward ? `Gold reward ${o.percent}%` : `Offer ${o.percent}% off`;
+  const off = `Offer ${o.percent}% off`;
   const count = o.items.filter((i) => !String(i.id).includes("~")).reduce((s, i) => s + i.qty, 0);
   const print = printed !== o.id; printed = o.id; // it prints out once, not every time the page updates
   return `<section class="slip${print ? " slip--print" : ""}"><div class="slip__paper"><div class="receipt till">
@@ -124,6 +151,7 @@ function billSlip(o) {
     <div class="till__row till__row--count"><span>Items: ${count}</span><span></span><span></span></div>
     <i class="till__rule"></i>
     <div class="till__row till__row--sum"><span>Subtotal</span><span></span><span>${num(o.subtotal)}</span></div>
+    ${o.dessertOff ? `<div class="till__row till__row--sum"><span>Free dessert</span><span></span><span>-${num(o.dessertOff)}</span></div>` : ""}
     ${o.drinkOff ? `<div class="till__row till__row--sum"><span>Free drink</span><span></span><span>-${num(o.drinkOff)}</span></div>` : ""}
     ${o.discount ? `<div class="till__row till__row--sum"><span>${off}</span><span></span><span>-${num(o.discount)}</span></div>` : ""}
     <i class="till__rule till__rule--double"></i>
@@ -132,9 +160,9 @@ function billSlip(o) {
 }
 /* what this order did for the customer's stars */
 function earnedNote(o) {
-  const big = [o.drinkRewardEarned && "That's 6 drink stars. Your next drink is free.", o.rewardEarned && `That's 6 gold stars. Next time, ${perks()}.`].filter(Boolean);
+  const big = [o.rewardEarned && `That's 6 dessert stars. A dessert is free on your next order of ${rs(STAR_MIN_ORDER)} or more.`, o.drinkRewardEarned && `That's 6 drink stars. A drink is free on your next order of ${rs(DRINK_MIN_ORDER)} or more.`].filter(Boolean);
   if (big.length) return `<p class="won">${big.join(" ")}</p>`;
-  const got = [o.drinkStarEarned && "a drink star", o.starEarned && "a gold star"].filter(Boolean);
+  const got = [o.starEarned && "a dessert star", o.drinkStarEarned && "a drink star"].filter(Boolean);
   return got.length ? `<p class="won won--one">${STAR} You earned ${got.join(" and ")} with this order.</p>` : "";
 }
 const NOW = { placed: "Order placed", preparing: "Being prepared", ready: "Ready" };
@@ -145,20 +173,20 @@ const PAIRS = ["strawberry-cheesecake", "mediterranean-croissant", "peri-peri-pa
 /* the café tables; the second picture, with the chairs pulled out and coffee served, shows on hover */
 const tableArt = (n) => { const kind = (n - 1) % 2 ? "tan" : "green"; return `<span class="room"><img src="images/tables/table-${kind}.webp" alt="" /><img class="room__open" src="images/tables/table-${kind}-open.webp" alt="" /><b>${n}</b></span><span class="table__name">Table ${n}</span>`; };
 
-/* the treat wheel: seven slices, each with its treat's name along it */
-const SLICE = 360 / PRIZES.length;
+/* the treat wheel: this week's treats (they change every Monday), one slice each with its name along it */
 const at = (r, deg) => { const a = (deg - 90) * Math.PI / 180; return `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`; };
 function wheel() {
-  const slices = PRIZES.map((p, i) => {
+  const prizes = wheelPrizes(), SLICE = 360 / prizes.length;
+  const slices = prizes.map((p, i) => {
     const mid = i * SLICE;
     return `<path class="slice slice--${i}" d="M0 0L${at(90, mid - SLICE / 2)}A90 90 0 0 1 ${at(90, mid + SLICE / 2)}Z" />
       <g transform="rotate(${mid})"><text class="slice-t slice-t--${i}" transform="rotate(-90)" x="84" y="0" text-anchor="end" dominant-baseline="central">${p}</text></g>`;
   }).join("");
   const ticks = Array.from({ length: 56 }, (_, i) => `<path class="tick${i % 8 ? "" : " tick--big"}" transform="rotate(${i * 360 / 56})" d="M0 -95.5V-${i % 8 ? 93 : 91.5}" />`).join("");
-  return `<div class="wheel"><svg viewBox="-102 -102 204 204" aria-hidden="true">
+  return `<div class="wheel" data-prizes="${esc(JSON.stringify(prizes))}"><svg viewBox="-102 -102 204 204" aria-hidden="true">
     <circle class="wheel__rim" r="100" /><g>${ticks}</g>
     <g id="wheelTurn">${slices}</g>
-    <circle class="wheel__hub" r="19" /><image href="images/logo.png" x="-16" y="-16" width="32" height="32" />
+    <circle class="wheel__hub" r="19" /><image href="images/logo-sm.webp" x="-16" y="-16" width="32" height="32" />
   </svg><i class="wheel__pin"></i></div>`;
 }
 /* iPhones only allow order alerts for sites added to the Home Screen */
@@ -187,7 +215,7 @@ const views = {
     return `<div class="scene">
       <i class="scene__hill" aria-hidden="true"></i>
       <section class="lcard">
-        <img class="lcard__logo" src="images/logo.png" alt="" />
+        <img class="lcard__logo" src="images/logo-sm.webp" alt="" />
         ${l ? `<h1>Enter your code</h1>
           ${l.demoCode ? `<p class="demo"><b>Demo mode:</b> WhatsApp isn't connected yet, so nothing was sent to +91 ${esc(l.phone)}. Your code is <b>${l.demoCode}</b></p>` : `<p class="lcard__lede">Sent on WhatsApp to <b>+91 ${esc(l.phone)}</b></p>`}
           <form id="otpForm" novalidate>
@@ -224,7 +252,15 @@ const views = {
 
   menu() {
     return `${trackBar()}
-      <section class="mhead"><div class="mhead__top"><div><h1>Table ${state.table}</h1><p>Everything is eggless, and our breads are baked in house.</p><button data-act="tables">Change table</button></div>${starCard()}</div></section>
+      <section class="mhead" data-table="${state.table}">
+        <div class="mhead__table">
+          <h1>Table ${state.table}</h1>
+          <ul class="mhead__facts"><li>${LEAF}Eggless kitchen</li><li>${BREAD}Breads baked in house</li></ul>
+          <button class="mhead__change" data-act="tables"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" /></svg>Change table</button>
+        </div>
+        ${rewardTiles()}
+      </section>
+      ${specialsStrip()}
       <div class="menu">
         <button class="catbtn" id="catbtn" data-act="cats" aria-expanded="false" aria-controls="catnav"><span>Categories</span><b id="catNow"></b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg></button>
         <div class="catbox" id="catbox"><nav class="catnav" id="catnav" aria-label="Menu categories">${CATEGORIES.map(([id, l, photo]) => `<a href="#cat-${id}" data-jump="cat-${id}"><img src="images/menu/${photo}.jpg" alt="" /><span>${l}</span></a>`).join("")}</nav></div>
@@ -232,7 +268,7 @@ const views = {
           <label class="find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg><input id="find" type="search" placeholder="Search the menu" aria-label="Search the menu" autocomplete="off" /></label>
           <p class="find__none" id="findNone" role="status"></p>
           ${CATEGORIES.map(([id, l]) => `<section class="cat" id="cat-${id}"><div class="cat__head"><h2>${l}</h2><span>${MENU.filter((m) => m.cat === id).length} items</span></div><div class="items">${MENU.filter((m) => m.cat === id).map((m) => `
-            <article class="item"><div class="item__img"><img src="${photoSrc(m.img)}" alt="" loading="lazy" /></div><div class="item__txt"><h3>${m.name}</h3><p>Eggless${m.desc ? ` · ${m.desc}` : ""}</p>${stockNote(m) ? `<span class="item-stock-note">${stockNote(m)}</span>` : ""}</div><span class="item__price">${rs(m.price)}</span><div data-step="${m.id}">${stepper(m)}</div><div class="extras" data-extras="${m.id}">${extras(m)}</div></article>`).join("")}</div></section>`).join("")}
+            <article class="item"><div class="item__img"><img src="${photoSrc(m.img)}" alt="" loading="lazy" decoding="async" /></div><div class="item__txt"><h3>${m.name}</h3><p>Eggless${m.desc ? ` · ${m.desc}` : ""}</p>${stockNote(m) ? `<span class="item-stock-note">${stockNote(m)}</span>` : ""}</div><span class="item__price">${priceTag(m)}</span><div data-step="${m.id}">${stepper(m)}</div><div class="extras" data-extras="${m.id}">${extras(m)}</div></article>`).join("")}</div></section>`).join("")}
         </div>
         <aside class="bill"><div class="receipt" id="bill"></div></aside>
       </div>
@@ -257,10 +293,10 @@ const views = {
           <div class="dish__txt"><h3>${esc(i.name)}</h3><span>${rs(i.price)} each</span></div>
           <div class="dish__buy"><div data-step="${i.id}">${stepper(i)}</div><b>${rs(i.price * i.qty)}</b></div>
           <div class="extras">${extras(i)}</div></article>`).join("")}</div>
-        ${more.length ? `<section class="cart__more"><h2>Goes well with your order</h2><div class="picks">${more.map((m) => `<article class="pick"><img src="${photoSrc(m.img)}" alt="" loading="lazy" /><div><h3>${esc(m.name)}</h3><b>${rs(m.price)}</b></div><button class="pick__add" data-id="${m.id}" data-qty="1" aria-label="Add ${esc(m.name)}"></button></article>`).join("")}</div></section>` : ""}
+        ${more.length ? `<section class="cart__more"><h2>Goes well with your order</h2><div class="picks">${more.map((m) => `<article class="pick"><img src="${photoSrc(m.img)}" alt="" loading="lazy" decoding="async" /><div><h3>${esc(m.name)}</h3><b>${priceTag(m)}</b></div><button class="pick__add" data-id="${m.id}" data-qty="1" aria-label="Add ${esc(m.name)}"></button></article>`).join("")}</div></section>` : ""}
       </div>
       <aside class="chit"><div class="chit__paper">
-        <div class="chit__top"><img src="images/logo.png" alt="" /><div><b>Order ticket</b><small>${state.table ? `Table ${state.table}` : "Social Crust"}</small></div></div>
+        <div class="chit__top"><img src="images/logo-sm.webp" alt="" /><div><b>Order ticket</b><small>${state.table ? `Table ${state.table}` : "Social Crust"}</small></div></div>
         <div class="chit__items">${itemRows(t.items)}</div>
         <div class="chit__sum">${billRows(t)}</div>
         <p class="earn">${STAR}${earnLine(t)}</p>
@@ -280,14 +316,14 @@ const views = {
       <header class="me__hero"><span class="me__avatar" aria-hidden="true">${esc([...u.name][0].toUpperCase())}</span>
         <div><h1>${esc(u.name)}</h1><p>+91 ${esc(u.phone)}</p></div>
         <button class="me__out" data-act="logout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg>Log out</button></header>
-      <section><h2 class="me__label">Your rewards</h2>
+      <section><h2 class="me__label">Loyalty points</h2>
         <div class="rings">${starTracks().map((t) => { const left = STARS_NEEDED - t.have, p = t.ready ? 1 : t.have / STARS_NEEDED; return `<article class="ring-card${t.ready ? " ring-card--ready" : ""}">
           <div class="ring" role="img" aria-label="${t.ready ? "Ready" : `${t.have} of ${STARS_NEEDED}`}"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="25"/>${p ? `<circle class="ring__fill" cx="30" cy="30" r="25" stroke-dasharray="${(C * p).toFixed(1)} ${C.toFixed(1)}"/>` : ""}</svg>
             <b>${t.ready ? '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' : `${t.have}<small>/${STARS_NEEDED}</small>`}</b></div>
-          <div><h3>${t.kind === "drink" ? "Free drink" : `Up to ${topReward()}% off`}</h3>
-            <p>${t.ready ? (t.kind === "drink" ? "Ready. Your dearest drink is free on the next order." : `Ready. 25% off at ${rs(REWARD_TIERS[0][0])}, 50% at ${rs(REWARD_TIERS.at(-1)[0])}.`) : `${left} more ${left === 1 ? "order" : "orders"} of ${rs(t.min)} or more`}</p></div>
+          <div><h3>${t.title}</h3>
+            <p>${t.ready ? `Ready. Free on your next order of ${rs(t.min)} or more.` : `${left} more ${left === 1 ? "order" : "orders"} of ${rs(t.min)} or more`}</p></div>
         </article>`; }).join("")}</div>
-        <p class="me__fine">Rewards apply by themselves at checkout. Stars reset each month.</p>
+        <p class="me__fine">Rewards apply by themselves at checkout. Points reset each month.</p>
       </section>
       ${last ? `<details class="card history"><summary><span>All recent orders</span><b>${state.orders.length}</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg></summary>${state.orders.map((o) => `<div class="past"><b>${what(o)}</b><b>${o.status === "cancelled" ? "Cancelled" : rs(o.total)}</b><small>#${o.number}, ${day(o)}, table ${o.table}</small></div>`).join("")}</details>` : ""}
       ${last ? "" : '<p class="me__empty">No orders yet. Your first one will show up here.</p>'}
@@ -384,16 +420,25 @@ function go(view, push = true) {
   clearInterval(poll); clearInterval(tick);
   if (push) history.pushState({ view }, "", location.pathname + (state.table && view !== "tables" ? `?table=${state.table}` : "") + (HASH[view] ? "#" + HASH[view] : ""));
   render();
-  scrollTo({ top: 0, behavior: "instant" });
+  smooth.scrollTo(0, { immediate: true, force: true }); // a new page starts at the top, with no glide left over
   if (view !== "login") app.focus({ preventScroll: true });
-  if (view === "menu" && state.cat) { document.getElementById("cat-" + state.cat)?.scrollIntoView({ behavior: "instant" }); state.cat = ""; }
+  if (view === "menu" && state.cat) { const cat = document.getElementById("cat-" + state.cat); if (cat) smooth.scrollTo(cat, { immediate: true, force: true }); state.cat = ""; }
   if (view === "status" || NOW[state.order?.status]) poll = setInterval(refresh, 6000); // keeps watching an open order from any page, so a customer who leaves can be told
 }
 
 /* ================= Basket ================= */
-const earnLine = (t) => t.subtotal >= STAR_MIN_ORDER ? "You'll earn a drink star and a gold star"
-  : t.subtotal >= DRINK_MIN_ORDER ? `You'll earn a drink star. ${rs(STAR_MIN_ORDER - t.subtotal)} more for a gold star`
-  : `${rs(DRINK_MIN_ORDER - t.subtotal)} more to earn a drink star`;
+/* the stars this order earns, and a nudge when a free treat is waiting but can't come off yet */
+function earnLine(t) {
+  const lo = Math.min(STAR_MIN_ORDER, DRINK_MIN_ORDER), hi = Math.max(STAR_MIN_ORDER, DRINK_MIN_ORDER), name = (min) => min === STAR_MIN_ORDER ? "a dessert star" : "a drink star";
+  const earn = t.subtotal >= hi ? "You'll earn a dessert star and a drink star"
+    : t.subtotal >= lo ? `You'll earn ${name(lo)}. ${rs(hi - t.subtotal)} more for ${name(hi)}`
+    : `${rs(lo - t.subtotal)} more to earn ${name(lo)}`;
+  const u = state.user || {}, waiting = [
+    u.rewards > 0 && !t.freeDessert && (t.subtotal < STAR_MIN_ORDER ? `Your free dessert comes off orders of ${rs(STAR_MIN_ORDER)} or more` : "Add a dessert, cookie or croissant: your free dessert is waiting"),
+    u.drinks > 0 && !t.freeDrink && (t.subtotal < DRINK_MIN_ORDER ? `Your free drink comes off orders of ${rs(DRINK_MIN_ORDER)} or more` : "Add a coffee or drink: your free drink is waiting"),
+  ].filter(Boolean);
+  return [earn, ...waiting].join(". ");
+}
 function renderBill() {
   const t = totals();
   $("#bill").innerHTML = `<h2>Your order</h2>${t.count
@@ -422,6 +467,7 @@ function changeQty(id, by) {
     return;
   }
   paintCart(state.cart);
+  document.querySelectorAll(`[data-spec-step="${id}"]`).forEach((b) => { b.innerHTML = stepper(item); });
   const box = $(`[data-step="${id}"]`);
   box.innerHTML = stepper(item);
   if (!item.dish) $(`[data-extras="${id}"]`).innerHTML = extras(item);
@@ -528,7 +574,7 @@ function chime() { // a bright two-note bell, "ding-dong"
 /* a system notification (and chime) the moment the customer leaves the site with an order on its way */
 const OPEN_FOR = 20 * 60 * 1000; // an order counts as on its way for 20 minutes after it's placed
 async function notify(title, body, tag, step, image) {
-  const opts = { body, image, icon: "/images/logo.png", badge: "/images/logo.png", tag, renotify: true, vibrate: [90, 50, 90, 50, 200], data: { url: "/orders.html#order", step } };
+  const opts = { body, image, icon: "/images/logo-192.png", badge: "/images/logo-192.png", tag, renotify: true, vibrate: [90, 50, 90, 50, 200], data: { url: "/orders.html#order", step } };
   try { // phones only allow notifications through the service worker
     const reg = "serviceWorker" in navigator && (await navigator.serviceWorker.getRegistration("/"));
     if (reg) return await reg.showNotification(title, opts);
@@ -595,7 +641,8 @@ async function spin() {
   state.spinning = true;
   let won;
   try { won = (await call("spin", { orderId: id })).order; } catch (e) { state.spinning = false; return toast(e.message); }
-  const turn = $("#wheelTurn"), i = PRIZES.indexOf(won.prize), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const shown = JSON.parse($(".wheel")?.dataset.prizes || "[]"), SLICE = 360 / (shown.length || 1); // the treats on the wheel on screen
+  const turn = $("#wheelTurn"), i = shown.indexOf(won.prize), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (turn && i >= 0 && !calm) {
     $(".wheel").classList.add("turning");
     const end = 360 * 6 - i * SLICE + (Math.random() - .5) * SLICE * .6;
@@ -672,7 +719,7 @@ document.addEventListener("click", (e) => {
   else if (t?.dataset.table) {
     $$(".table").forEach((b) => b.classList.toggle("picked", b === t));
     setTimeout(() => { if (state.view === "tables" && t.isConnected) openTable(Number(t.dataset.table)); }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 420);
-  } else if (t?.dataset.jump) { e.preventDefault(); showCats(false); const f = $("#find"); if (f.value) { f.value = ""; findItems(""); } document.getElementById(t.dataset.jump).scrollIntoView(); }
+  } else if (t?.dataset.jump) { e.preventDefault(); showCats(false); const f = $("#find"); if (f.value) { f.value = ""; findItems(""); } smooth.scrollTo(document.getElementById(t.dataset.jump), { duration: 0.9 }); }
   else if (t) {
     if (t.tagName === "A") { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); }
     actions[t.dataset.act]?.(t);

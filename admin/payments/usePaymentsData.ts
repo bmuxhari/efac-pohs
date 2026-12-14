@@ -21,7 +21,7 @@ export const toBill = (row: PaymentRow): HistoryOrder => {
   return {
     id: order.id, number: order.number, table: order.table, customerPhone: "", customerName: order.customerName,
     items: order.items.map((item) => ({ ...item, category: "" })),
-    subtotal: order.subtotal, freeDrinkName: order.freeDrinkName, drinkOff: order.drinkOff,
+    subtotal: order.subtotal, freeDrinkName: order.freeDrinkName, drinkOff: order.drinkOff, freeDessertName: order.freeDessertName, dessertOff: order.dessertOff,
     percent: order.percent, usedReward: order.usedReward, discount: order.discount, total: order.total, placedAt: order.placedAt,
     paymentMethod: row.paid_at ? row.payment_method : null,
     paymentStatus: isCancelled ? "cancelled" : row.paid_at ? "paid" : "waiting",

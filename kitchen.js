@@ -28,6 +28,7 @@ async function load() {
         ${kotLine(o)}
         <ul>${o.items.map((i) => `<li><b>${i.qty}</b> ${esc(i.name)}</li>`).join("")}</ul>
         ${o.prize ? `<p class="treat">Free from the wheel: <b>${esc(o.prize)}</b></p>` : o.spin ? `<p class="treat">Wheel treat: the customer hasn't spun yet</p>` : ""}
+        ${o.freeDessert ? `<p class="treat">Free with stars: <b>${esc(o.freeDessert.name)}</b></p>` : ""}
         ${o.freeDrink ? `<p class="treat">Free with stars: <b>${esc(o.freeDrink.name)}</b></p>` : ""}
         <p class="owed">Bill <b>₹${Number(o.total).toLocaleString("en-IN")}</b></p>
         <button class="btn btn--green" data-id="${o.id}" data-from="${o.status}" data-prize="${esc(o.prize || "")}">${NEXT[o.status]}</button></article>`).join("")}</div>`;

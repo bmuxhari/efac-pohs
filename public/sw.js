@@ -15,8 +15,8 @@ async function show(d) {
   if (shown.some((n) => (n.data?.step ?? -1) > (d.step ?? 0))) return;
   return self.registration.showNotification(d.title || "Social Crust", {
     body: d.body || "Your order has an update.",
-    icon: "/images/logo.png",
-    badge: "/images/logo.png",
+    icon: "/images/logo-192.png",
+    badge: "/images/logo-192.png",
     image: d.image,
     tag: d.tag || "order",
     renotify: true,

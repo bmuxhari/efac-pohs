@@ -1,5 +1,5 @@
 /* Offers, from Supabase: the ways customers save —
-   bill offers (e.g. 5% off from ₹1,000), star rewards (drink stars and gold stars), and the treat wheel for big orders.
+   bill offers (e.g. 5% off from ₹1,000), star rewards (dessert stars and drink stars), and the treat wheel for big orders.
    Owners and managers can change them; the customer site follows within 30 seconds. The numbers are this month's real orders. */
 import { useState, type ChangeEvent } from "react";
 import { Disc3, Gift, Pencil, Percent, Plus, Star, TicketPercent, Trash2, X } from "lucide-react";
@@ -12,6 +12,7 @@ import { AdminButton } from "../components/AdminButton";
 import { AdminModal, FormField, ModalSection, formInputClass, formTwoColumnClass } from "../components/AdminModal";
 import { useAdminToast } from "../components/useAdminToast";
 import { rupees } from "../sample-data/sampleCafeHistory";
+import { wheelPrizes, WHEEL_SLICES } from "../../menu-data.js";
 import { canChangeMenu, useStaffMember } from "../supabase/useAdminSession";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import {
@@ -41,6 +42,7 @@ export function OffersPage() {
 
 function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Promise<void> }) {
   const { billOffers, starRules, treatWheel, oldPrizes, ordersThisMonth } = offers;
+  const thisWeek: string[] = wheelPrizes(Date.now(), treatWheel.prizes);
   const canEdit = canChangeMenu(useStaffMember());
   const [offerBeingEdited, setOfferBeingEdited] = useState<BillOffer | "new" | null>(null);
   const [isStarRulesOpen, setIsStarRulesOpen] = useState(false);
@@ -75,19 +77,19 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
       {!canEdit && <p className={styles["offers-read-only-note"]}>You can look at the offers here. Only the owner or a manager can change them.</p>}
 
       <StatCardRow>
-        <StatCard label="Discounts given" value={rupees(ordersThisMonth.reduce((sum, order) => sum + order.discount + order.drinkOff, 0))} Icon={TicketPercent} note="This month: offers, rewards, free drinks" />
-        <StatCard label="Bill offers used" value={ordersThisMonth.filter((order) => order.percent > 0 && !order.usedReward).length} Icon={Percent} note="Orders this month" />
+        <StatCard label="Discounts given" value={rupees(ordersThisMonth.reduce((sum, order) => sum + order.discount + order.drinkOff + order.dessertOff, 0))} Icon={TicketPercent} note="This month: offers, free desserts, free drinks" />
+        <StatCard label="Bill offers used" value={ordersThisMonth.filter((order) => order.percent > 0 && !(order.usedReward && !order.hadFreeDessert)).length} Icon={Percent} note="Orders this month" />
         <StatCard
           label="Star rewards used" Icon={Star}
           value={ordersThisMonth.filter((order) => order.usedReward).length + ordersThisMonth.filter((order) => order.hadFreeDrink).length}
-          note={`${ordersThisMonth.filter((order) => order.usedReward).length} gold, ${ordersThisMonth.filter((order) => order.hadFreeDrink).length} free drinks`}
+          note={`${ordersThisMonth.filter((order) => order.usedReward).length} free desserts, ${ordersThisMonth.filter((order) => order.hadFreeDrink).length} free drinks`}
         />
         <StatCard label="Wheel spins" value={ordersThisMonth.filter((order) => order.hasSpin).length} Icon={Disc3} note={treatWheel.isOn ? `Orders of ${rupees(treatWheel.minOrder)} or more` : "The wheel is off"} />
       </StatCardRow>
 
       <SectionCard
         title="Bill offers"
-        subtitle="Money off when the order is big enough. Only the biggest offer that fits is given, and a gold reward replaces it; they never add up."
+        subtitle="Money off when the order is big enough. Only the biggest offer that fits is given; it comes off after any free dessert or drink."
         tools={canEdit && <AdminButton Icon={Plus} isSmall onClick={() => setOfferBeingEdited("new")}>Add offer</AdminButton>}
       >
         <DataTable
@@ -127,13 +129,12 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
         <SectionCard title="Star rewards" subtitle="Brings regulars back every month." tools={canEdit && <AdminButton variant="secondary" Icon={Pencil} isSmall onClick={() => setIsStarRulesOpen(true)}>Edit rules</AdminButton>}>
           <dl className={styles["offer-fact-list"]}>
             <div><dt>Stars for a reward</dt><dd>{starRules.starsNeeded} of a kind in one month</dd></div>
-            <div><dt>A drink star from</dt><dd>{rupees(starRules.drinkMinOrder)} · reward: one free drink</dd></div>
-            <div><dt>A gold star from</dt><dd>{rupees(starRules.goldMinOrder)} · earns a drink star too</dd></div>
-            <div><dt>The gold reward</dt><dd>{goldRewardText(starRules)}</dd></div>
+            <div><dt>A dessert star from</dt><dd>{rupees(starRules.goldMinOrder)} · reward: one free dessert, cookie or croissant</dd></div>
+            <div><dt>A drink star from</dt><dd>{rupees(starRules.drinkMinOrder)} · reward: one free coffee or drink</dd></div>
           </dl>
           <p className={styles["offer-rule-note"]}>
-            Stars go by the food and drink total, before any discount. The free drink is the dearest drink in the order.
-            A gold reward waits for an order big enough to use it. Stars restart on the 1st of each month; rewards don't run out.
+            Stars go by the food and drink total, before any discount. After {starRules.starsNeeded} of a kind, the next order of at least that amount
+            gets the dearest dessert, or drink, in it free. A smaller order keeps the reward for later. Stars restart on the 1st of each month; rewards don't run out.
           </p>
         </SectionCard>
 
@@ -146,8 +147,9 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
             <div><dt>One spin for orders from</dt><dd>{rupees(treatWheel.minOrder)}</dd></div>
             <div><dt>Wheel is</dt><dd>{treatWheel.isOn ? "On" : "Off"}</dd></div>
           </dl>
+          <p className={styles["prize-week-note"]}>The wheel shows {WHEEL_SLICES} of these at a time and swaps them every Monday at midnight. Dark green: on the wheel this week.</p>
           <ul className={styles["prize-chip-list"]} aria-label="Treats on the wheel">
-            {treatWheel.prizes.map((prize) => <li key={prize}><Gift aria-hidden="true" strokeWidth={1.8} />{prize}</li>)}
+            {treatWheel.prizes.map((prize) => <li key={prize} className={thisWeek.includes(prize) ? styles["prize-chip--this-week"] : undefined}><Gift aria-hidden="true" strokeWidth={1.8} />{prize}</li>)}
           </ul>
         </SectionCard>
       </div>
@@ -220,16 +222,11 @@ function BillOfferModal({ offer, otherOffers, isSaving, onSave, onClose }: { off
   );
 }
 
-/* "25% off an order from ₹2,000, 50% off from ₹4,000" */
-const goldRewardText = (rules: StarRules) =>
-  `${rules.lowPercent}% off an order from ${rupees(rules.lowMin)}, ${rules.highPercent}% off from ${rupees(rules.highMin)}`;
-
-type StarRuleField = "stars" | "drink" | "gold" | "low-min" | "low-percent" | "high-min" | "high-percent";
+type StarRuleField = "stars" | "drink" | "gold";
 
 function StarRulesModal({ rules, isSaving, onSave, onClose }: { rules: StarRules; isSaving: boolean; onSave: (rules: StarRules) => void; onClose: () => void }) {
   const [texts, setTexts] = useState<Record<StarRuleField, string>>({
     stars: String(rules.starsNeeded), drink: String(rules.drinkMinOrder), gold: String(rules.goldMinOrder),
-    "low-min": String(rules.lowMin), "low-percent": String(rules.lowPercent), "high-min": String(rules.highMin), "high-percent": String(rules.highPercent),
   });
   const [errors, setErrors] = useState<Partial<Record<StarRuleField, string>>>({});
   const typeNumber = (field: StarRuleField) => (event: ChangeEvent<HTMLInputElement>) => setTexts({ ...texts, [field]: event.target.value.replace(/[^\d]/g, "") });
@@ -240,24 +237,15 @@ function StarRulesModal({ rules, isSaving, onSave, onClose }: { rules: StarRules
   function save() {
     const starsNeeded = wholeNumberIn(texts.stars, 2, 20);
     const drinkMinOrder = wholeNumberIn(texts.drink, 0, 20_000), goldMinOrder = wholeNumberIn(texts.gold, 0, 50_000);
-    const lowMin = wholeNumberIn(texts["low-min"], 100, 100_000), lowPercent = wholeNumberIn(texts["low-percent"], 5, 100);
-    const highMin = wholeNumberIn(texts["high-min"], 100, 100_000), highPercent = wholeNumberIn(texts["high-percent"], 5, 100);
     const nextErrors: typeof errors = {};
     if (starsNeeded === null) nextErrors.stars = "Enter a number from 2 to 20.";
     if (drinkMinOrder === null) nextErrors.drink = "Enter an amount from ₹0 to ₹20,000.";
     if (goldMinOrder === null) nextErrors.gold = "Enter an amount from ₹0 to ₹50,000.";
-    else if (drinkMinOrder !== null && goldMinOrder < drinkMinOrder) nextErrors.gold = "A gold star needs at least as big an order as a drink star.";
-    if (lowMin === null) nextErrors["low-min"] = "Enter an amount from ₹100 to ₹1,00,000.";
-    if (lowPercent === null) nextErrors["low-percent"] = "Enter a number from 5 to 100.";
-    if (highMin === null) nextErrors["high-min"] = "Enter an amount from ₹100 to ₹1,00,000.";
-    else if (lowMin !== null && highMin <= lowMin) nextErrors["high-min"] = "Make this bigger than the first order amount.";
-    if (highPercent === null) nextErrors["high-percent"] = "Enter a number from 5 to 100.";
-    else if (lowPercent !== null && highPercent < lowPercent) nextErrors["high-percent"] = "The bigger order should get at least as much off.";
     setErrors(nextErrors);
-    const firstError = (["stars", "drink", "gold", "low-min", "low-percent", "high-min", "high-percent"] as const).find((field) => nextErrors[field]);
+    const firstError = (["stars", "gold", "drink"] as const).find((field) => nextErrors[field]);
     if (firstError) { document.getElementById(`star-rules-${firstError}`)?.focus(); return; }
     if (isSaving) return;
-    onSave({ starsNeeded: starsNeeded!, drinkMinOrder: drinkMinOrder!, goldMinOrder: goldMinOrder!, lowMin: lowMin!, lowPercent: lowPercent!, highMin: highMin!, highPercent: highPercent! });
+    onSave({ ...rules, starsNeeded: starsNeeded!, drinkMinOrder: drinkMinOrder!, goldMinOrder: goldMinOrder! });
   }
 
   return (
@@ -269,26 +257,16 @@ function StarRulesModal({ rules, isSaving, onSave, onClose }: { rules: StarRules
       footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" disabled={isSaving}>{isSaving ? "Saving…" : "Save rules"}</AdminButton></>}
     >
       <ModalSection number={1} title="Earning stars" note="Orders count by their food and drink total, before any discount.">
-        <FormField label="Stars for a reward" htmlFor="star-rules-stars" error={errors.stars} hint="Of one kind, in one calendar month.">
+        <FormField label="Stars for a reward" htmlFor="star-rules-stars" error={errors.stars} hint="Of one kind, in one calendar month. The next order gets the treat free.">
           {numberInput("stars")}
         </FormField>
         <div className={formTwoColumnClass}>
-          <FormField label="Drink star from (₹)" htmlFor="star-rules-drink" error={errors.drink} hint="Reward: one free drink.">
-            {numberInput("drink")}
-          </FormField>
-          <FormField label="Gold star from (₹)" htmlFor="star-rules-gold" error={errors.gold} hint="Earns a drink star too.">
+          <FormField label="Dessert star from (₹)" htmlFor="star-rules-gold" error={errors.gold} hint="Reward: a free dessert, cookie or croissant, on an order this big.">
             {numberInput("gold")}
           </FormField>
-        </div>
-      </ModalSection>
-      <ModalSection number={2} title="The gold reward" note="Used on the next order big enough for it. A smaller order keeps it for later.">
-        <div className={formTwoColumnClass}>
-          <FormField label="Order from (₹)" htmlFor="star-rules-low-min" error={errors["low-min"]}>{numberInput("low-min")}</FormField>
-          <FormField label="Money off (%)" htmlFor="star-rules-low-percent" error={errors["low-percent"]}>{numberInput("low-percent")}</FormField>
-        </div>
-        <div className={formTwoColumnClass}>
-          <FormField label="Bigger order from (₹)" htmlFor="star-rules-high-min" error={errors["high-min"]}>{numberInput("high-min")}</FormField>
-          <FormField label="Money off (%)" htmlFor="star-rules-high-percent" error={errors["high-percent"]}>{numberInput("high-percent")}</FormField>
+          <FormField label="Drink star from (₹)" htmlFor="star-rules-drink" error={errors.drink} hint="Reward: a free coffee or drink, on an order this big.">
+            {numberInput("drink")}
+          </FormField>
         </div>
       </ModalSection>
     </AdminModal>
@@ -309,7 +287,7 @@ function TreatWheelModal({ wheel, oldPrizes, isSaving, onSave, onClose }: { whee
     const showPrizeError = (message: string) => { setErrors({ ...errors, prize: message }); document.getElementById("wheel-new-prize")?.focus(); };
     if (!prize) { showPrizeError("Write the treat's name."); return; }
     if (prizes.some((existing) => existing.toLowerCase() === prize.toLowerCase())) { showPrizeError("That treat is already on the wheel."); return; }
-    if (prizes.length >= 12) { showPrizeError("The wheel holds up to 12 treats."); return; }
+    if (prizes.length >= 24) { showPrizeError("The wheel takes up to 24 treats."); return; }
     setPrizes([...prizes, prize]);
     setNewPrize("");
     setErrors({ ...errors, prize: undefined });
@@ -338,7 +316,7 @@ function TreatWheelModal({ wheel, oldPrizes, isSaving, onSave, onClose }: { whee
         </FormField>
         <ToggleSwitch isOn={isOn} onChange={setIsOn} label="Treat wheel on" onText="Wheel is on" offText="Wheel is off" />
       </ModalSection>
-      <ModalSection number={2} title="Treats on the wheel" note="Every spin wins one of these. Each has the same chance.">
+      <ModalSection number={2} title="Treats on the wheel" note={`The wheel shows ${WHEEL_SLICES} of these each week and swaps them every Monday. Add 12 or more so every week looks different. Every spin wins one of that week's treats, each with the same chance.`}>
         <ul className={styles["prize-chip-list"]}>
           {prizes.map((prize) => (
             <li key={prize}>

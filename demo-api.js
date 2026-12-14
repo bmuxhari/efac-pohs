@@ -1,6 +1,6 @@
 /* Demo only: the same answers as server/api.js, kept in this browser. No message is sent,
    and the café does not receive these orders. */
-import { findItem, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, PRIZES, priceOrder } from "./menu-data.js";
+import { findItem, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, wheelPrizes, priceNow, priceOrder } from "./menu-data.js";
 const KEY = "kaapi-demo", FLOW = ["placed", "preparing", "ready", "served"];
 const fail = (status, msg) => { throw Object.assign(new Error(msg), { status }); };
 const load = () => { try { return moved(JSON.parse(localStorage.getItem(KEY))) || fresh(); } catch { return fresh(); } };
@@ -52,7 +52,7 @@ export function demoApi(path, body, headers) {
       needUser();
       const table = Number(body.table);
       if (!isTable(table)) fail(400, "Please choose your table first.");
-      const items = body.items.map(({ id, qty }) => ({ ...findItem(id), qty })).map(({ id, name, price, qty }) => ({ id, name, price, qty }));
+      const items = body.items.map(({ id, qty }) => ({ ...findItem(id), qty })).map((m) => ({ id: m.id, name: m.name, price: priceNow(m), qty: m.qty }));
       if (!items.length) fail(400, "Your order is empty.");
       const o = { id: crypto.getRandomValues(new Uint32Array(2)).join("-"), number: db.next++, phone: u.phone, name: u.name, table, items, ...priceOrder(items, u), status: "placed", createdAt: Date.now(), placedAt: Date.now() };
       if (o.usedReward) u.rewards--;
@@ -74,7 +74,7 @@ export function demoApi(path, body, headers) {
       needUser();
       const o = db.orders.find((x) => x.id === body.orderId && x.phone === u.phone && x.placedAt);
       if (!o?.spin) fail(400, "This order doesn't have a spin.");
-      if (!o.prize) { o.prize = PRIZES[Math.floor(Math.random() * PRIZES.length)]; save(db); }
+      if (!o.prize) { const onWheel = wheelPrizes(); o.prize = onWheel[Math.floor(Math.random() * onWheel.length)]; save(db); }
       return { order: o };
     }
     case "kitchen": case "kitchen post": {

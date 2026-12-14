@@ -1,4 +1,4 @@
-import { MENU, CATEGORIES, POPULAR, getCart, saveCart, isOutOfStock, mostYouCanOrder, stockNote, findItem } from "./menu-data.js";
+import { MENU, CATEGORIES, POPULAR, getCart, saveCart, isOutOfStock, mostYouCanOrder, stockNote, findItem, SPECIALS, specialsOn, specialItems, priceNow } from "./menu-data.js";
 import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
@@ -20,7 +20,7 @@ const drinkBuy = (d, qty) => buyButton(d, qty) + (qty ? `<a class="drink-card-vi
 const drinkCard = (d, i) => `
     <article class="dcard" style="--i:${i % 4}">
       <div class="dcard__img">
-        <img src="${photoSrc(d.img)}" alt="" loading="lazy" />
+        <img src="${photoSrc(d.img)}" alt="" loading="lazy" decoding="async" />
       </div>
       <h3>${d.name}</h3>
       ${d.desc ? `<p>${d.desc}</p>` : ""}
@@ -33,10 +33,34 @@ const drinkCard = (d, i) => `
 function paintMenu() {
   drinksGrid.innerHTML = POPULAR.map((id) => MENU.find((m) => m.id === id)).filter(Boolean).map(drinkCard).join("");
   /* Category circles: the menu page opens at that part, after login and table */
-  $("#catsGrid").innerHTML = CATEGORIES.map(([id, label, photo]) => `<a class="cat-pick" href="orders.html?cat=${id}"><img src="images/menu/${photo}.jpg" alt="" loading="lazy" /><span>${label}</span></a>`).join("");
+  $("#catsGrid").innerHTML = CATEGORIES.map(([id, label, photo]) => `<a class="cat-pick" href="orders.html?cat=${id}"><img src="images/menu/${photo}.jpg" alt="" loading="lazy" decoding="async" /><span>${label}</span></a>`).join("");
 }
+/* ================= Monday and Wednesday specials (11am to 4pm only) ================= */
+const hour = (h) => `${h % 12 || 12}${h < 12 ? "am" : "pm"}`;
+const specialCard = (d, i) => `
+    <article class="dcard" style="--i:${i % 4}">
+      <div class="dcard__img"><img src="${photoSrc(d.img)}" alt="" decoding="async" /></div>
+      <h3>${d.name}</h3>
+      <div class="dcard__foot">
+        <div class="specials-home__price"><s>₹${d.price}</s><b>₹${priceNow(d)}</b></div>
+        <div class="buy" data-buy="${d.id}">${drinkBuy(d, user && getCart()[d.id])}</div>
+      </div>
+    </article>`;
+function paintSpecials() {
+  const box = $("#specials"), list = specialItems();
+  box.hidden = !list.length;
+  if (!list.length) { $("#specialsGrid").innerHTML = ""; return; }
+  $("#specialsTag").textContent = `${SPECIALS.percent}% off`;
+  $("#specialsTitle").textContent = `${new Date().toLocaleDateString("en-IN", { weekday: "long", timeZone: "Asia/Kolkata" })} specials`;
+  $("#specialsWhen").textContent = `Today only, ${hour(SPECIALS.from)} to ${hour(SPECIALS.to)}.`;
+  $("#specialsGrid").innerHTML = list.map(specialCard).join("");
+}
+let specialsShown = specialsOn();
+setInterval(() => { if (specialsOn() !== specialsShown) { specialsShown = !specialsShown; paintSpecials(); } }, 30_000); // appears at 11am, goes at 4pm
+
 paintMenu(); // the starting menu straight away, then the Supabase one when it arrives
-loadMenu().then((swapped) => { if (swapped) paintMenu(); });
+paintSpecials();
+loadMenu().then((swapped) => { if (swapped) { paintMenu(); paintSpecials(); } });
 
 /* ================= Cart & likes ================= */
 const toastEl = $("#toast");

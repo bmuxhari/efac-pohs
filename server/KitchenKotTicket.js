@@ -26,7 +26,7 @@ function wrap(text, width, indent = 0) {
   return lines.map((l, i) => (i ? " ".repeat(indent) + l : l));
 }
 
-/* order: { number, table, name, placedAt (ms), items: [{ id, name, qty }], freeDrink: { name } | null, prize }
+/* order: { number, table, name, placedAt (ms), items: [{ id, name, qty }], freeDrink: { name } | null, freeDessert: { name } | null, prize }
    width: letters on one line: 48 for 80 mm paper, 32 for 58 mm. Double-height text keeps the same width. */
 export function kitchenKotTicket(order, { cafeName = "Social Crust", width = 48, reprint = false } = {}) {
   const out = [];
@@ -67,6 +67,7 @@ export function kitchenKotTicket(order, { cafeName = "Social Crust", width = 48,
   rule();
   const count = dishes.reduce((s, i) => s + i.qty, 0);
   text(`Items: ${count}`);
+  if (order.freeDessert) wrap(`FREE DESSERT (stars): ${order.freeDessert.name}`, width, 2).forEach(text);
   if (order.freeDrink) wrap(`FREE DRINK (stars): ${order.freeDrink.name}`, width, 2).forEach(text);
   if (order.prize) wrap(`WHEEL TREAT: ${order.prize}`, width, 2).forEach(text);
   rule();

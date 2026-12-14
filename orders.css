@@ -163,17 +163,51 @@
 /* café doodles behind every ordering page */
 .page.order { background: url("/images/doodles.svg") 0 0 / 300px var(--cream); }
 .mhead { position: relative; overflow: hidden; padding: clamp(1.4rem, 3vw, 2.2rem) clamp(1.3rem, 3.4vw, 2.6rem); margin-bottom: 1.8rem; border-radius: 28px; background: radial-gradient(90% 160% at 100% 0%, #56755a 0%, transparent 60%), var(--green); color: #dfe8da; }
-.mhead__top { display: flex; justify-content: space-between; align-items: center; gap: 1.4rem 3rem; flex-wrap: wrap; }
-.mhead h1 { color: #fff; }
-.mhead__top > div > p { margin: .3rem 0 .5rem; font-size: .95rem; }
-.mhead__top > div > button { padding: 0; border: 0; background: none; font: inherit; font-size: .92rem; font-weight: 600; color: #f6c9a6; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
-.mhead .stars { flex-direction: column; align-items: flex-start; gap: .9rem; max-width: 380px; margin: 0; padding: 0; background: none; overflow: visible; }
-.mhead .stars::after { display: none; }
-.mhead .stars p { font-size: .84rem; }
-.mhead .stars__row span:not(.on) { background: #4a6750; }
-/* two loyalty cards in one: drink stars and gold stars */
+/* two loyalty cards in one: dessert stars and drink stars */
+/* the menu's green header: the table on the left, the two rewards as cards on the right */
+.mhead { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.55fr); align-items: center; gap: 1.6rem clamp(2rem, 4vw, 3.6rem); isolation: isolate; }
+.mhead::before { content: attr(data-table); position: absolute; z-index: -1; left: -.06em; bottom: -.3em; font-size: clamp(10rem, 22vw, 17rem); font-weight: 800; line-height: 1; letter-spacing: -.06em; color: rgba(255, 255, 255, .05); pointer-events: none; }
+.mhead h1 { color: #fff; font-size: clamp(2.3rem, 4.6vw, 3.5rem); line-height: 1; letter-spacing: -.035em; }
+.mhead__facts { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1.05rem 0 1.4rem; list-style: none; }
+.mhead__facts li { display: inline-flex; align-items: center; gap: .45rem; padding: .42rem .8rem .42rem .6rem; border-radius: 999px; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .14); font-size: .84rem; color: #eef3ea; }
+.mhead__facts svg, .mhead__change svg { width: 17px; height: 17px; flex: none; fill: none; stroke: #f6c9a6; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.mhead__change { display: inline-flex; align-items: center; gap: .5rem; padding: .65rem 1.15rem .65rem .95rem; border: 0; border-radius: 999px; background: #f4efe2; color: var(--green); font: inherit; font-size: .9rem; font-weight: 700; cursor: pointer; box-shadow: 0 14px 24px -14px rgba(0, 0, 0, .55); transition: transform .35s var(--ease), background .3s; }
+.mhead__change svg { stroke: var(--green); stroke-width: 2; }
+@media (hover: hover) { .mhead__change:hover { transform: translateY(-2px); background: #fff; } .perk:hover { transform: translateY(-3px); background: rgba(255, 255, 255, .1); } }
+.perks__head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .2rem 1rem; margin-bottom: .9rem; }
+.perks__head h2 { color: #fff; font-size: 1.15rem; }
+.perks__head p { font-size: .82rem; opacity: .75; }
+.perks__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
+.perk { display: grid; align-content: start; gap: .9rem; padding: 1.05rem 1.1rem 1rem; border-radius: 20px; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .13); transition: transform .4s var(--ease), background .3s; animation: cardDrop .7s var(--ease) backwards; }
+.perk--drink { animation-delay: .08s; }
+.perk__top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .75rem; }
+.perk__icon { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; background: #f4efe2; }
+.perk__icon svg { width: 22px; fill: none; stroke: var(--green); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.perk--dessert .perk__icon { background: #f6c9a6; }
+.perk--dessert .perk__icon svg { stroke: #8a3c14; }
+.perk__top b { display: block; color: #fff; font-size: 1rem; line-height: 1.25; }
+.perk__top small { display: block; margin-top: .12rem; font-size: .8rem; opacity: .8; }
+.perk__count { color: #fff; font-size: 1.55rem; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
+.perk__count span { font-size: .85rem; font-weight: 600; opacity: .55; }
+.perk__bar { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .35rem; }
+.perk__bar span { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, .15); }
+.perk__bar .on { background: linear-gradient(90deg, #f6c9a6, #f0a46e); transform-origin: left; animation: perkFill .6s var(--ease) backwards calc(.25s + var(--i) * 90ms); }
+.perk__bar .next { background: rgba(246, 201, 166, .4); animation: perkNext 1.8s ease-in-out infinite; }
+@keyframes perkFill { from { transform: scaleX(0); } }
+@keyframes perkNext { 50% { opacity: .35; } }
+.perk p { font-size: .78rem; line-height: 1.45; opacity: .72; }
+.perk--ready { background: rgba(246, 201, 166, .13); border-color: rgba(246, 201, 166, .45); }
+.perk--ready .perk__top b { color: #f6c9a6; }
+@media (max-width: 1020px) { .mhead { grid-template-columns: 1fr; } .mhead__facts { margin-bottom: 1.1rem; } }
+@media (max-width: 560px) {
+  .perks__grid { grid-template-columns: 1fr; }
+  .mhead::before { font-size: 9rem; }
+  .mhead__table { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 .8rem; }
+  .mhead__facts { grid-column: 1 / -1; grid-row: 2; margin: .9rem 0 0; }
+  .mhead__facts li { font-size: .8rem; }
+  .mhead__change { grid-column: 2; grid-row: 1; padding: .55rem .95rem .55rem .8rem; font-size: .85rem; }
+}
 .stars:has(.reward) { flex-direction: column; align-items: stretch; gap: 0; }
-.mhead .stars:has(.reward) { width: min(100%, 400px); }
 .stars__intro p { font-size: .84rem; opacity: .85; }
 .reward { display: grid; gap: .65rem; padding-top: .9rem; margin-top: .9rem; border-top: 1px solid rgba(255, 255, 255, .14); }
 .reward__text b { display: block; color: #fff; font-size: 1.05rem; line-height: 1.3; }
@@ -183,6 +217,10 @@
 .reward--drink .stars__row svg { stroke-linecap: round; }
 .reward--drink .stars__row .on svg { fill: none; stroke: var(--orange); stroke-width: 2; }
 .reward--drink .stars__row .on svg path:first-child { fill: var(--orange); }
+.reward--dessert .stars__row svg { stroke-linecap: round; }
+.reward--dessert .stars__row .on svg { fill: none; stroke: var(--orange); stroke-width: 2; }
+.reward--dessert .stars__row .on svg path:first-child { fill: var(--orange); }
+.reward--dessert .stars__row .on svg .cookie__chips { stroke: #f4efe2; stroke-width: 2.6; }
 .reward--ready .reward__text b { color: #f6c9a6; }
 .reward--ready .reward__text b::before { content: ""; display: inline-block; width: 8px; height: 8px; margin: 0 .5rem .12rem 0; border-radius: 50%; background: #f6c9a6; box-shadow: 0 0 0 4px rgba(246, 201, 166, .25); animation: starNext 1.8s ease-in-out infinite; }
 /* offers, in the order summary */
@@ -422,7 +460,6 @@
   .catbtn[aria-expanded="true"] svg { rotate: 180deg; }
   .catbtn.show { visibility: visible; opacity: 1; }
   .catnav.open { position: fixed; inset: 106px 0 auto; z-index: 30; padding: .2rem var(--pad) 1.1rem; background: var(--cream); box-shadow: 0 24px 30px -20px rgba(30, 50, 34, .4); }
-  .mhead .stars .stars__row { --s: 36px; --gap: .55rem; }
   .steps { gap: .4rem; justify-content: space-between; flex-wrap: nowrap; }
   .steps li { flex-direction: column; gap: .2rem; font-size: .78rem; }
   .head { align-items: start; flex-direction: column; }
@@ -544,3 +581,25 @@
 .hold__now:hover { background: var(--green); border-color: var(--green); color: #fff; }
 @keyframes holdBreathe { 50% { transform: scale(1.08); box-shadow: 0 0 0 10px rgba(62, 90, 68, .08); } }
 @media (prefers-reduced-motion: reduce) { .hold__cup { animation: none; } }
+
+/* Monday and Wednesday specials, above the menu (only 11am to 4pm on those days) */
+.specials { margin-bottom: 1.8rem; padding: clamp(1.1rem, 2.6vw, 1.6rem); border-radius: 24px; background: linear-gradient(135deg, #fbe6d4 0%, #f6efe2 70%); border: 1px solid #f0cfb3; animation: cardDrop .7s var(--ease) backwards; }
+.specials__head { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .8rem; margin-bottom: 1rem; }
+.specials__head h2 { font-size: clamp(1.2rem, 2.2vw, 1.45rem); color: var(--green); }
+.specials__head p { flex-basis: 100%; font-size: .86rem; color: #6b5a4a; }
+.specials__tag { padding: .3rem .7rem; border-radius: 99px; background: var(--orange); color: #fff; font-size: .8rem; font-weight: 800; }
+.specials__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem; }
+.special { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: .55rem .8rem; padding: .7rem; border-radius: 18px; background: #fff; box-shadow: 0 14px 26px -22px rgba(60, 40, 20, .55); animation: cardDrop .6s var(--ease) backwards calc(.1s + var(--i) * 80ms); }
+.special__img { grid-row: span 2; width: 76px; aspect-ratio: 1; border-radius: 14px; overflow: hidden; }
+.special__img img { width: 100%; height: 100%; object-fit: cover; }
+.special__txt h3 { font-size: .98rem; line-height: 1.25; }
+.special__txt p { display: flex; align-items: baseline; gap: .45rem; margin-top: .2rem; }
+.special__txt s { color: #9a8b7d; font-size: .85rem; }
+.special__txt b { color: var(--orange-2); font-size: 1.05rem; font-weight: 800; }
+.special [data-spec-step] { justify-self: start; }
+.item__price s, .pick s { margin-right: .3rem; color: #9a8b7d; font-size: .8em; font-weight: 600; }
+@media (max-width: 860px) { .specials__grid { grid-template-columns: 1fr; } }
+/* what each loyalty reward can be */
+.perk__picks { display: flex; flex-wrap: wrap; gap: .35rem; margin: -.2rem 0 0; padding: 0; list-style: none; }
+.perk__picks li { padding: .22rem .62rem; border-radius: 99px; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .16); color: #fff; font-size: .76rem; font-weight: 600; }
+.perk--dessert .perk__picks li:first-child, .perk--drink .perk__picks li:first-child { background: rgba(246, 201, 166, .22); border-color: rgba(246, 201, 166, .4); }

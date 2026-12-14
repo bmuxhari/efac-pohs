@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { keysFrom, makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
-import { MENU, findItem, ORDER_NEWS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, priceOrder, applyMenu } from "../menu-data.js";
+import { MENU, findItem, ORDER_NEWS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, wheelPrizes, priceNow, priceOrder, applyMenu } from "../menu-data.js";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
@@ -23,12 +23,12 @@ class Fail extends Error { constructor(status, msg) { super(msg); this.status = 
 
 /* ---------- Supabase rows → the same answers the pages have always had ---------- */
 const CUSTOMER_COLUMNS = "id, phone, name, stars, drink_stars, stars_month, rewards, drinks";
-const ORDER_COLUMNS = "id, order_number, customer_name, table_number, subtotal, free_drink_id, free_drink_name, drink_off, discount, discount_percent, used_reward, total, status, " +
+const ORDER_COLUMNS = "id, order_number, customer_name, table_number, subtotal, free_drink_id, free_drink_name, drink_off, free_dessert_id, free_dessert_name, dessert_off, discount, discount_percent, used_reward, total, status, " +
   "star_earned, reward_earned, drink_star_earned, drink_reward_earned, has_spin, prize, prize_given, created_at, placed_at, " +
   "order_items(id, menu_item_id, item_name, unit_price, quantity)";
 
 // stars only count for this month; the next order resets them in the database (place_customer_order).
-// stars = gold stars, rewards = gold rewards waiting; drinkStars = drink stars, drinks = free drinks waiting
+// stars = dessert stars, rewards = free desserts waiting; drinkStars = drink stars, drinks = free drinks waiting
 const thisMonth = (c) => c.stars_month === monthNow();
 const publicUser = (c) => ({
   name: c.name, phone: c.phone,
@@ -41,6 +41,7 @@ const publicOrder = (o) => ({
   items: [...o.order_items].sort((a, b) => a.id - b.id).map((i) => ({ id: i.menu_item_id, name: i.item_name, price: i.unit_price, qty: i.quantity })),
   subtotal: o.subtotal,
   freeDrink: o.free_drink_id ? { id: o.free_drink_id, name: o.free_drink_name, price: o.drink_off } : null, drinkOff: o.drink_off,
+  freeDessert: o.free_dessert_id ? { id: o.free_dessert_id, name: o.free_dessert_name, price: o.dessert_off } : null, dessertOff: o.dessert_off || 0,
   discount: o.discount, percent: o.discount_percent, usedReward: o.used_reward, total: o.total,
   status: o.status, starEarned: o.star_earned, rewardEarned: o.reward_earned,
   drinkStarEarned: o.drink_star_earned, drinkRewardEarned: o.drink_reward_earned, spin: o.has_spin, prize: o.prize,
@@ -246,15 +247,15 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     return p;
   };
 
-  /* Saves the order, its items and both kinds of stars in one step (supabase/migrations/006_drink-stars.sql).
-     The bill comes from priceOrder: a free drink waiting takes off the dearest drink, a gold reward beats the order offers.
-     Stars go by the food and drink total before discounts; an order of ₹1,999 or more earns both kinds. */
+  /* Saves the order, its items and both kinds of stars in one step (supabase/migrations/020_dessert-stars.sql).
+     The bill comes from priceOrder: a free dessert or drink waiting takes off the dearest one in a big enough order.
+     Stars go by the food and drink total before discounts; an order of ₹599 or more earns both kinds. */
   async function placeOrder(u, table, items, key) {
     const save = (customer) => {
       const bill = priceOrder(items, { rewards: customer.rewards, drinks: customer.drinks });
       return db().rpc("place_customer_order", {
         p_customer_id: u.id, p_table_number: table, p_items: items, p_request_key: key,
-        p_subtotal: bill.subtotal, p_free_drink: bill.freeDrink, p_discount: bill.discount, p_discount_percent: bill.percent, p_used_reward: bill.usedReward,
+        p_subtotal: bill.subtotal, p_free_drink: bill.freeDrink, p_free_dessert: bill.freeDessert, p_discount: bill.discount, p_discount_percent: bill.percent, p_used_reward: bill.usedReward,
         p_has_spin: WHEEL_IS_ON && bill.subtotal >= SPIN_MIN_ORDER,
         p_drink_min_order: DRINK_MIN_ORDER, p_star_min_order: STAR_MIN_ORDER, p_stars_needed: STARS_NEEDED, p_month: monthNow(),
       });
@@ -404,7 +405,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
         const m = findItem(i?.id), qty = Number(i?.qty);
         const dishes = m?.dish ? Number(body.items.find((x) => x?.id === m.dish)?.qty) || 0 : 20; // no more add-ons than dishes
         if (!m || !Number.isInteger(qty) || qty < 1 || qty > 20 || qty > dishes) throw new Fail(400, "Something in your order has changed. Please check it again.");
-        return { id: m.id, name: m.name, price: m.price, qty };
+        return { id: m.id, name: m.name, price: priceNow(m), qty }; // the Monday/Wednesday special price during its hours
       });
       limit("order" + u.phone, 20, 60 * MIN, "Too many orders. Please wait a while.");
       const orderId = await placeOrder(u, table, items, key);
@@ -424,7 +425,8 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       if (!order.prize) { // one spin only: asking again gives the same treat
         await freshMenu();
         if (!PRIZES.length) throw new Fail(503, "The treat wheel has no prizes right now. Please ask our staff.");
-        must(await db().from("orders").update({ prize: PRIZES[randomInt(PRIZES.length)] }).eq("id", id).is("prize", null), "save prize");
+        const onWheel = wheelPrizes(); // this week's treats
+        must(await db().from("orders").update({ prize: onWheel[randomInt(onWheel.length)] }).eq("id", id).is("prize", null), "save prize");
         order = await findOrder(mine, "read order");
       }
       return { order: publicOrder(order) };

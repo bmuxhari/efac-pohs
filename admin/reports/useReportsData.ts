@@ -53,7 +53,7 @@ export async function readReports(withPhones: boolean, range: ReportRange): Prom
       customerName: isDeletedCustomer ? DELETED_CUSTOMER : order.customerName,
       customerPhone: row.customer_id ? phoneOf.get(row.customer_id) ?? "" : "",
       items: order.items.map((item) => ({ ...item, category: categoryOf.get(item.id) ?? "other" })), // an item since taken off the menu: "other"
-      subtotal: order.subtotal, freeDrinkName: order.freeDrinkName, drinkOff: order.drinkOff,
+      subtotal: order.subtotal, freeDrinkName: order.freeDrinkName, drinkOff: order.drinkOff, freeDessertName: order.freeDessertName, dessertOff: order.dessertOff,
       percent: order.percent, usedReward: order.usedReward, discount: order.discount, total: order.total, placedAt: order.placedAt,
       paymentMethod: row.paid_at ? row.payment_method ?? null : null,
       paymentStatus: isCancelled ? "cancelled" : row.paid_at ? "paid" : "waiting",

@@ -30,3 +30,5 @@
 .prize-add-row > button { margin-top: var(--space-24); }
 
 @media (max-width: 1100px) { .offer-card-grid { grid-template-columns: 1fr; } }
+.prize-week-note { margin-top: var(--space-16); color: var(--admin-text-muted); font-size: var(--text-body-size); }
+.prize-chip-list li.prize-chip--this-week { background: var(--admin-green); color: #fff; }
