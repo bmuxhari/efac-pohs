@@ -7,7 +7,12 @@ const LIVE_SITE = "https://efac-pohs.vercel.app";
 const isThisComputer = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(window.location.hostname);
 export const SITE_URL = (import.meta.env.VITE_SITE_URL || (isThisComputer ? LIVE_SITE : window.location.origin)).replace(/\/+$/, "");
 
-export const orderLinkFor = (table: number) => `${SITE_URL}/orders.html?table=${table}`;
+/* Each table's secret code (022_qr-ordering.sql). The sticker's link carries it, so while website ordering is off
+   (Settings) an order can only come from someone who scanned the table. readTables (useTablesData.ts) fills this in. */
+let tableQrKeys: Record<number, string> = {};
+export const setTableQrKeys = (keys: Record<number, string>) => { tableQrKeys = keys; };
+
+export const orderLinkFor = (table: number) => `${SITE_URL}/orders.html?table=${table}${tableQrKeys[table] ? `&key=${tableQrKeys[table]}` : ""}`;
 
 /* the QR code as an SVG picture: sharp at any size, on screen and on paper.
    The QR package loads only when a QR code is asked for, so the rest of the admin stays quick to open. */
