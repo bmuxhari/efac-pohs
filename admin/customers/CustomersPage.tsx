@@ -128,8 +128,8 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
                 </span>
               ),
             },
-            { key: "orders", header: "Orders", align: "end", isHiddenOnSmallTablet: true, render: (customer) => customer.orderCount },
-            { key: "spent", header: "Spent", align: "end", render: (customer) => rupees(customer.spent) },
+            { key: "orders", header: "Orders", isHiddenOnSmallTablet: true, render: (customer) => customer.orderCount },
+            { key: "spent", header: "Spent", render: (customer) => rupees(customer.spent) },
             { key: "last", header: "Last order", render: (customer) => (customer.lastVisit ? dayAndTime(customer.lastVisit) : "—") },
             {
               key: "actions", header: "", render: (customer) => (
@@ -173,13 +173,21 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
                     <b>#{order.number}</b> · {dayAndTime(order.placedAt)} · Table {order.table}
                     <small>{order.items.map((item) => `${item.qty} × ${item.name}`).join(", ")}</small>
                   </span>
-                  <span className={styles["customer-order-total"]}>
-                    {rupees(order.total)}
-                    {order.freeDrinkName && <small>free {order.freeDrinkName}</small>}
-                    {order.usedReward && <small>gold reward</small>}
-                    {order.drinkStarEarned && <small>+1 drink star</small>}
-                    {order.starEarned && <small>+1 gold star</small>}
-                  </span>
+                  {(order.status as string) === "cancelled" ? (
+                    // cancelled by the café: not a sale, and its stars and rewards were put right
+                    <span className={styles["customer-order-total"]}>
+                      <s>{rupees(order.total)}</s>
+                      <small>cancelled</small>
+                    </span>
+                  ) : (
+                    <span className={styles["customer-order-total"]}>
+                      {rupees(order.total)}
+                      {order.freeDrinkName && <small>free {order.freeDrinkName}</small>}
+                      {order.usedReward && <small>gold reward</small>}
+                      {order.drinkStarEarned && <small>+1 drink star</small>}
+                      {order.starEarned && <small>+1 gold star</small>}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

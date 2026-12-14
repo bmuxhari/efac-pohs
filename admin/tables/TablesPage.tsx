@@ -269,7 +269,7 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
               ]),
             },
             {
-              key: "remove", header: "Remove", align: "end", render: (table) => linkActions([
+              key: "remove", header: "Remove", render: (table) => linkActions([
                 { label: "Remove", title: `Remove table ${table.number}`, Icon: Trash2, onClick: () => setTableToRemove(table), isRemove: true },
               ]),
             },

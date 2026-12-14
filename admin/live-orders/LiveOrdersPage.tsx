@@ -2,7 +2,7 @@
    moving New → Preparing → Ready → Served with one tap. The same steps as her kitchen screen (kitchen.js),
    so staff see the same thing in both places. Fetched again every 5 seconds, like the kitchen screen. */
 import { useEffect, useMemo, useState } from "react";
-import { BellRing, ChefHat, CircleCheck, ConciergeBell, CupSoda, Gift } from "lucide-react";
+import { BellRing, ChefHat, CircleCheck, ConciergeBell, CupSoda, Gift, XCircle } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
@@ -11,7 +11,9 @@ import { useAdminToast } from "../components/useAdminToast";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { useSupabaseData } from "../supabase/useSupabaseData";
 import { startOfDay } from "../sample-data/sampleCafeHistory";
-import { moveOrderOn, readLiveOrders, type LiveOrder, type LiveOrderStatus } from "./useLiveOrders";
+import { canCancelOrders, useStaffMember } from "../supabase/useAdminSession";
+import { cancelOrder, moveOrderOn, readLiveOrders, type LiveOrder, type LiveOrderStatus } from "./useLiveOrders";
+import { CancelOrderModal } from "./CancelOrderModal";
 import styles from "./LiveOrdersPage.module.css";
 
 const REFRESH_EVERY_MS = 5_000;
@@ -67,7 +69,25 @@ function LiveOrdersBoard({ orders, isStale, reload, searchText }: { orders: Live
   const [activeFilter, setActiveFilter] = useState<OrderFilterKey>("active");
   const [now, setNow] = useState(Date.now());
   const [movingOrderId, setMovingOrderId] = useState(""); // the order being moved on, so its button can't be pressed twice
+  const [orderToCancel, setOrderToCancel] = useState<LiveOrder | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const canCancel = canCancelOrders(useStaffMember());
   const { toast, showToast } = useAdminToast();
+
+  async function saveCancel(order: LiveOrder, reason: string) {
+    setIsCancelling(true);
+    try {
+      const { tableFreed } = await cancelOrder(order, reason);
+      showToast(`Order #${order.number} cancelled${tableFreed ? `. Table ${order.table} is free again` : ""}`);
+      setOrderToCancel(null);
+      await reload();
+    } catch (problem) {
+      showToast(problemMessage(problem), "error");
+      await reload();
+    } finally {
+      setIsCancelling(false);
+    }
+  }
 
   // Keep "3 min ago" up to date
   useEffect(() => {
@@ -205,11 +225,18 @@ function LiveOrdersBoard({ orders, isStale, reload, searchText }: { orders: Live
                             Total <b>{rupees(order.total)}</b>
                             {order.discount > 0 && <span> · {order.usedReward ? `gold reward ${order.percent}% off` : `${order.percent}% off`}</span>}
                           </p>
-                          {(step || treatToServe) && (
-                            <button type="button" className={styles["order-next-step-button"]} disabled={Boolean(movingOrderId)} aria-busy={movingOrderId === order.id} onClick={() => void moveOn(order)}>
-                              {movingOrderId === order.id ? "Saving…" : treatToServe ? "Treat served" : step?.buttonLabel}
-                            </button>
-                          )}
+                          <div className={styles["order-actions"]}>
+                            {canCancel && (
+                              <button type="button" className={styles["order-cancel-button"]} disabled={Boolean(movingOrderId) || isCancelling} onClick={() => setOrderToCancel(order)}>
+                                <XCircle aria-hidden="true" strokeWidth={1.8} />Cancel order
+                              </button>
+                            )}
+                            {(step || treatToServe) && (
+                              <button type="button" className={styles["order-next-step-button"]} disabled={Boolean(movingOrderId)} aria-busy={movingOrderId === order.id} onClick={() => void moveOn(order)}>
+                                {movingOrderId === order.id ? "Saving…" : treatToServe ? "Treat served" : step?.buttonLabel}
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </section>
                     );
@@ -220,6 +247,14 @@ function LiveOrdersBoard({ orders, isStale, reload, searchText }: { orders: Live
           </div>
         )}
       </SectionCard>
+      {orderToCancel && (
+        <CancelOrderModal
+          order={orderToCancel}
+          isSaving={isCancelling}
+          onCancelOrder={(reason) => void saveCancel(orderToCancel, reason)}
+          onClose={() => setOrderToCancel(null)}
+        />
+      )}
       {toast}
     </>
   );

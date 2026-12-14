@@ -233,14 +233,7 @@ export let TABLES = 10; // the highest table number
    Removed tables keep their number free, so every other table keeps its number and QR sticker. */
 export let TABLE_NUMBERS = Array.from({ length: TABLES }, (_, i) => i + 1);
 export const isTable = (n) => TABLE_NUMBERS.includes(n);
-/* nobody moves orders along by hand, so each one moves on by the clock: minutes after it was placed */
-export const ORDER_TIMES = [["preparing", 1], ["ready", 12], ["served", 30]];
-const ORDER_FLOW = ["placed", "preparing", "ready", "served"];
-export const stageOf = (o, now = Date.now()) => { // the later of the saved status and the clock's
-  let at = Math.max(0, ORDER_FLOW.indexOf(o.status));
-  for (const [s, min] of ORDER_TIMES) if (now - o.placedAt >= min * 60_000) at = Math.max(at, ORDER_FLOW.indexOf(s));
-  return ORDER_FLOW[at];
-};
+/* Orders move on only when staff move them (admin panel or kitchen screen), never by the clock */
 /* what the order's notifications say: the dish names, like a delivery app */
 export const dishesOf = (o) => { const d = o.items.map((i) => (i.qty > 1 ? `${i.qty} × ${i.name}` : i.name)); return d.length === 1 ? d[0] : d.length === 2 ? d.join(" and ") : `${d[0]}, ${d[1]} + ${d.length - 2} more`; };
 const are = (o) => (o.items.reduce((a, i) => a + i.qty, 0) > 1 ? "are" : "is");
@@ -248,6 +241,7 @@ export const ORDER_NEWS = {
   placed: (o) => ["Order confirmed ✅", `We've got your order #${o.number}: ${dishesOf(o)}. Our baristas will start on it in a moment.`],
   preparing: (o) => ["Your order is being prepared 👩‍🍳", `${dishesOf(o)} ${are(o)} being made fresh for table ${o.table}. It'll be with you in about 10 mins.`],
   ready: (o) => ["Your order is ready ☕", `${dishesOf(o)} ${are(o) === "are" ? "are on their way" : "is on its way"} to table ${o.table}. Enjoy, and thanks for choosing Social Crust 💚`],
+  cancelled: (o) => ["Your order was cancelled", `Order #${o.number} was cancelled by the café, so you won't be charged for it. Any reward you used on it is back in your account. Please ask our staff if you have a question.`],
 };
 /* Two kinds of stars. An order earns them by its food and drink total, before tax, service and any discount.
    Six of a kind in one calendar month give a reward on the next order. */

@@ -124,7 +124,7 @@ export function RefundsPage({ searchText }: { searchText: string }) {
             { key: "order", header: "Order", render: (complaint) => <span className={styles["order-cell"]}>#{complaint.orderNumber} · Table {complaint.table}<small>{dayAndTime(complaint.createdAt)}</small></span> },
             { key: "customer", header: "Customer", render: (complaint) => complaint.customerName },
             {
-              key: "amount", header: "Money back", align: "end", render: (complaint) => (
+              key: "amount", header: "Money back", render: (complaint) => (
                 complaint.status === "refunded"
                   ? <span className={styles["order-cell"]}>{rupees(complaint.refundedAmount)}<small>by {complaint.refundMethod}</small></span>
                   : <span className={styles["order-cell"]}>{rupees(complaint.amountAsked)}<small>asked</small></span>

@@ -37,7 +37,7 @@ export async function readCustomers(): Promise<CustomersData> {
   const { month, start } = monthInIndia();
   const [customerRows, orderRows, settings] = await Promise.all([
     adminReadAll<CustomerRow>((from, to) => supabase.from("customers").select("id, phone, name, stars, drink_stars, stars_month, rewards, drinks, joined_at").order("joined_at").order("id").range(from, to)),
-    adminReadAll<OrderSumRow>((from, to) => supabase.from("orders").select("customer_id, total, placed_at").not("placed_at", "is", null).order("id").range(from, to)),
+    adminReadAll<OrderSumRow>((from, to) => supabase.from("orders").select("customer_id, total, placed_at").not("placed_at", "is", null).neq("status", "cancelled").order("id").range(from, to)), // cancelled orders aren't spending
     adminRead(supabase.from("cafe_settings").select(STAR_RULE_COLUMNS).maybeSingle()),
   ]);
   const ordersByCustomer = new Map<string, OrderSumRow[]>(); // orders from deleted accounts belong to nobody

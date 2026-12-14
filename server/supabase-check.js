@@ -40,4 +40,11 @@ const { error: placeError } = await supabase.rpc("place_customer_order", {
 });
 if (/customer_not_found/.test(placeError?.message || "")) console.log("  ✓ place_customer_order: ready (with drink stars)");
 else fail(`place_customer_order isn't ready (${placeError?.message || "no answer"}). Run supabase/migrations/006_drink-stars.sql in the Supabase SQL Editor.`);
+
+// Cancelling (014_order-cancel.sql): only staff logins may run it, so the server is refused ("permission denied",
+// or "not_allowed" if it gets that far). Either way the function is there and nothing changes.
+const { error: cancelError } = await supabase.rpc("cancel_order", { p_order_id: "00000000-0000-0000-0000-000000000000", p_reason: "check only" });
+const { error: cancelColumnsError } = await supabase.from("orders").select("cancel_reason, cancelled_by_name").limit(1);
+if (/not_allowed|permission denied for function cancel_order/.test(cancelError?.message || "") && !cancelColumnsError) console.log("  ✓ cancel_order: ready (owner and managers only)");
+else fail(`Cancelling orders isn't set up yet (${cancelError?.message || cancelColumnsError?.message || "no answer"}). Run supabase/migrations/014_order-cancel.sql in the Supabase SQL Editor.`);
 console.log("\n  All good.\n");

@@ -1,7 +1,7 @@
 import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
-import { MENU, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, REWARD_TIERS, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, PRIZE_PHOTOS, ORDER_NEWS, stageOf, priceOrder, getCart, saveCart } from "./menu-data.js";
+import { MENU, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, REWARD_TIERS, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart } from "./menu-data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -287,18 +287,22 @@ const views = {
         </article>`; }).join("")}</div>
         <p class="me__fine">Rewards apply by themselves at checkout. Stars reset each month.</p>
       </section>
-      ${last ? `<details class="card history"><summary><span>All recent orders</span><b>${state.orders.length}</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg></summary>${state.orders.map((o) => `<div class="past"><b>${what(o)}</b><b>${rs(o.total)}</b><small>#${o.number}, ${day(o)}, table ${o.table}</small></div>`).join("")}</details>` : ""}
+      ${last ? `<details class="card history"><summary><span>All recent orders</span><b>${state.orders.length}</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg></summary>${state.orders.map((o) => `<div class="past"><b>${what(o)}</b><b>${o.status === "cancelled" ? "Cancelled" : rs(o.total)}</b><small>#${o.number}, ${day(o)}, table ${o.table}</small></div>`).join("")}</details>` : ""}
       ${last ? "" : '<p class="me__empty">No orders yet. Your first one will show up here.</p>'}
       <button class="btn btn--green me__order" data-act="browse">Order now<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
       ${state.sure ? `<section class="bye" role="alertdialog" aria-labelledby="byeTitle" aria-describedby="byeText">
         <h2 id="byeTitle">Delete your account?</h2>
-        <p id="byeText">Your stars and rewards will be gone for good, and you'll be logged out. Past orders stay in the café's records without your name or number.</p>
+        <p id="byeText">Your stars and rewards will be gone for good, and you'll be logged out. Past orders stay in the café's records without your name or number. You can delete it once all your orders are served and paid.</p>
         <div class="bye__btns"><button class="btn btn--cream btn--sm" data-act="keep">Keep my account</button><button class="btn btn--sm bye__yes" data-act="erase">Delete account</button></div>
       </section>` : `<button class="me__delete" data-act="sure">Delete account</button>`}</div>`;
   },
 
   status() {
     const o = state.order;
+    // the café cancelled it (an emergency): nothing to pay, and any reward used on it is back
+    if (o.status === "cancelled") return `<div class="narrow"><div><h1>This order was cancelled</h1>
+      <p class="lede">The café cancelled order #${o.number}, so you won't be charged for it. Any reward you used on it is back in your account. Please ask our staff if you have a question.</p></div>
+      <div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div></div>`;
     const flow = [["placed", "Order placed", "We've got it. Our baristas start in a moment."], ["preparing", "Being prepared", "Made fresh for you, about 10 mins to go."], ["ready", "Ready", `On its way to table ${o.table}.`]];
     const at = o.status === "served" ? 3 : flow.findIndex(([s]) => s === o.status);
     const title = ["Thank you, your order is placed", "We're making it now", "Your order is ready", "Enjoy your order"][at];
@@ -535,7 +539,7 @@ function tellAway() { // once per step of each open order, while the customer is
   chime();
   if (o.status !== "placed" && state.push) return; // with push on, the server sends this one, photo and all
   if (window.Notification?.permission !== "granted") return;
-  const [title, body] = ORDER_NEWS[o.status](o), step = ["placed", "preparing", "ready"].indexOf(o.status);
+  const [title, body] = ORDER_NEWS[o.status](o), step = o.status === "cancelled" ? 9 : ["placed", "preparing", "ready"].indexOf(o.status);
   notify(title, body, "order-" + o.id, step, photoFor(o));
 }
 const photoFor = (o) => { const m = o.items.map((i) => findItem(i.id)).find((m) => m && !m.dish); return m ? "/images/" + m.img : undefined; };
@@ -552,7 +556,6 @@ async function place() {
 }
 async function loadOrders() {
   const r = await call("orders");
-  for (const o of r.orders) if (o.placedAt) o.status = stageOf(o); // the clock moves orders on, even before the server has
   state.user = r.user; state.orders = r.orders;
   const id = state.order?.id;
   state.order = r.orders.find((o) => o.id === id) || r.orders.find((o) => ["placed", "preparing", "ready"].includes(o.status) || (o.spin && !o.prize)) || null;

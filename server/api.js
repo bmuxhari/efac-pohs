@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { keysFrom, makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
-import { MENU, findItem, ORDER_NEWS, stageOf, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, priceOrder, applyMenu } from "../menu-data.js";
+import { MENU, findItem, ORDER_NEWS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, priceOrder, applyMenu } from "../menu-data.js";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
@@ -112,15 +112,42 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     const subs = must(await db().from("customer_push").select("endpoint, p256dh, auth").eq("customer_id", row.customer_id), "read alerts");
     if (!subs.length) return;
     const o = publicOrder(row), [title, body] = ORDER_NEWS[o.status](o);
-    const message = { title, body, image: photoOf(o), tag: "order-" + o.id, step: FLOW.indexOf(o.status), url: "/orders.html#order" };
+    // step: a later step replaces an earlier one on the phone; "cancelled" replaces them all
+    const message = { title, body, image: photoOf(o), tag: "order-" + o.id, step: o.status === "cancelled" ? 9 : FLOW.indexOf(o.status), url: "/orders.html#order" };
     for (const sub of subs) {
       const r = await sendPush({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, message, vapid, pushFrom).catch(() => "failed");
       if (r === "gone") await db().from("customer_push").delete().eq("endpoint", sub.endpoint); // the browser unsubscribed
     }
   }
 
-  /* Open orders move on by the clock (ORDER_TIMES in menu-data.js), or sooner when staff move them on in the admin panel
-     or on the kitchen screen. Either way the customer gets a notification for "being prepared" and for "ready".
+  /* staff alerts: every new order reaches the staff phones and computers that turned alerts on with the bell in the
+     admin panel (staff_push, 013_admin-alerts-and-payments.sql). Only active staff are told. */
+  let staffAlertsOn = true;
+  async function pushStaff(row) {
+    if (!vapid || !staffAlertsOn) return;
+    const subs = await db().from("staff_push").select("endpoint, user_id, p256dh, auth");
+    if (subs.error) {
+      if (/staff_push/.test(subs.error.message)) { staffAlertsOn = false; console.warn("[kaapi] Run supabase/migrations/013_admin-alerts-and-payments.sql so staff hear about new orders."); return; }
+      return void console.error("[kaapi] Supabase (read staff alerts):", subs.error.message);
+    }
+    if (!subs.data.length) return;
+    const active = must(await db().from("staff_members").select("user_id").eq("is_active", true), "read staff");
+    const ids = new Set(active.map((m) => m.user_id));
+    const o = publicOrder(row), count = o.items.reduce((n, i) => n + i.qty, 0);
+    const message = {
+      title: `New order · Table ${o.table}`,
+      body: `#${o.number} · ${row.customer_name || "Guest"} · ₹${o.total.toLocaleString("en-IN")} · ${count} ${count === 1 ? "item" : "items"}`,
+      tag: "staff-order-" + o.id, url: "/admin.html#/live-orders",
+    };
+    for (const sub of subs.data) {
+      if (!ids.has(sub.user_id) || !pushHostOk(sub.endpoint, dev)) continue;
+      const r = await sendPush({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, message, vapid, pushFrom).catch(() => "failed");
+      if (r === "gone") await db().from("staff_push").delete().eq("endpoint", sub.endpoint); // that browser turned alerts off
+    }
+  }
+
+  /* Open orders move on only when staff move them, in the admin panel or on the kitchen screen; nothing moves by the clock.
+     The customer gets a notification for "being prepared" and for "ready" each time staff make that step.
      notified_status (012_order-news.sql) remembers which step the customer last heard about, so each step is told once,
      however many copies of the server look at the same moment.
      Vercel keeps no server running between requests, so this runs whenever something asks: a customer's page checking their
@@ -133,22 +160,15 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     if (tracksNews) {
       const r = await read(", notified_status");
       if (!/notified_status/.test(r.error?.message || "")) return must(r, "read open orders");
-      tracksNews = false; // 012_order-news.sql hasn't been run yet: tell customers only about the clock's own moves
+      tracksNews = false; // 012_order-news.sql hasn't been run yet: staff moves tell the customer straight away instead
       console.warn("[kaapi] Run supabase/migrations/012_order-news.sql so customers hear about steps staff make.");
     }
     return must(await read(""), "read open orders");
   }
   async function catchUp() {
     for (const row of await openOrders()) {
-      let status = row.status;
-      const timed = stageOf({ status, placedAt: time(row.placed_at) });
-      if (timed !== status) {
-        const moved = must(await db().from("orders").update({ status: timed }).eq("id", row.id).eq("status", status).select("id"), "move order on");
-        if (!moved.length) continue; // someone moved it at the same moment: the next look picks it up
-        status = timed;
-        if (!tracksNews) { await pushOrder({ ...row, status }); continue; }
-      }
-      if (!tracksNews || row.notified_status === status || !["preparing", "ready"].includes(status)) continue;
+      const status = row.status;
+      if (!tracksNews || row.notified_status === status || !["preparing", "ready", "cancelled"].includes(status)) continue;
       // claim this step's news, so only one copy of the server sends it
       const claimed = must(await db().from("orders").update({ notified_status: status }).eq("id", row.id).eq("notified_status", row.notified_status).select("id"), "note order news");
       if (claimed.length) await pushOrder({ ...row, status });
@@ -278,11 +298,22 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       return { ok: true };
     },
 
-    /* removes the account and its logins; past orders stay for the café's records as "Guest", with no customer attached */
+    /* removes the account and its logins; past orders stay for the café's records as "Guest", with no customer attached.
+       Only once nothing is still open: every order served, paid and its wheel treat given (or cancelled by the café). */
     "POST /api/account-delete": async (req, body, res) => {
       const u = await needUser(req);
+      const mine = must(await db().from("orders").select("order_number, status, paid_at, prize, prize_given")
+        .eq("customer_id", u.id).not("placed_at", "is", null).neq("status", "cancelled")
+        .order("placed_at", { ascending: false }), "read orders");
+      const open = mine.find((o) => o.status !== "served");
+      if (open) throw new Fail(409, `Your order #${open.order_number} hasn't been served yet. You can delete your account once it's served and paid.`);
+      const unpaid = mine.find((o) => !o.paid_at);
+      if (unpaid) throw new Fail(409, `Your order #${unpaid.order_number} hasn't been paid yet. Please pay at the counter, then you can delete your account.`);
+      const treat = mine.find((o) => o.prize && !o.prize_given);
+      if (treat) throw new Fail(409, `Your free ${treat.prize} from order #${treat.order_number} is still on its way. You can delete your account once it's served.`);
       must(await db().from("orders").update({ customer_id: null, customer_name: "Guest" }).eq("customer_id", u.id), "unlink orders");
       must(await db().from("customers").delete().eq("id", u.id), "delete customer"); // logins and alerts go with it (on delete cascade)
+      must(await db().from("login_codes").delete().eq("phone", u.phone), "delete login code"); // their name and phone from the last login code
       res.setHeader("Set-Cookie", "kaapi=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
       return { ok: true };
     },
@@ -370,6 +401,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       const orderId = await placeOrder(u, table, items, key);
       kot.nudge(); // the kitchen ticket prints straight away
       const order = await findOrder((q) => q.eq("id", orderId), "read order");
+      await pushStaff(order).catch((e) => console.error("[kaapi] staff alert:", e.message)); // the order is placed whatever happens here
       return { order: publicOrder(order), user: publicUser(await reloadUser(u.id)) };
     },
 
@@ -378,6 +410,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       const mine = (q) => q.eq("id", id).eq("customer_id", u.id).not("placed_at", "is", null);
       let order = UUID.test(id) ? await findOrder(mine, "read order") : null;
       if (!order?.has_spin) throw new Fail(400, "This order doesn't have a spin.");
+      if (order.status === "cancelled") throw new Fail(400, "This order was cancelled, so its spin is off.");
       if (!order.prize) { // one spin only: asking again gives the same treat
         await freshMenu();
         if (!PRIZES.length) throw new Fail(503, "The treat wheel has no prizes right now. Please ask our staff.");
@@ -392,7 +425,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       await advanceOrders();
       // with KOT printing, each order also says whether its ticket has printed (007_kot-printing.sql, 008_live-server.sql)
       const orders = must(await db().from("orders").select(ORDER_COLUMNS + (kotOn ? ", kot_printed_at, kot_requested_at" : ""))
-        .not("placed_at", "is", null)
+        .not("placed_at", "is", null).neq("status", "cancelled") // a cancelled order leaves the kitchen (014_order-cancel.sql)
         .or("status.neq.served,and(prize.not.is.null,prize_given.is.false)")
         .order("created_at", { ascending: true }), "read kitchen orders");
       // a ticket asked for over a minute ago and still not printed: the printer (or the print helper) isn't working
@@ -408,7 +441,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       if (!kotOn) throw new Fail(400, "KOT printing isn't set up on the server.");
       const again = UUID.test(id) ? must(await db().from("orders")
         .update({ kot_printed_at: null, kot_reprint: true, kot_requested_at: new Date().toISOString() })
-        .eq("id", id).not("placed_at", "is", null).select("id"), "reprint KOT") : [];
+        .eq("id", id).not("placed_at", "is", null).neq("status", "cancelled").select("id"), "reprint KOT") : [];
       if (!again.length) throw new Fail(400, "That order isn't there any more.");
       kot.nudge();
       return { ok: true };

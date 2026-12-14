@@ -14,6 +14,8 @@ export const useStaffMember = () => useContext(StaffMemberContext);
 export const canChangeMenu = (staffMember: StaffMember | null) => staffMember?.role === "owner" || staffMember?.role === "manager";
 /* Also the database's rule (supabase/migrations/001): customers' names and phone numbers are for owners and managers */
 export const canSeeCustomers = canChangeMenu;
+/* And 014_order-cancel.sql: only owners and managers cancel an order (with the reason) */
+export const canCancelOrders = canChangeMenu;
 
 export type AdminSession =
   | { status: "checking" }                                  // reading a saved login after a reload

@@ -1,6 +1,6 @@
 /* Real orders from Supabase for Live orders (and the Dashboard's "Right now").
    Moving an order on follows the kitchen screen's rules (server/api.js, POST /api/kitchen), so the two always agree. */
-import { adminReadAll, adminSave, needAdminSupabase } from "../supabase/adminSupabaseRequests";
+import { AdminRequestError, adminReadAll, adminSave, explainSupabaseError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import { startOfDay } from "../sample-data/sampleCafeHistory";
 
 // The same order steps as the customer site and kitchen screen: placed = New
@@ -49,11 +49,12 @@ export const toLiveOrder = (row: OrderRow): LiveOrder => ({
   spin: row.has_spin, prize: row.prize, prizeGiven: row.prize_given,
 });
 
-/* Placed orders that match "narrow", oldest first, every one of them (in batches) */
+/* Placed orders that match "narrow", oldest first, every one of them (in batches).
+   Cancelled orders are left out: they aren't being made, don't use a table and aren't sales (014_order-cancel.sql). */
 export async function readOrders(narrow: (query: any) => any): Promise<LiveOrder[]> { // eslint-disable-line @typescript-eslint/no-explicit-any
   const supabase = needAdminSupabase();
   const rows = await adminReadAll<OrderRow>((from, to) =>
-    narrow(supabase.from("orders").select(ORDER_COLUMNS).not("placed_at", "is", null)).order("placed_at").order("id").range(from, to));
+    narrow(supabase.from("orders").select(ORDER_COLUMNS).not("placed_at", "is", null).neq("status", "cancelled")).order("placed_at").order("id").range(from, to));
   return rows.map(toLiveOrder);
 }
 
@@ -81,6 +82,32 @@ export async function moveOrderOn(order: LiveOrder): Promise<boolean> {
   const rows = await adminSave(supabase.from("orders").update(change).eq("id", order.id).eq("status", order.status).select("id"));
   if (rows?.length) tellCustomer();
   return Boolean(rows?.length);
+}
+
+/* Cancels an order that isn't paid yet, with the reason (an emergency, the guest had to leave). Owner or manager only.
+   Supabase does it in one safe step (cancel_order, 014_order-cancel.sql): the order stays in the records as cancelled,
+   isn't a sale any more, and the customer's rewards and stars are put right. Returns whether its table is free now. */
+export const CANCEL_REASON_MIN = 5, CANCEL_REASON_MAX = 300;
+const CANCEL_PROBLEMS: Record<string, string> = {
+  not_allowed: "Only the owner or a manager can cancel an order.",
+  reason_needed: `Please write why the order is cancelled (at least ${CANCEL_REASON_MIN} letters).`,
+  already_cancelled: "This order was already cancelled.",
+  already_paid: "This order is already paid, so it can't be cancelled. It needs a refund instead.",
+  order_not_found: "That order isn't there any more.",
+};
+export async function cancelOrder(order: { id: string }, reason: string): Promise<{ tableFreed: boolean }> {
+  const supabase = needAdminSupabase();
+  const { data, error } = await supabase.rpc("cancel_order", { p_order_id: order.id, p_reason: reason.trim() });
+  if (error) {
+    const known = Object.keys(CANCEL_PROBLEMS).find((code) => error.message === code);
+    if (known) throw new AdminRequestError(CANCEL_PROBLEMS[known]);
+    if (error.code === "PGRST202" || /cancel_order/.test(error.message)) {
+      throw new AdminRequestError("Cancelling isn't set up yet. Run supabase/migrations/014_order-cancel.sql in the Supabase SQL Editor.");
+    }
+    throw new AdminRequestError(explainSupabaseError(error));
+  }
+  tellCustomer(); // "your order was cancelled" reaches their phone straight away
+  return { tableFreed: Boolean((data as { table_freed?: boolean } | null)?.table_freed) };
 }
 
 /* asks the ordering server to send the customer their "being prepared" or "ready" notification now (server/api.js).

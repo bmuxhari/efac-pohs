@@ -4,7 +4,7 @@
 
 .customer-cell { display: grid; }
 .customer-cell small { font-size: var(--text-body-size); color: var(--admin-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.stars-cell { display: inline-grid; justify-items: start; gap: var(--space-4); }
+.stars-cell { display: inline-grid; justify-items: center; gap: var(--space-4); }
 
 .star-row { display: inline-flex; gap: var(--space-4); }
 .star-row svg { width: 17px; height: 17px; }

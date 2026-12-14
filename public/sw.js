@@ -1,4 +1,5 @@
-/* Shows the café's order updates even when the site is closed, and opens the order when tapped. */
+/* Shows the café's order updates even when the site is closed, and opens the order when tapped.
+   Staff get one for every new order too (turned on with the bell in the admin panel); tapping it opens Live orders. */
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
@@ -28,7 +29,8 @@ self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const url = new URL(e.notification.data?.url || "/orders.html#order", self.location.origin).href;
   e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((open) => {
-    const tab = open.find((c) => new URL(c.url).pathname.endsWith("/orders.html"));
+    const page = new URL(url).pathname; // the customer's orders page, or the admin panel for staff
+    const tab = open.find((c) => new URL(c.url).pathname.endsWith(page));
     return tab ? tab.focus().then(() => tab.navigate(url).catch(() => tab)) : clients.openWindow(url);
   }));
 });
