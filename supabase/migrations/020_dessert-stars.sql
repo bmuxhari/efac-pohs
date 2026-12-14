@@ -2,10 +2,10 @@
 -- Run once in Supabase > SQL Editor, after 019_weekly-wheel.sql.
 --
 --   Dessert stars: each order of ₹499 or more (food and drink, before any discount) earns one.
---                  Six in a month = the 7th order of ₹499 or more gets one dessert, cookie or croissant free
+--                  Five in a month = the 6th order of ₹499 or more gets one brownie, cookie or croissant free
 --                  (the dearest one in that order). They were "gold stars" (25% or 50% off) before.
 --   Drink stars:   each order of ₹599 or more earns one (and a dessert star too).
---                  Six in a month = the 7th order of ₹599 or more gets one coffee or other drink free.
+--                  Five in a month = the 6th order of ₹599 or more gets one coffee or other drink free.
 -- A smaller order, or one without a dessert or drink, keeps the reward for later.
 -- Stars start again each month; rewards waiting don't run out. Gold rewards already waiting become free desserts.
 -- customers.stars / customers.rewards keep their names: they now hold dessert stars and free desserts.

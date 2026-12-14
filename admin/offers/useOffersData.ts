@@ -5,10 +5,10 @@ import { useCallback, useEffect, useState } from "react";
 import { AdminRequestError, adminRead, adminSave, needAdminSupabase, problemMessage } from "../supabase/adminSupabaseRequests";
 
 export type BillOffer = { id: number | null; minSpend: number; percent: number; isOn: boolean }; // id null = new
-/* The two kinds of stars (supabase/migrations/020_dessert-stars.sql). An order earns them by its food and drink
-   total, before any discount. starsNeeded of a kind in one month: the next order of that size gets a dessert
-   (goldMinOrder, the dessert star amount; star_min_order in Supabase) or a drink (drinkMinOrder) free.
-   lowMin/lowPercent/highMin/highPercent belong to the old percent-off reward: no longer used, saved as they are. */
+/* The loyalty stars (supabase/migrations/023_star-money-off.sql). Each order of goldMinOrder or more (star_min_order in
+   Supabase; food and drink, before any discount) earns one. starsNeeded in a month: the next order of that size gets a treat
+   free, a dessert on a bill under drinkMinOrder (drink_min_order), a beverage from it; and lowPercent off from lowMin,
+   highPercent off from highMin. */
 export type StarRules = {
   starsNeeded: number;
   drinkMinOrder: number;

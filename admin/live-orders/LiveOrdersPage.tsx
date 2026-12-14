@@ -209,14 +209,14 @@ function LiveOrdersBoard({ orders, isStale, reload, searchText }: { orders: Live
                         {order.freeDessertName && (
                           <p className={styles["order-note-treat"]}>
                             <Cookie aria-hidden="true" strokeWidth={1.8} />
-                            Free with dessert stars: <b>{order.freeDessertName}</b> (−{rupees(order.dessertOff)})
+                            Free treat (stars): <b>{order.freeDessertName}</b> (−{rupees(order.dessertOff)})
                           </p>
                         )}
 
                         {order.freeDrinkName && (
                           <p className={styles["order-note-treat"]}>
                             <CupSoda aria-hidden="true" strokeWidth={1.8} />
-                            Free with drink stars: <b>{order.freeDrinkName}</b> (−{rupees(order.drinkOff)})
+                            Free treat (stars): <b>{order.freeDrinkName}</b> (−{rupees(order.drinkOff)})
                           </p>
                         )}
 
