@@ -3,7 +3,6 @@
 import { AdminRequestError, adminRead, adminSave, explainSupabaseError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import { startOfDay } from "../sample-data/sampleCafeHistory";
 import { readOrders, type LiveOrder } from "../live-orders/useLiveOrders";
-import { setTableQrKeys } from "./tableQrCodes";
 
 export type TablesData = {
   orders: LiveOrder[];                      // today's orders, oldest first
@@ -41,13 +40,11 @@ type ClearingRow ={ table_number: number; cleared_at: string };
 export async function readTables(): Promise<TablesData> {
   const supabase = needAdminSupabase();
   const todayStart = new Date(startOfDay(Date.now())).toISOString();
-  const [orders, clearings, settings, qrKeys] = await Promise.all([
+  const [orders, clearings, settings] = await Promise.all([
     readOrders((query) => query.gte("placed_at", todayStart)),
     readClearings(),
     adminRead(supabase.from("cafe_settings").select("*").maybeSingle()), // every column: removed_tables may not exist yet
-    readTableQrKeys(),
   ]);
-  setTableQrKeys(qrKeys); // the QR links and stickers carry each table's code
   const row = settings as { table_count: number; removed_tables?: number[] } | null;
   return {
     orders,
@@ -68,16 +65,6 @@ async function readClearings(): Promise<ClearingRow[]> {
       : explainSupabaseError(error));
   }
   return data as ClearingRow[];
-}
-
-/* each table's secret code for its QR link (022_qr-ordering.sql); none until that migration has been run */
-async function readTableQrKeys(): Promise<Record<number, string>> {
-  const { data, error } = await needAdminSupabase().from("table_qr_keys").select("table_number, qr_key");
-  if (error) {
-    if (error.code === "PGRST205" || error.code === "42P01") return {};
-    throw new AdminRequestError(explainSupabaseError(error));
-  }
-  return Object.fromEntries((data as { table_number: number; qr_key: string }[]).map((row) => [row.table_number, row.qr_key]));
 }
 
 /* Adding or removing tables. Each table's ordering link and QR code come from its number, so a new table gets them

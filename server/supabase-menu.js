@@ -66,7 +66,6 @@ export async function readMenuFromSupabase(supabase) {
       // the gold reward's two levels, smallest first (supabase/migrations/006_drink-stars.sql)
       rewardTiers: [[settings.reward_low_min, settings.reward_low_percent], [settings.reward_high_min, settings.reward_high_percent]],
       spinMinOrder: settings.spin_min_order, wheelIsOn: settings.wheel_is_on,
-      webOrdering: settings.web_ordering !== false, // off: orders only from a table's QR (022_qr-ordering.sql)
     },
     offers: offerRows.map((o) => [o.min_subtotal, o.percent_off]),
     prizes: prizeRows.filter((p) => p.is_active).map((p) => p.name),

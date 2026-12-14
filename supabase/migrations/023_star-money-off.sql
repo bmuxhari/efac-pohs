@@ -1,5 +1,5 @@
 -- Kaapi: one loyalty card (the order page).
--- Run once in Supabase > SQL Editor, after 023_five-points.sql.
+-- Run once in Supabase > SQL Editor, after 022_five-points.sql.
 --
 --   Stars:      each order of ₹499 or more earns one (customers.stars). No more drink stars.
 --   Free treat: 5 stars in a month = a free treat waiting (customers.rewards). On the next order of ₹499 or more:

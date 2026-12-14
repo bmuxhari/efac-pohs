@@ -568,9 +568,6 @@
 .mhead__top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: clamp(1rem, 2vw, 1.3rem); margin-bottom: clamp(1rem, 2vw, 1.3rem); border-bottom: 1px solid rgba(255, 255, 255, .12); }
 .mhead h1 { color: #fff; font-size: clamp(1.9rem, 3.6vw, 2.6rem); line-height: 1; letter-spacing: -.035em; }
 .mhead__top p { margin-top: .4rem; font-size: .9rem; opacity: .85; }
-/* website ordering off, no table QR scanned: says how to order (orders.js) */
-.mhead__top .menu-scan-qr-note { margin-top: .6rem; font-weight: 700; color: #fff; opacity: 1; }
-.mhead__grid--solo { grid-template-columns: 1fr; }
 .mhead__change { flex: none; display: inline-flex; align-items: center; gap: .45rem; padding: .6rem 1.05rem .6rem .85rem; border: 1px solid rgba(233, 192, 143, .45); border-radius: 999px; background: rgba(255, 255, 255, .06); color: #f3dcc0; font: inherit; font-size: .86rem; font-weight: 700; cursor: pointer; transition: background .25s, border-color .25s, transform .3s var(--ease); }
 .mhead__change svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .mhead__grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: clamp(.7rem, 1.4vw, 1rem); }
