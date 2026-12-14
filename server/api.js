@@ -121,7 +121,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
 
   /* Open orders move on by the clock (ORDER_TIMES in menu-data.js), or sooner when staff move them on in the admin panel
      or on the kitchen screen. Either way the customer gets a notification for "being prepared" and for "ready".
-     notified_status (011_order-news.sql) remembers which step the customer last heard about, so each step is told once,
+     notified_status (012_order-news.sql) remembers which step the customer last heard about, so each step is told once,
      however many copies of the server look at the same moment.
      Vercel keeps no server running between requests, so this runs whenever something asks: a customer's page checking their
      order, the kitchen screen, the admin panel straight after moving an order on (POST /api/order-news), and the KOT print
@@ -133,8 +133,8 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     if (tracksNews) {
       const r = await read(", notified_status");
       if (!/notified_status/.test(r.error?.message || "")) return must(r, "read open orders");
-      tracksNews = false; // 011_order-news.sql hasn't been run yet: tell customers only about the clock's own moves
-      console.warn("[kaapi] Run supabase/migrations/011_order-news.sql so customers hear about steps staff make.");
+      tracksNews = false; // 012_order-news.sql hasn't been run yet: tell customers only about the clock's own moves
+      console.warn("[kaapi] Run supabase/migrations/012_order-news.sql so customers hear about steps staff make.");
     }
     return must(await read(""), "read open orders");
   }
