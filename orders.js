@@ -1,7 +1,7 @@
 import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton, smooth } from "./header.js";
-import { MENU, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, WHEEL_IS_ON, wheelPrizes, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, specialsOn, specialItems, priceNow } from "./menu-data.js";
+import { MENU, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, WHEEL_IS_ON, wheelPrizes, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, specialsOn, specialItems, priceNow, WEB_ORDERING, tablePass, saveTablePass, canOrderHere } from "./menu-data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -77,7 +77,7 @@ function specialsStrip() {
   if (!list.length) return "";
   const day = new Date().toLocaleDateString("en-IN", { weekday: "long", timeZone: "Asia/Kolkata" });
   return `<section class="specials" aria-labelledby="specTitle"><div class="specials__head"><span class="specials__tag">${SPECIALS.percent}% off</span><h2 id="specTitle">${day} specials</h2><p>Today only, ${hour(SPECIALS.from)} to ${hour(SPECIALS.to)}</p></div>
-    <div class="specials__grid">${list.map((m, i) => `<article class="special" style="--i:${i}"><div class="special__img"><img src="${photoSrc(m.img)}" alt="" decoding="async" /></div><div class="special__txt"><h3>${esc(m.name)}</h3><p><s>${rs(m.price)}</s><b>${rs(priceNow(m))}</b></p></div><div data-spec-step="${m.id}">${stepper(m)}</div></article>`).join("")}</div></section>`;
+    <div class="specials__grid">${list.map((m, i) => `<article class="special" style="--i:${i}"><div class="special__img"><img src="${photoSrc(m.img)}" alt="" decoding="async" /></div><div class="special__txt"><h3>${esc(m.name)}</h3><p><s>${rs(m.price)}</s><b>${rs(priceNow(m))}</b></p></div>${canOrderHere() ? `<div data-spec-step="${m.id}">${stepper(m)}</div>` : ""}</article>`).join("")}</div></section>`;
 }
 /* the specials appear at 11am and go at 4pm without a reload */
 let specialsShown = specialsOn();
@@ -226,7 +226,7 @@ const views = {
           </form>
           <div class="login__links"><button data-act="resend" id="resend">Send a new code</button><button data-act="renumber">Change number</button></div>`
         : `<h1>${state.table ? `Table ${state.table}` : "Log in"}</h1>
-          <p class="lcard__lede">${totals().count ? "Your cart is saved. Log in to order." : "Order from your table with WhatsApp."}</p>
+          <p class="lcard__lede">${!canOrderHere() ? "Log in to see your orders and rewards." : totals().count ? "Your cart is saved. Log in to order." : "Order from your table with WhatsApp."}</p>
           <form id="phoneForm" novalidate>
             <label class="sr-only" for="name">Your name</label>
             <div class="pill"><input id="name" autocomplete="given-name" maxlength="40" placeholder="Your name" value="${esc(state.draft?.name || "")}" /></div>
@@ -251,14 +251,16 @@ const views = {
   },
 
   menu() {
+    // website ordering off and no table QR scanned in this tab: the menu to look at, with no Add buttons
+    const ordering = canOrderHere();
     return `${trackBar()}
-      <section class="mhead" data-table="${state.table}">
+      <section class="mhead" data-table="${ordering ? state.table : ""}">
         <div class="mhead__table">
-          <h1>Table ${state.table}</h1>
+          <h1>${ordering ? `Table ${state.table}` : "Our menu"}</h1>
           <ul class="mhead__facts"><li>${LEAF}Eggless kitchen</li><li>${BREAD}Breads baked in house</li></ul>
-          <button class="mhead__change" data-act="tables"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" /></svg>Change table</button>
+          ${!ordering ? '<p class="menu-scan-qr-note">To order, please scan the QR code on your table.</p>' : WEB_ORDERING ? `<button class="mhead__change" data-act="tables"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" /></svg>Change table</button>` : ""}
         </div>
-        ${rewardTiles()}
+        ${state.user ? rewardTiles() : ""}
       </section>
       ${specialsStrip()}
       <div class="menu">
@@ -268,7 +270,7 @@ const views = {
           <label class="find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg><input id="find" type="search" placeholder="Search the menu" aria-label="Search the menu" autocomplete="off" /></label>
           <p class="find__none" id="findNone" role="status"></p>
           ${CATEGORIES.map(([id, l]) => `<section class="cat" id="cat-${id}"><div class="cat__head"><h2>${l}</h2><span>${MENU.filter((m) => m.cat === id).length} items</span></div><div class="items">${MENU.filter((m) => m.cat === id).map((m) => `
-            <article class="item"><div class="item__img"><img src="${photoSrc(m.img)}" alt="" loading="lazy" decoding="async" /></div><div class="item__txt"><h3>${m.name}</h3><p>Eggless${m.desc ? ` · ${m.desc}` : ""}</p>${stockNote(m) ? `<span class="item-stock-note">${stockNote(m)}</span>` : ""}</div><span class="item__price">${priceTag(m)}</span><div data-step="${m.id}">${stepper(m)}</div><div class="extras" data-extras="${m.id}">${extras(m)}</div></article>`).join("")}</div></section>`).join("")}
+            <article class="item"><div class="item__img"><img src="${photoSrc(m.img)}" alt="" loading="lazy" decoding="async" /></div><div class="item__txt"><h3>${m.name}</h3><p>Eggless${m.desc ? ` · ${m.desc}` : ""}</p>${stockNote(m) ? `<span class="item-stock-note">${stockNote(m)}</span>` : ""}</div><span class="item__price">${priceTag(m)}</span>${ordering ? `<div data-step="${m.id}">${stepper(m)}</div><div class="extras" data-extras="${m.id}">${extras(m)}</div>` : ""}</article>`).join("")}</div></section>`).join("")}
         </div>
         <aside class="bill"><div class="receipt" id="bill"></div></aside>
       </div>
@@ -287,7 +289,7 @@ const views = {
     return `<div class="cart">
       <div class="cart__main">
         <header class="cart__head"><div><h1>Your tray</h1><p>${t.count} ${t.count === 1 ? "item" : "items"}, made fresh when you order</p></div>
-          ${state.user && state.table ? `<button class="cart__table" data-act="cartTable" aria-label="Change table, now table ${state.table}"><span>Table</span><b>${state.table}</b><small>Change</small></button>` : ""}</header>
+          ${state.user && state.table && WEB_ORDERING ? `<button class="cart__table" data-act="cartTable" aria-label="Change table, now table ${state.table}"><span>Table</span><b>${state.table}</b><small>Change</small></button>` : ""}</header>
         <div class="tray">${tray.map((i, n) => `<article class="dish" style="--n:${n}">
           <img src="${photoSrc(i.img)}" alt="" />
           <div class="dish__txt"><h3>${esc(i.name)}</h3><span>${rs(i.price)} each</span></div>
@@ -327,7 +329,7 @@ const views = {
       </section>
       ${last ? `<details class="card history"><summary><span>All recent orders</span><b>${state.orders.length}</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg></summary>${state.orders.map((o) => `<div class="past"><b>${what(o)}</b><b>${o.status === "cancelled" ? "Cancelled" : rs(o.total)}</b><small>#${o.number}, ${day(o)}, table ${o.table}</small></div>`).join("")}</details>` : ""}
       ${last ? "" : '<p class="me__empty">No orders yet. Your first one will show up here.</p>'}
-      <button class="btn btn--green me__order" data-act="browse">Order now<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      ${canOrderHere() ? `<button class="btn btn--green me__order" data-act="browse">Order now<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>` : '<p class="me__fine">To order, please scan the QR code on your table.</p>'}
       ${state.sure ? `<section class="bye" role="alertdialog" aria-labelledby="byeTitle" aria-describedby="byeText">
         <h2 id="byeTitle">Delete your account?</h2>
         <p id="byeText">Your stars and rewards will be gone for good, and you'll be logged out. Past orders stay in the café's records without your name or number. You can delete it once all your orders are served and paid.</p>
@@ -340,7 +342,7 @@ const views = {
     // the café cancelled it (an emergency): nothing to pay, and any reward used on it is back
     if (o.status === "cancelled") return `<div class="narrow"><div><h1>This order was cancelled</h1>
       <p class="lede">The café cancelled order #${o.number}, so you won't be charged for it. Any reward you used on it is back in your account. Please ask our staff if you have a question.</p></div>
-      <div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div></div>`;
+      ${canOrderHere() ? '<div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div>' : ""}</div>`;
     const flow = [["placed", "Order placed", "We've got it. Our baristas start in a moment."], ["preparing", "Being prepared", "Made fresh for you, about 10 mins to go."], ["ready", "Ready", `On its way to table ${o.table}.`]];
     const at = o.status === "served" ? 3 : flow.findIndex(([s]) => s === o.status);
     const title = ["Thank you, your order is placed", "We're making it now", "Your order is ready", "Enjoy your order"][at];
@@ -351,12 +353,12 @@ const views = {
       <section class="card"><h2>Track your order</h2><ol class="track-list">${flow.map(([, l, d], i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}"><i></i><div><b>${l}</b><small>${i <= at ? d : ""}</small></div></li>`).join("")}</ol></section>
       ${at === 3 ? "" : alertsHint()}
       ${reviewCard()}
-      <div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div></div>`;
+      ${canOrderHere() ? '<div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div>' : ""}</div>`;
   },
 };
 
 function render() {
-  app.innerHTML = (["login", "cart", "profile"].includes(state.view) ? "" : steps()) + views[state.view]();
+  app.innerHTML = (["login", "cart", "profile"].includes(state.view) || !canOrderHere() ? "" : steps()) + views[state.view]();
   paintCart(state.cart); paintProfile(state.user);
   if (state.view === "login") $("#code")?.focus();
   if (state.view === "login" && state.login) countdown();
@@ -409,11 +411,15 @@ function findItems(text) {
 }
 document.addEventListener("input", (e) => { if (e.target.id === "find") findItems(e.target.value); });
 function go(view, push = true) {
-  if (!["login", "cart"].includes(view) && !state.user) { state.next = ["profile", "tables", "status"].includes(view) ? view : ""; view = "login"; }
-  if (view === "login" && state.user) view = "tables";
-  if (view === "menu" && !state.table) view = "tables";
-  if (!views[view]) view = "tables";
-  if (view === "status" && !state.order) view = "tables";
+  // website ordering off: no choosing a table (the QR sets it), and without a QR in this tab, no cart either
+  const viewOnly = !canOrderHere(), firstView = viewOnly || !WEB_ORDERING ? "menu" : "tables";
+  if (view === "tables" && !WEB_ORDERING) view = "menu";
+  if (view === "cart" && viewOnly) view = "menu";
+  if (!["login", "cart"].includes(view) && !state.user && !(viewOnly && view === "menu")) { state.next = ["profile", "tables", "status"].includes(view) ? view : ""; view = "login"; }
+  if (view === "login" && state.user) view = firstView;
+  if (view === "menu" && !state.table && !viewOnly) view = "tables";
+  if (!views[view]) view = firstView;
+  if (view === "status" && !state.order) view = firstView;
   if (!["tables", "login"].includes(view)) state.fromCart = false;
   state.view = view; state.spinning = false; state.sure = false;
   if (state.table) remember(state.table);
@@ -440,6 +446,7 @@ function earnLine(t) {
   return [earn, ...waiting].join(". ");
 }
 function renderBill() {
+  if (!canOrderHere()) { $("#bill").innerHTML = "<h2>Ordering</h2><p>To order, please scan the QR code on your table.</p>"; return; }
   const t = totals();
   $("#bill").innerHTML = `<h2>Your order</h2>${t.count
     ? `${itemRows(t.items)}<hr />${billRows(t)}
@@ -600,8 +607,15 @@ async function place() {
   readyAlerts();
   orderKey ||= crypto.getRandomValues(new Uint32Array(4)).join("-");
   let done;
-  try { done = await call("orders", { table: state.table, items: lines().map(({ id, qty }) => ({ id, qty })), key: orderKey }); }
+  const pass = tablePass(), tableKey = pass?.table === state.table ? pass.key : undefined; // the code from the table's QR
+  try { done = await call("orders", { table: state.table, tableKey, items: lines().map(({ id, qty }) => ({ id, qty })), key: orderKey }); }
   catch (e) {
+    if (e.status === 403) { // website ordering was just switched off, or this QR code has changed: the menu becomes look-only
+      orderKey = "";
+      if (tableKey) saveTablePass(null);
+      await api("menu").then((answer) => applyMenu(answer.menu)).catch(() => {});
+      readTable(); go("menu");
+    }
     if (e.status === 409) { // not enough stock (someone ordered it first): show the stock as it is now, then the message
       orderKey = "";
       await api("menu").then((answer) => applyMenu(answer.menu)).catch(() => {});
@@ -735,7 +749,21 @@ addEventListener("pageshow", (e) => { if (e.persisted) { state.cart = getCart();
 /* ================= Start ================= */
 function readTable() {
   const n = Number(new URLSearchParams(location.search).get("table"));
-  state.table = isTable(n) ? n : remembered(); // a removed table's old link falls back to choosing a table
+  // website ordering off: only the table whose QR was scanned in this tab
+  state.table = !WEB_ORDERING ? tablePass()?.table || 0 : isTable(n) ? n : remembered(); // a removed table's old link falls back to choosing a table
+}
+/* A table's QR sticker opens orders.html?table=10&key=…: the table and its code are kept until this tab is closed,
+   and the code leaves the address bar. With website ordering off, the server checks the code first. */
+async function readTableQr() {
+  const url = new URL(location.href), table = Number(url.searchParams.get("table")), key = (url.searchParams.get("key") || "").slice(0, 40);
+  if (!url.searchParams.has("key")) return;
+  url.searchParams.delete("key");
+  history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+  if (!isTable(table) || !key) return;
+  saveTablePass({ table, key });
+  if (WEB_ORDERING) return;
+  try { await call("table-pass", { table, tableKey: key }); }
+  catch (e) { if (e.status === 400 || e.status === 403) { saveTablePass(null); toast(e.message); } } // the server can't be reached: it checks again on the order
 }
 /* the table picked earlier in this tab, so the cart still knows it after a visit to the home page */
 function remember(n) { try { sessionStorage.setItem("kaapi-table", n); } catch {} }
@@ -746,6 +774,7 @@ let retrying;
 async function start() {
   await loadMenu();        // the menu, prices and table count from Supabase
   state.cart = getCart();  // drops anything that is no longer on the menu
+  await readTableQr();
   readTable();
   state.cat = new URLSearchParams(location.search).get("cat") || "";
   try {
@@ -760,7 +789,7 @@ async function start() {
     retrying = setTimeout(start, 4000);
     return;
   }
-  go(fromHash() || (!state.user ? "login" : state.table ? "menu" : "tables"), false);
+  go(fromHash() || (!canOrderHere() ? "menu" : !state.user ? "login" : state.table ? "menu" : "tables"), false);
   history.replaceState({ view: state.view }, "");
 }
 start();

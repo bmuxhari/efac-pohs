@@ -1,4 +1,4 @@
-import { MENU, CATEGORIES, POPULAR, getCart, saveCart, isOutOfStock, mostYouCanOrder, stockNote, findItem, SPECIALS, specialsOn, specialItems, priceNow } from "./menu-data.js";
+import { MENU, CATEGORIES, POPULAR, getCart, saveCart, isOutOfStock, mostYouCanOrder, stockNote, findItem, SPECIALS, specialsOn, specialItems, priceNow, canOrderHere } from "./menu-data.js";
 import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
@@ -15,8 +15,8 @@ const photoSrc = (img) => (/^https:\/\//.test(img) ? img : "images/" + img);
 /* ================= Popular drinks ================= */
 let user = null; // the logged-in customer, once we know
 const drinksGrid = $("#drinksGrid");
-/* "Add"; once it's in the cart: − 1 + and a "View cart" button */
-const drinkBuy = (d, qty) => buyButton(d, qty) + (qty ? `<a class="drink-card-view-cart-link" href="orders.html#cart">View cart</a>` : "");
+/* "Add"; once it's in the cart: − 1 + and a "View cart" button. Nothing while website ordering is off (menu-data.js) */
+const drinkBuy = (d, qty) => !canOrderHere() ? "" : buyButton(d, qty) + (qty ? `<a class="drink-card-view-cart-link" href="orders.html#cart">View cart</a>` : "");
 const drinkCard = (d, i) => `
     <article class="dcard" style="--i:${i % 4}">
       <div class="dcard__img">
@@ -33,6 +33,7 @@ const drinkCard = (d, i) => `
 function paintMenu() {
   drinksGrid.innerHTML = POPULAR.map((id) => MENU.find((m) => m.id === id)).filter(Boolean).map(drinkCard).join("");
   /* Category circles: the menu page opens at that part, after login and table */
+  $(".hero__actions a").textContent = canOrderHere() ? "Order now" : "View menu"; // website ordering off: the menu to look at
   $("#catsGrid").innerHTML = CATEGORIES.map(([id, label, photo]) => `<a class="cat-pick" href="orders.html?cat=${id}"><img src="images/menu/${photo}.jpg" alt="" loading="lazy" decoding="async" /><span>${label}</span></a>`).join("");
 }
 /* ================= Monday and Wednesday specials (11am to 4pm only) ================= */
@@ -60,7 +61,7 @@ setInterval(() => { if (specialsOn() !== specialsShown) { specialsShown = !speci
 
 paintMenu(); // the starting menu straight away, then the Supabase one when it arrives
 paintSpecials();
-loadMenu().then((swapped) => { if (swapped) { paintMenu(); paintSpecials(); } });
+loadMenu().then((swapped) => { if (swapped) { paintMenu(); paintSpecials(); paintCart(getCart()); } }); // the cart icon follows website ordering too
 
 /* ================= Cart & likes ================= */
 const toastEl = $("#toast");
@@ -90,6 +91,7 @@ addEventListener("pageshow", (e) => { if (e.persisted) readCustomer(); });
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-qty]");
   if (!b) return;
+  if (!canOrderHere()) return;
   const { id } = b.dataset, by = Number(b.dataset.qty);
   const loggedIn = await customer, cart = getCart();
   if (!loggedIn) {

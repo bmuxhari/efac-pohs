@@ -246,6 +246,16 @@ export let TABLES = 10; // the highest table number
    Removed tables keep their number free, so every other table keeps its number and QR sticker. */
 export let TABLE_NUMBERS = Array.from({ length: TABLES }, (_, i) => i + 1);
 export const isTable = (n) => TABLE_NUMBERS.includes(n);
+/* Ordering on the website (admin > Settings > Website ordering, 022_qr-ordering.sql). Off: the site shows the menu and
+   the customer's own orders, and an order needs the QR sticker on the table. Its link (orders.html?table=10&key=…) is kept
+   as this tab's "table pass" until the tab is closed; the server checks the code when the order is placed.
+   The last value seen is kept in the browser, so the home page doesn't flash Add buttons before the menu has loaded. */
+const savedWebOrdering = () => { try { return localStorage.getItem("kaapi-web-ordering") !== "off"; } catch { return true; } };
+export let WEB_ORDERING = savedWebOrdering();
+export const tablePass = () => { try { const p = JSON.parse(sessionStorage.getItem("kaapi-table-pass")); return p && isTable(p.table) && typeof p.key === "string" && p.key ? p : null; } catch { return null; } };
+export const saveTablePass = (pass) => { try { if (pass) sessionStorage.setItem("kaapi-table-pass", JSON.stringify(pass)); else sessionStorage.removeItem("kaapi-table-pass"); } catch {} };
+/* this visitor can order: website ordering is on, or they came from a table's QR in this tab */
+export const canOrderHere = () => WEB_ORDERING || Boolean(tablePass());
 /* Orders move on only when staff move them (admin panel or kitchen screen), never by the clock */
 /* what the order's notifications say: the dish names, like a delivery app */
 export const dishesOf = (o) => { const d = o.items.map((i) => (i.qty > 1 ? `${i.qty} × ${i.name}` : i.name)); return d.length === 1 ? d[0] : d.length === 2 ? d.join(" and ") : `${d[0]}, ${d[1]} + ${d.length - 2} more`; };
@@ -344,6 +354,8 @@ export function applyMenu(menu) {
   REWARD_TIERS = menu.rules.rewardTiers;
   SPIN_MIN_ORDER = menu.rules.spinMinOrder;
   WHEEL_IS_ON = menu.rules.wheelIsOn !== false;
+  WEB_ORDERING = menu.rules.webOrdering !== false;
+  try { localStorage.setItem("kaapi-web-ordering", WEB_ORDERING ? "on" : "off"); } catch {}
   OFFERS = menu.offers || [];
   PRIZES = menu.prizes || [];
   PRIZE_PHOTOS = menu.prizePhotos || {};
