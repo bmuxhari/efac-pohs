@@ -1,5 +1,5 @@
 -- Kaapi: customers get a notification the moment staff move their order on (admin panel or kitchen screen).
--- Run once in Supabase > SQL Editor, after 009_push-and-delete.sql.
+-- Run once in Supabase > SQL Editor, after 010_removed-tables.sql.
 --
 -- notified_status is the last step the customer was told about ("being prepared", "ready").
 -- The server compares it with status and sends the news once, even if several copies of it look at the same time.

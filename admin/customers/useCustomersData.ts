@@ -30,7 +30,7 @@ export function monthInIndia() {
 type CustomerRow = {
   id: string; phone: string; name: string; stars: number; drink_stars: number; stars_month: string; rewards: number; drinks: number; joined_at: string;
 };
-type OrderSumRow = { customer_id: string; total: number; placed_at: string };
+type OrderSumRow = { customer_id: string | null; total: number; placed_at: string };
 
 export async function readCustomers(): Promise<CustomersData> {
   const supabase = needAdminSupabase();
@@ -40,8 +40,8 @@ export async function readCustomers(): Promise<CustomersData> {
     adminReadAll<OrderSumRow>((from, to) => supabase.from("orders").select("customer_id, total, placed_at").not("placed_at", "is", null).order("id").range(from, to)),
     adminRead(supabase.from("cafe_settings").select(STAR_RULE_COLUMNS).maybeSingle()),
   ]);
-  const ordersByCustomer = new Map<string, OrderSumRow[]>();
-  for (const row of orderRows) ordersByCustomer.set(row.customer_id, [...(ordersByCustomer.get(row.customer_id) ?? []), row]);
+  const ordersByCustomer = new Map<string, OrderSumRow[]>(); // orders from deleted accounts belong to nobody
+  for (const row of orderRows) if (row.customer_id) ordersByCustomer.set(row.customer_id, [...(ordersByCustomer.get(row.customer_id) ?? []), row]);
 
   const customers = customerRows.map((row): CustomerSummary => {
     const orders = ordersByCustomer.get(row.id) ?? [];

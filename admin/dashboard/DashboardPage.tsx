@@ -40,7 +40,7 @@ function DashboardView({ data, isStale }: { data: DashboardData; isStale: boolea
   const sameTimeLastWeek = orders.filter((order) => order.placedAt >= todayStart - 7 * DAY && order.placedAt < todayStart - 7 * DAY + timeIntoDay);
   const lastWeekSales = sameTimeLastWeek.reduce((sum, order) => sum + order.total, 0);
   const salesChange = lastWeekSales ? Math.round(((todaySales - lastWeekSales) / lastWeekSales) * 100) : 0;
-  const todayCustomerIds = [...new Set(todayOrders.map((order) => order.customerId))];
+  const todayCustomerIds = [...new Set(todayOrders.map((order) => order.customerId).filter((id): id is string => Boolean(id)))]; // a deleted account's orders have none
   const firstTimers = todayCustomerIds.filter((id) => !returningCustomerIds.has(id));
 
   // Right now (any day: an order left open yesterday still counts)

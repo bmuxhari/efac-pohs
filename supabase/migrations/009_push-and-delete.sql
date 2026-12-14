@@ -14,6 +14,8 @@ create table if not exists public.customer_push (
 );
 create index if not exists customer_push_customer_idx on public.customer_push (customer_id);
 alter table public.customer_push enable row level security;   -- no rules at all: server only
+revoke all on public.customer_push from anon, authenticated;
+grant all on public.customer_push to service_role;
 
 -- ---------------------------------------------------------------------------
 -- A customer can delete their account. Their past orders stay for the café's records,

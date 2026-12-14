@@ -18,7 +18,7 @@ export async function readDashboard(): Promise<DashboardData> {
     readOrders((query) => query.or(`placed_at.gte.${fourteenDaysAgo},status.neq.served`)),
     adminRead(supabase.from("cafe_settings").select("*").maybeSingle()), // every column: removed_tables may not exist yet
   ]);
-  const todaysCustomerIds = [...new Set(orders.filter((order) => order.placedAt >= todayStart).map((order) => order.customerId))];
+  const todaysCustomerIds = [...new Set(orders.filter((order) => order.placedAt >= todayStart).map((order) => order.customerId).filter((id): id is string => Boolean(id)))]; // a deleted account's orders have none
   const earlierOrders = todaysCustomerIds.length
     ? await adminReadAll<{ customer_id: string }>((from, to) => supabase.from("orders").select("customer_id")
       .in("customer_id", todaysCustomerIds).lt("placed_at", new Date(todayStart).toISOString()).order("id").range(from, to))

@@ -10,7 +10,7 @@ export type LiveOrder = {
   id: string;
   number: number;
   table: number;
-  customerId: string;
+  customerId: string | null; // null once the customer has deleted their account (009_push-and-delete.sql)
   customerName: string;
   items: LiveOrderItem[];
   subtotal: number;
@@ -34,7 +34,7 @@ export const ORDER_COLUMNS = "id, order_number, customer_id, customer_name, tabl
 
 type OrderItemRow = { id: number; menu_item_id: string; item_name: string; unit_price: number; quantity: number };
 export type OrderRow = {
-  id: string; order_number: number; customer_id: string; customer_name: string; table_number: number;
+  id: string; order_number: number; customer_id: string | null; customer_name: string; table_number: number;
   subtotal: number; free_drink_name: string | null; drink_off: number; discount: number; discount_percent: number; used_reward: boolean; total: number;
   status: LiveOrderStatus; star_earned: boolean; drink_star_earned: boolean; has_spin: boolean; prize: string | null; prize_given: boolean;
   placed_at: string; order_items: OrderItemRow[];
