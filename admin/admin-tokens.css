@@ -2,8 +2,8 @@
    Every admin CSS file uses these variables. Need a new size? Add it here first, never inline. */
 :root {
   /* Fonts */
-  --font-heading: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-heading: "Ubuntu", "Poppins", system-ui, sans-serif; /* headings and big numbers (Poppins draws the ₹ sign, Ubuntu has none) */
+  --font-body: "Poppins", system-ui, -apple-system, "Segoe UI", sans-serif; /* everything else: body, labels, buttons */
 
   /* Font weights */
   --weight-regular: 400;
@@ -15,8 +15,8 @@
   --text-page-subtitle-size: 15px;   /* weight regular, muted colour */
   --text-card-number-size: 32px;     /* weight bold */
   --text-card-number-size-phone: 24px; /* phone only: two stat cards side by side cannot fit 32px money values */
-  --text-card-label-size: 14px;      /* weight semibold */
-  --text-section-title-size: 18px;   /* weight semibold */
+  --text-card-label-size: 14px;      /* weight regular */
+  --text-section-title-size: 18px;   /* weight bold */
   --text-body-size: 14px;            /* weight regular */
   --text-small-size: 12px;           /* weight regular, muted colour */
 

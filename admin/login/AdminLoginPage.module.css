@@ -19,10 +19,10 @@
 .login-brand-badge { width: 46px; height: 46px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--admin-green); color: #e7efe2; }
 .login-brand-badge img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .login-brand-text { display: grid; line-height: 1.1; }
-.login-brand-text b { font-size: var(--text-section-title-size); font-weight: var(--weight-bold); letter-spacing: -.02em; color: var(--admin-text-dark); }
+.login-brand-text b { font-family: var(--font-heading); font-size: var(--text-section-title-size); font-weight: var(--weight-bold); color: var(--admin-text-dark); }
 .login-brand-text small { font-size: var(--text-small-size); font-weight: var(--weight-bold); letter-spacing: .14em; text-transform: uppercase; color: var(--admin-text-muted); }
 
-.login-title { font-size: var(--text-page-title-size); font-weight: var(--weight-bold); letter-spacing: -.035em; }
+.login-title { font-size: var(--text-page-title-size); font-weight: var(--weight-bold); }
 .login-intro { margin-top: var(--space-4); color: var(--admin-text-muted); }
 
 /* Only shown when the Supabase keys are missing from .env */

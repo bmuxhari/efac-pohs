@@ -18,7 +18,7 @@
 .access-select-changed { box-shadow: 0 0 0 2px var(--admin-orange); }
 
 .owner-only-box { padding: var(--card-padding); border-radius: var(--admin-radius-card); background: #fdf1e4; border: 1px solid #f0b68c; }
-.owner-only-title { display: flex; align-items: center; gap: var(--space-8); font-size: var(--text-section-title-size); font-weight: var(--weight-semibold); }
+.owner-only-title { display: flex; align-items: center; gap: var(--space-8); font-size: var(--text-section-title-size); font-weight: var(--weight-bold); }
 .owner-only-title svg { width: 18px; height: 18px; color: var(--admin-orange-dark); }
 .owner-only-text { margin-top: var(--space-4); font-size: var(--text-body-size); color: var(--admin-text-body); }
 .owner-only-list { display: grid; gap: var(--space-8); margin-top: var(--space-16); }
@@ -26,4 +26,7 @@
 .owner-only-list li::before { content: ""; position: absolute; left: 0; top: .55em; width: 6px; height: 6px; border-radius: 50%; background: var(--admin-orange-dark); }
 
 @media (max-width: 1100px) { .roles-layout { grid-template-columns: 1fr; } }
-@media (max-width: 720px) { .access-select { min-width: 150px; } }
+@media (max-width: 720px) {
+  .access-select-label { min-width: 0; }
+  .access-select { width: 150px; max-width: 100%; min-width: 0; }
+}

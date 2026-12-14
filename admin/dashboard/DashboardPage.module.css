@@ -13,7 +13,7 @@
   color: var(--admin-text-dark);
 }
 .right-now-list svg { width: 20px; height: 20px; color: var(--admin-orange-dark); }
-.right-now-list b { font-size: var(--text-section-title-size); font-variant-numeric: tabular-nums; }
+.right-now-list b { font-family: var(--font-heading); font-size: var(--text-section-title-size); font-variant-numeric: tabular-nums; }
 .right-now-row-urgent { background: #fdf0e3 !important; border-color: #f0b68c !important; }
 .right-now-link {
   display: inline-flex; align-items: center; gap: var(--space-8); margin-top: var(--space-16);

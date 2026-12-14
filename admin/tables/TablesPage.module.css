@@ -16,7 +16,7 @@
 .table-card-ordering { border-top-color: var(--admin-orange); }
 .table-card-eating { border-top-color: var(--admin-green); }
 .table-card-header { display: flex; align-items: center; justify-content: space-between; width: 100%; margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0 0; }
-.table-card-number { font-size: var(--text-section-title-size); font-weight: var(--weight-semibold); }
+.table-card-number { font-size: var(--text-section-title-size); font-weight: var(--weight-bold); }
 .table-card-free-text { font-size: var(--text-body-size); color: var(--admin-text-muted); }
 .table-card-guests { font-size: var(--text-body-size); font-weight: var(--weight-semibold); color: var(--admin-text-dark); }
 .table-card-order-list { display: grid; gap: var(--space-4); width: 100%; font-size: var(--text-body-size); }

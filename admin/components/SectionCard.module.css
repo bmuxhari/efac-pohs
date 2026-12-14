@@ -6,7 +6,7 @@
 }
 .section-card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-16) var(--space-24); flex-wrap: wrap; margin-bottom: var(--space-20); }
 .section-card-heading { min-width: 0; }
-.section-card-title { display: flex; align-items: center; gap: var(--space-8); flex-wrap: wrap; font-size: var(--text-section-title-size); font-weight: var(--weight-semibold); }
+.section-card-title { display: flex; align-items: center; gap: var(--space-8); flex-wrap: wrap; font-size: var(--text-section-title-size); font-weight: var(--weight-bold); }
 .section-card-subtitle { margin-top: var(--space-4); font-size: var(--text-body-size); color: var(--admin-text-muted); }
 .section-card-tools { min-width: 0; max-width: 100%; }
 

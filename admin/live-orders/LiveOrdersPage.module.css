@@ -13,7 +13,7 @@
   background: var(--admin-warm-white); border: 1px solid var(--admin-line);
 }
 .table-group-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-16); padding: 0 var(--space-4); }
-.table-group-name { font-size: var(--text-section-title-size); font-weight: var(--weight-semibold); }
+.table-group-name { font-size: var(--text-section-title-size); font-weight: var(--weight-bold); }
 .table-group-guests { font-size: var(--text-body-size); color: var(--admin-text-muted); }
 .table-group-summary { display: grid; justify-items: end; font-size: var(--text-small-size); color: var(--admin-text-muted); line-height: 1.35; }
 .table-group-summary b { font-size: var(--text-body-size); color: var(--admin-text-dark); font-variant-numeric: tabular-nums; }
