@@ -1,8 +1,10 @@
 /* The new orders behind the bell (AdminNotifications.tsx) and the red number on "Live orders" in the sidebar: orders
    nobody on the staff has opened yet. Both use this one list, so they always show the same number.
-   Asked every 10 seconds while the admin is on screen, and straight away when an order is opened, cleared or cancelled.
+   Checked every 10 seconds while the admin is on screen: the list is loaded again only if something changed
+   (adminLiveChanges.ts). It is loaded straight away when an order is opened, cleared or cancelled.
    Clearing a notification marks its order seen for everybody (025_order-seen.sql); the order stays in Live orders. */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createChangeCheck, readChangeNumber } from "../supabase/adminLiveChanges";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { CLEARED_FROM_BELL, ORDERS_SEEN_EVENT, markOrderSeen, markOrdersSeenUpTo, readNewOrders, type LiveOrder } from "../live-orders/useLiveOrders";
 
@@ -22,30 +24,43 @@ export function useOrderNotifications(isOn: boolean): OrderNotifications {
   // an answer asked for before a clearing finished would bring the cleared orders back for a moment: it is thrown away
   const round = useRef(0), clearing = useRef(0);
 
-  const ask = useCallback(async () => {
+  const [changeCheck] = useState(createChangeCheck);
+
+  const ask = useCallback(async (evenIfUnchanged: boolean) => {
     if (clearing.current > 0) return;
-    const asked = ++round.current;
+    const number = await readChangeNumber();
+    if (clearing.current > 0) return; // a clearing began meanwhile: the list is read again when it's done
+    if (!evenIfUnchanged && changeCheck.isUpToDate(number)) {
+      setState((current) => ({ ...current })); // same list, drawn again: its "5 min ago" keeps moving
+      return;
+    }
+    const asked = ++round.current, readAt = Date.now();
     try {
       const { orders, count } = await readNewOrders();
-      if (asked === round.current) setState({ status: "ready", problem: "", orders, count });
+      if (asked !== round.current) return;
+      changeCheck.loaded(number, readAt);
+      setState({ status: "ready", problem: "", orders, count });
     } catch (problem) {
+      if (asked !== round.current) return;
+      changeCheck.failed();
       // a Wi-Fi blip keeps the last list
-      if (asked === round.current) setState((current) => (current.status === "ready" ? current : { ...current, status: "problem", problem: problemMessage(problem) }));
+      setState((current) => (current.status === "ready" ? current : { ...current, status: "problem", problem: problemMessage(problem) }));
     }
-  }, []);
+  }, [changeCheck]);
 
   useEffect(() => {
     if (!isOn) return;
-    const askIfVisible = () => { if (document.visibilityState === "visible") void ask(); };
-    askIfVisible();
+    const askIfVisible = () => { if (document.visibilityState === "visible") void ask(false); };
+    const askNow = () => { if (document.visibilityState === "visible") void ask(true); };
+    askNow();
     const timer = window.setInterval(askIfVisible, ASK_EVERY_MS);
     document.addEventListener("visibilitychange", askIfVisible);
-    window.addEventListener(ORDERS_SEEN_EVENT, askIfVisible);
+    window.addEventListener(ORDERS_SEEN_EVENT, askNow);
     return () => {
       round.current++;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", askIfVisible);
-      window.removeEventListener(ORDERS_SEEN_EVENT, askIfVisible);
+      window.removeEventListener(ORDERS_SEEN_EVENT, askNow);
     };
   }, [isOn, ask]);
 

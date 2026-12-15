@@ -3,7 +3,7 @@
 import { adminReadAll, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import { DAY, startOfDay } from "../sample-data/sampleCafeHistory";
 import { readNewOrderCount, readOrders, type LiveOrder } from "../live-orders/useLiveOrders";
-import { readTables, summariseTables } from "../tables/useTablesData";
+import { readTableSetup, summariseTables } from "../tables/useTablesData";
 
 export type DashboardData = {
   orders: LiveOrder[];
@@ -17,13 +17,14 @@ export async function readDashboard(): Promise<DashboardData> {
   const supabase = needAdminSupabase();
   const todayStart = startOfDay(Date.now());
   const fourteenDaysAgo = new Date(todayStart - 13 * DAY).toISOString();
-  const [orders, tableData, newCount] = await Promise.all([
+  const [orders, tableSetup, newCount] = await Promise.all([
     readOrders((query) => query.gte("placed_at", fourteenDaysAgo)),
-    readTables(),
+    readTableSetup(),
     readNewOrderCount().catch(() => null), // the rest of the dashboard still shows before 025 is run
   ]);
-  const tables = summariseTables(tableData);
-  const todaysCustomerIds = [...new Set(orders.filter((order) => order.placedAt >= todayStart).map((order) => order.customerId).filter((id): id is string => Boolean(id)))]; // a deleted account's orders have none
+  const todaysOrders = orders.filter((order) => order.placedAt >= todayStart);
+  const tables = summariseTables({ ...tableSetup, orders: todaysOrders });
+  const todaysCustomerIds = [...new Set(todaysOrders.map((order) => order.customerId).filter((id): id is string => Boolean(id)))]; // a deleted account's orders have none
   const earlierOrders = todaysCustomerIds.length
     ? await adminReadAll<{ customer_id: string }>((from, to) => supabase.from("orders").select("customer_id")
       .in("customer_id", todaysCustomerIds).lt("placed_at", new Date(todayStart).toISOString()).neq("status", "cancelled").order("id").range(from, to))

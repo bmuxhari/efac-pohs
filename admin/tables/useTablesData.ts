@@ -42,18 +42,24 @@ export function summariseTables(data: Pick<TablesData, "orders" | "clearedAt" | 
 type ClearingRow ={ table_number: number; cleared_at: string };
 
 export async function readTables(): Promise<TablesData> {
-  const supabase = needAdminSupabase();
   const todayStart = new Date(startOfDay(Date.now())).toISOString();
-  const [orders, clearings, settings, qrKeys] = await Promise.all([
+  const [orders, setup] = await Promise.all([
     readOrders((query) => query.gte("placed_at", todayStart)),
+    readTableSetup(),
+  ]);
+  return { orders, ...setup };
+}
+
+/* Everything about the tables but the orders, for pages that load the orders themselves (Live orders, the Dashboard) */
+export async function readTableSetup(): Promise<Omit<TablesData, "orders">> {
+  const [clearings, settings, qrKeys] = await Promise.all([
     readClearings(),
-    adminRead(supabase.from("cafe_settings").select("*").maybeSingle()), // every column: removed_tables may not exist yet
+    adminRead(needAdminSupabase().from("cafe_settings").select("*").maybeSingle()), // every column: removed_tables may not exist yet
     readTableQrKeys(),
   ]);
   setTableQrKeys(qrKeys); // the QR links and stickers carry each table's code
   const row = settings as { table_count: number; removed_tables?: number[]; sticker_note?: string | null } | null;
   return {
-    orders,
     tableCount: row?.table_count ?? 0,
     removedTables: row?.removed_tables ?? [],
     canRemoveAnyTable: Array.isArray(row?.removed_tables),

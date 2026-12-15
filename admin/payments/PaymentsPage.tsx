@@ -66,7 +66,7 @@ export function PaymentsPage({ searchText }: { searchText: string }) {
   const [choice, setChoice] = useState<PeriodKey>("7-days");
   const [custom, setCustom] = useState<DateRange>(() => ({ from: dateText(Date.now()), to: dateText(Date.now()) }));
   const range = paymentRangeFor(choice, custom);
-  const { state, reload } = useSupabaseData(() => readPaymentsPage(range), REFRESH_EVERY_MS);
+  const { state, reload } = useSupabaseData(() => readPaymentsPage(range), REFRESH_EVERY_MS, { onlyWhenChanged: true });
   const readFor = state.status === "ready" ? state.data.range.key : "";
   // new dates read again; an answer that comes back for older dates is read again too
   useEffect(() => { if (state.status === "ready" && readFor !== range.key) void reload(); }, [range.key, readFor, state.status, reload]);

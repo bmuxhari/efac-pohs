@@ -514,7 +514,7 @@ function go(view, push = true) {
   if (view !== "login") app.focus({ preventScroll: true });
   if (view === "menu" && state.dish) showDish();
   if (view === "menu" && state.cat) { const cat = document.getElementById("cat-" + state.cat); if (cat) smooth.scrollTo(cat, { immediate: true, force: true }); state.cat = ""; }
-  if (view === "status" || isFresh(state.order)) poll = setInterval(refresh, 6000); // keeps watching a fresh order, in case the café has to cancel it
+  if (view === "status" || isFresh(state.order)) poll = setInterval(refresh, 15_000); // keeps watching a fresh order, in case the café has to cancel it
 }
 
 /* the menu opened at one dish (orders.html?dish=…, the Today's special pop-up) */

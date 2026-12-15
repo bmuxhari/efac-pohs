@@ -21,7 +21,7 @@ import { CancelOrderModal } from "./CancelOrderModal";
 import { LiveOrderDetailsModal } from "./LiveOrderDetailsModal";
 import styles from "./LiveOrdersPage.module.css";
 
-const REFRESH_EVERY_MS = 5_000;
+const REFRESH_EVERY_MS = 5_000; // asks if anything changed; the orders are loaded again only then (adminLiveChanges.ts)
 const RANGE_REFRESH_EVERY_MS = 30_000;
 const TABLES_PER_PAGE = 30;
 const SHOWN_ITEMS = 2; // items on a row; "+ N more" for the rest, all of them in the details
@@ -68,9 +68,9 @@ export function LiveOrdersPage({ searchText }: { searchText: string }) {
   const [custom, setCustom] = useState<DateRange>(() => ({ from: dateText(Date.now()), to: dateText(Date.now()) }));
   const range = rangeFor(dateChoice, custom);
   const isToday = dateChoice === "today";
-  const today = useSupabaseData(readLiveToday, REFRESH_EVERY_MS);
+  const today = useSupabaseData(readLiveToday, REFRESH_EVERY_MS, { onlyWhenChanged: true });
   // other dates: read only when picked (today's orders come with the 5-second read above)
-  const ranged = useSupabaseData(() => (isToday ? Promise.resolve(null) : readOrdersBetween(range)), RANGE_REFRESH_EVERY_MS);
+  const ranged = useSupabaseData(() => (isToday ? Promise.resolve(null) : readOrdersBetween(range)), RANGE_REFRESH_EVERY_MS, { onlyWhenChanged: true });
   // new dates read again; an answer that comes back for older dates is read again too
   const rangedFor = ranged.state.status === "ready" ? ranged.state.data?.range.key ?? "today" : "";
   const wantedFor = isToday ? "today" : range.key;

@@ -58,7 +58,7 @@ async function copyText(text: string) {
 }
 
 export function TablesPage({ searchText }: { searchText: string }) {
-  const { state, reload } = useSupabaseData(readTables, REFRESH_EVERY_MS);
+  const { state, reload } = useSupabaseData(readTables, REFRESH_EVERY_MS, { onlyWhenChanged: true });
   if (state.status === "loading") return <p className={styles["tables-status-message"]} role="status">Loading tables…</p>;
   if (state.status === "problem") {
     return (

@@ -1,5 +1,6 @@
 /* Dashboard, from Supabase: today at a glance — sales, orders, average bill, customers — what is happening right now,
-   sales for the last 14 days, best sellers this week and today's busy hours. Fetched again every 30 seconds. */
+   sales for the last 14 days, best sellers this week and today's busy hours. Checked every 30 seconds, loaded again when
+   something changed. */
 import { ArrowRight, BellRing, IndianRupee, Armchair, ReceiptText, UsersRound, Wallet } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
@@ -15,7 +16,7 @@ const weekdayName = (time: number) => new Date(time).toLocaleDateString("en-IN",
 const hourLabel = (hour: number) => (hour === 12 ? "12 pm" : hour > 12 ? `${hour - 12} pm` : `${hour} am`);
 
 export function DashboardPage() {
-  const { state, reload } = useSupabaseData(readDashboard, REFRESH_EVERY_MS);
+  const { state, reload } = useSupabaseData(readDashboard, REFRESH_EVERY_MS, { onlyWhenChanged: true });
   if (state.status === "loading") return <p className={styles["dashboard-status-message"]} role="status">Loading today's numbers…</p>;
   if (state.status === "problem") {
     return (
