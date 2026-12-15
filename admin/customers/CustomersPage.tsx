@@ -86,15 +86,15 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
         <StatCard label="Regulars" value={summaries.filter(isRegular).length} Icon={Repeat} note="4 or more orders this month" />
         <StatCard
           label="Rewards waiting" value={summaries.filter(hasRewardWaiting).length} Icon={Gift}
-          note={`${summaries.filter((customer) => customer.rewards > 0).length} free treats`}
+          note={`${summaries.filter((customer) => customer.rewards > 0).length} free dessert, ${summaries.filter((customer) => customer.drinks > 0).length} free beverage`}
         />
       </StatCardRow>
 
       <SectionCard
         title="All customers"
         subtitle={
-          `A star for each order of ${rupees(rules.goldMinOrder)} or more (before discounts). ${rules.starsNeeded} in a month: the next order that size gets a treat free, ` +
-          `a brownie, cookie or croissant under ${rupees(rules.drinkMinOrder)}, any beverage from ${rupees(rules.drinkMinOrder)}. Stars restart on the 1st.`
+          `Each order earns one star: a beverage star from ${rupees(rules.drinkMinOrder)}, a dessert star from ${rupees(rules.goldMinOrder)} (before discounts). ` +
+          `${rules.starsNeeded} of a kind in a month: the next order that size gets a dessert, or a beverage, free. Stars restart on the 1st.`
         }
         tools={
           <FilterPills
@@ -121,7 +121,9 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
               key: "stars", header: "Stars", render: (customer) => (
                 <span className={styles["stars-cell"]}>
                   <StarRow kind="dessert" stars={customer.stars} starsNeeded={rules.starsNeeded} />
-                  {customer.rewards > 0 && <StatusPill tone="green">{customer.rewards > 1 ? `${customer.rewards} free treats waiting` : "Free treat waiting"}</StatusPill>}
+                  <StarRow kind="beverage" stars={customer.drinkStars} starsNeeded={rules.starsNeeded} />
+                  {customer.rewards > 0 && <StatusPill tone="green">{customer.rewards > 1 ? `${customer.rewards} free desserts waiting` : "Free dessert waiting"}</StatusPill>}
+                  {customer.drinks > 0 && <StatusPill tone="green">{customer.drinks > 1 ? `${customer.drinks} free beverages waiting` : "Free beverage waiting"}</StatusPill>}
                 </span>
               ),
             },
@@ -156,7 +158,8 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
             <div><dt>Orders</dt><dd>{customerToShow.orderCount}</dd></div>
             <div><dt>Spent</dt><dd>{rupees(customerToShow.spent)}</dd></div>
             <div><dt>Average bill</dt><dd>{rupees(customerToShow.orderCount ? customerToShow.spent / customerToShow.orderCount : 0)}</dd></div>
-            <div><dt>Stars this month</dt><dd>{customerToShow.stars} of {rules.starsNeeded}</dd></div>
+            <div><dt>Dessert stars this month</dt><dd>{customerToShow.stars} of {rules.starsNeeded}</dd></div>
+            <div><dt>Beverage stars this month</dt><dd>{customerToShow.drinkStars} of {rules.starsNeeded}</dd></div>
           </dl>
           <h3 className={styles["customer-orders-title"]}>Last {Math.min(10, customerToShow.orderCount)} orders</h3>
           {customerOrders.status === "loading" && <p className={styles["customer-orders-note"]} role="status">Loading orders…</p>}
@@ -180,9 +183,9 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
                       {rupees(order.total)}
                       {order.freeDrinkName && <small>free {order.freeDrinkName}</small>}
                       {order.freeDessertName && <small>free {order.freeDessertName}</small>}
-                      {order.usedReward && !order.freeDessertName && <small>star reward</small>}
-                      {order.starEarned && <small>+1 star</small>}
-                      {order.drinkStarEarned && <small>+1 drink star</small>}
+                      {order.usedReward && !order.freeDessertName && !order.freeDrinkName && <small>star reward</small>}
+                      {order.starEarned && <small>+1 dessert star</small>}
+                      {order.drinkStarEarned && <small>+1 beverage star</small>}
                     </span>
                   )}
                 </li>
@@ -197,8 +200,8 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
 }
 
 /* One row of stars: cookies for dessert stars, cups for drink stars (like the two cards on the order page) */
-function StarRow({ kind, stars, starsNeeded }: { kind: "drink" | "dessert"; stars: number; starsNeeded: number }) {
-  const Icon = kind === "drink" ? CupSoda : Cookie;
+function StarRow({ kind, stars, starsNeeded }: { kind: "beverage" | "dessert"; stars: number; starsNeeded: number }) {
+  const Icon = kind === "beverage" ? CupSoda : Cookie;
   return (
     <span className={styles["star-row"]} aria-label={`${stars} of ${starsNeeded} ${kind} stars`}>
       {Array.from({ length: starsNeeded }, (_, index) => (

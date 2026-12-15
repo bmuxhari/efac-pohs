@@ -3,16 +3,16 @@
 --
 --   Stars:      each order of ₹499 or more earns one (customers.stars). No more drink stars.
 --   Free treat: 5 stars in a month = a free treat waiting (customers.rewards). On the next order of ₹499 or more:
---               a bill under ₹1,000 gets a brownie, cookie or croissant free; ₹1,000 or more gets any one beverage free.
---               (cafe_settings.drink_min_order now holds that ₹1,000.)
---   Money off:  that order also gets 25% off from ₹1,999, 50% off from ₹3,999, in place of the normal
---               5% (from ₹1,000) / 10% (from ₹2,000). The free item, or the money off, uses the treat up.
+--               a bill under ₹999 gets a brownie, cookie or croissant free; ₹999 or more gets any one beverage free.
+--               (cafe_settings.drink_min_order now holds that ₹999.)
+--   Money off:  from ₹1,999 that order gets 25% off, from ₹3,999 50% off, and a spin of the wheel, instead of a
+--               free item and the normal 5% / 10%. The free item, or the money off, uses the treat up.
 --   Free drinks already waiting become free treats.
 
 begin;
 
 -- the two amounts and percents (cafe_settings.reward_*; the levels must stay in order, low below high)
-update public.cafe_settings set drink_min_order = 1000, reward_low_min = 1999, reward_low_percent = 25, reward_high_min = 3999, reward_high_percent = 50 where id;
+update public.cafe_settings set drink_min_order = 999, reward_low_min = 1999, reward_low_percent = 25, reward_high_min = 3999, reward_high_percent = 50 where id;
 
 -- free drinks waiting become free treats; drink stars stop
 update public.customers set rewards = rewards + drinks, drinks = 0, drink_stars = 0 where drinks > 0 or drink_stars > 0;

@@ -230,7 +230,7 @@ function LiveOrdersBoard({ orders, isStale, reload, searchText }: { orders: Live
                         <div className={styles["order-block-bottom"]}>
                           <p className={styles["order-total"]}>
                             Total <b>{rupees(order.total)}</b>
-                            {order.discount > 0 && <span> · {order.usedReward && !order.dessertOff ? `star reward ${order.percent}% off` : `${order.percent}% off`}</span>}
+                            {order.discount > 0 && <span> · {order.usedReward && !order.dessertOff && !order.drinkOff ? `star reward ${order.percent}% off` : `${order.percent}% off`}</span>}
                           </p>
                           <div className={styles["order-actions"]}>
                             {canCancel && (

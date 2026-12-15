@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { keysFrom, makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
-import { MENU, findItem, ORDER_NEWS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, wheelPrizes, priceNow, priceOrder, applyMenu } from "../menu-data.js";
+import { MENU, findItem, ORDER_NEWS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, PRIZES, wheelPrizes, priceNow, priceOrder, applyMenu } from "../menu-data.js";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
@@ -247,16 +247,16 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     return p;
   };
 
-  /* Saves the order, its items and both kinds of stars in one step (supabase/migrations/020_dessert-stars.sql).
+  /* Saves the order, its items and both kinds of stars in one step (supabase/migrations/025_two-star-cards.sql).
      The bill comes from priceOrder: a free dessert or drink waiting takes off the dearest one in a big enough order.
-     Stars go by the food and drink total before discounts; an order of ₹599 or more earns both kinds. */
+     Stars go by the food and drink total before discounts; each order earns one star, a beverage star from DRINK_MIN_ORDER or a dessert star below it. */
   async function placeOrder(u, table, items, key) {
     const save = (customer) => {
       const bill = priceOrder(items, { rewards: customer.rewards, drinks: customer.drinks });
       return db().rpc("place_customer_order", {
         p_customer_id: u.id, p_table_number: table, p_items: items, p_request_key: key,
         p_subtotal: bill.subtotal, p_free_drink: bill.freeDrink, p_free_dessert: bill.freeDessert, p_discount: bill.discount, p_discount_percent: bill.percent, p_used_reward: bill.usedReward,
-        p_has_spin: WHEEL_IS_ON && bill.subtotal >= SPIN_MIN_ORDER,
+        p_has_spin: bill.spin,
         p_drink_min_order: DRINK_MIN_ORDER, p_star_min_order: STAR_MIN_ORDER, p_stars_needed: STARS_NEEDED, p_month: monthNow(),
       });
     };

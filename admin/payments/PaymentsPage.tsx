@@ -222,7 +222,7 @@ export function PaymentsBoard({ data, isStale, reload, searchText, choice, onCho
                 <span className={styles["amount-cell"]}>
                   <b>{rupees(order.total)}</b>
                   {(order.dessertOff ?? 0) > 0 && <small>free dessert</small>}
-                  {order.discount > 0 && <small>{order.usedReward && !order.dessertOff ? "star reward" : `${order.percent}% off`}</small>}
+                  {order.discount > 0 && <small>{order.usedReward && !order.dessertOff && !order.drinkOff ? "star reward" : `${order.percent}% off`}</small>}
                 </span>
               ),
             },

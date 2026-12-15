@@ -146,7 +146,7 @@ function buildSampleHistory(now: number) {
     const date = new Date(order.placedAt), month = date.getFullYear() * 12 + date.getMonth();
     const customer = loyalty.get(order.customerPhone) ?? { month, stars: 0, rewards: 0 };
     if (customer.month !== month) { customer.month = month; customer.stars = 0; }
-    const { percent, usedReward, discount } = discountFor(order.subtotal);
+    const { percent, usedReward, discount } = discountFor(order.subtotal, order.placedAt);
     if (usedReward) customer.rewards--;
     Object.assign(order, { percent, usedReward, discount, total: order.subtotal - discount });
     if (order.total >= STAR_MIN_ORDER) {

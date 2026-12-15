@@ -254,19 +254,20 @@ export const ORDER_NEWS = {
   ready: (o) => ["Your order is ready ☕", `${dishesOf(o)} ${are(o) === "are" ? "are on their way" : "is on its way"} to table ${o.table}. Enjoy, and thanks for choosing Social Crust 💚`],
   cancelled: (o) => ["Your order was cancelled", `Order #${o.number} was cancelled by the café, so you won't be charged for it. Any reward you used on it is back in your account. Please ask our staff if you have a question.`],
 };
-/* Stars (loyalty points). An order of STAR_MIN_ORDER or more (food and drink, before tax, service and any discount) earns one.
-   Five in one calendar month = a free treat (customers.rewards) on the next order of STAR_MIN_ORDER or more:
-   a bill under DRINK_MIN_ORDER gets a brownie, cookie or croissant free; a bill of DRINK_MIN_ORDER or more gets any one beverage free.
-   Without the right item in the order, the treat waits. (DRINK_MIN_ORDER keeps its old name: there are no drink stars now.) */
+/* Stars (loyalty points), by the food and drink total before tax, service and any discount. Two kinds, one star per order:
+   STAR_MIN_ORDER or more earns a dessert star (customers.stars); DRINK_MIN_ORDER or more earns a beverage star instead (drink_stars).
+   Five of a kind in one calendar month = a reward waiting for the next order of at least that amount: a brownie, cookie or
+   croissant free (customers.rewards), or any one beverage free (customers.drinks). Without one in the order, it waits. */
 export let STARS_NEEDED = 5;
-export let STAR_MIN_ORDER = 499;    // earns a star; the free treat comes off orders this big
-export let DRINK_MIN_ORDER = 1000;  // from this bill, the free treat is a beverage instead of a dessert
-/* Money off on the free-dessert order: with a free dessert waiting (5 dessert stars), the next order of
-   ₹1,999 or more also gets 25% off, ₹3,999 or more 50% off, in place of the normal 5% / 10% offers.
-   That order uses up the reward, whether a dessert is in it or not. [spend at least, percent off], smallest first */
+export let STAR_MIN_ORDER = 499;    // earns a dessert star; the free dessert comes off orders this big
+export let DRINK_MIN_ORDER = 999;   // earns a beverage star instead; the free beverage comes off orders this big
+/* Money off on the reward order: with a reward of either kind waiting, an order of ₹1,999 or more gets 25% off,
+   ₹3,999 or more 50% off, in place of the normal 5% / 10% offers, and a spin of the treat wheel. No free item.
+   That order uses up one reward: the dessert one if there is one, or else the beverage one. [spend at least, percent off], smallest first */
 export let REWARD_TIERS = [[1999, 25], [3999, 50]];
 /* the menu sections the free drink can come from */
 export const DRINK_CATS = ["hot-coffee", "iced-coffee", "frappes", "matcha", "shakes", "mocktails", "tea"];
+export const isFreeDrink = (item) => !!item && DRINK_CATS.includes(item.cat);
 /* what the free dessert can be: a brownie, a cookie or a croissant (not a shake or frappe named after one) */
 export const isFreeDessert = (item) => !!item && /croissant|brownie|cookie/.test(item.id) && !DRINK_CATS.includes(item.cat) && item.cat !== "add-ons";
 
@@ -274,7 +275,14 @@ export const isFreeDessert = (item) => !!item && /croissant|brownie|cookie/.test
 export const GOOGLE_REVIEW_URL = "https://search.google.com/local/writereview?placeid=ChIJm4rlGgA_rjsRpudEt-K2W9w";
 
 /* Offers on the size of one order, in rupees before any discount, smallest first */
-export let OFFERS = [[1000, 5], [2000, 10]]; // [spend at least, percent off]
+export let OFFERS = [[999, 5], [1999, 10]]; // [spend at least, percent off]
+/* On Saturday and Sunday the normal offers (OFFERS and the big-order spin) run only from 11am to 4pm, India time;
+   on other days they run all day. Loyalty rewards are not affected. */
+export const WEEKEND_OFFERS = { days: [6, 0], from: 11, to: 16 };
+export function offersOn(now = Date.now()) {
+  const d = new Date(now + IST), hour = d.getUTCHours(); // India time, read with the UTC getters
+  return !WEEKEND_OFFERS.days.includes(d.getUTCDay()) || (hour >= WEEKEND_OFFERS.from && hour < WEEKEND_OFFERS.to);
+}
 export let SPIN_MIN_ORDER = 4000;            // one spin of the wheel per order this big
 export let WHEEL_IS_ON = true;               // off = no order gets a spin
 export let PRIZES = ["Cookie", "Churros", "Doughnut", "Ice cream", "Cheesecake", "Bombolone", "Tres leches", "Waffle", "Pancakes", "French fries", "Garlic bread", "Hash brown"]; // the treats that take turns on the wheel (wheelPrizes)
@@ -310,26 +318,29 @@ export function wheelPrizes(now = Date.now(), pool = PRIZES) {
   const from = (week % perRound) * WHEEL_SLICES;
   return list.slice(from, from + WHEEL_SLICES);
 }
-/* What an order costs. items: [{ id, name, price, qty }]; user: { rewards } = free treats waiting.
-   With a treat waiting, an order of STAR_MIN_ORDER or more under DRINK_MIN_ORDER gets its dearest brownie, cookie or croissant free;
-   an order of DRINK_MIN_ORDER or more gets its dearest beverage free (one piece or cup). Without one in the order, the treat waits.
-   The order offers come off what is left. An order big enough for REWARD_TIERS gets that money off instead (starOff).
-   A free item or the money off uses the treat up (usedReward). */
-export function priceOrder(items, { rewards = 0 } = {}) {
+/* What an order costs. items: [{ id, name, price, qty }]; user: { rewards, drinks } = free desserts and free beverages waiting.
+   A free dessert waiting takes the dearest brownie, cookie or croissant off an order of STAR_MIN_ORDER or more; a free beverage
+   the dearest beverage off an order of DRINK_MIN_ORDER or more (one piece or cup).
+   The normal offers (OFFERS and the big-order spin) are only for orders that use no reward, and only while offersOn().
+   An order big enough for REWARD_TIERS gets that money off and a spin instead (starOff).
+   usedReward: any reward was used; usedDessertReward / usedDrinkReward say which.
+   spin: the order gets a turn on the treat wheel (a big order, or a starOff one). */
+export function priceOrder(items, { rewards = 0, drinks = 0 } = {}, now = Date.now()) {
   const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
   const dearest = (fits) => items.filter((i) => !String(i.id).includes("~") && fits(findItem(i.id))).sort((a, b) => b.price - a.price)[0];
   const asFree = (i) => i ? { id: i.id, name: i.name, price: i.price } : null;
-  const treat = rewards > 0 && subtotal >= STAR_MIN_ORDER, drinkBill = subtotal >= DRINK_MIN_ORDER;
-  const freeDrink = asFree(treat && drinkBill ? dearest((it) => DRINK_CATS.includes(it?.cat) && it.cat !== "add-ons") : null), drinkOff = freeDrink?.price || 0;
-  const freeDessert = asFree(treat && !drinkBill ? dearest(isFreeDessert) : null), dessertOff = freeDessert?.price || 0;
   const tier = (list) => list.reduce((b, [min, off]) => (subtotal >= min ? off : b), 0);
-  const starPercent = rewards > 0 ? tier(REWARD_TIERS) : 0, starOff = starPercent > 0;
-  const percent = Math.max(tier(OFFERS), starPercent), discount = Math.floor((subtotal - drinkOff - dessertOff) * percent / 100);
-  return { subtotal, freeDrink, drinkOff, freeDessert, dessertOff, usedReward: !!freeDessert || !!freeDrink || starOff, starOff, percent, discount, total: subtotal - drinkOff - dessertOff - discount };
+  const starPercent = rewards > 0 || drinks > 0 ? tier(REWARD_TIERS) : 0, starOff = starPercent > 0;
+  const freeDrink = asFree(drinks > 0 && !starOff && subtotal >= DRINK_MIN_ORDER ? dearest(isFreeDrink) : null), drinkOff = freeDrink?.price || 0;
+  const freeDessert = asFree(rewards > 0 && !starOff && subtotal >= STAR_MIN_ORDER ? dearest(isFreeDessert) : null), dessertOff = freeDessert?.price || 0;
+  const normal = !starOff && !freeDrink && !freeDessert && offersOn(now); // the normal offers don't add to a reward
+  const percent = starOff ? starPercent : normal ? tier(OFFERS) : 0, discount = Math.floor((subtotal - drinkOff - dessertOff) * percent / 100);
+  const usedDessertReward = !!freeDessert || (starOff && rewards > 0), usedDrinkReward = !!freeDrink || (starOff && !usedDessertReward);
+  return { subtotal, freeDrink, drinkOff, freeDessert, dessertOff, usedReward: usedDessertReward || usedDrinkReward, usedDessertReward, usedDrinkReward, starOff, spin: WHEEL_IS_ON && (starOff || (normal && subtotal >= SPIN_MIN_ORDER)), percent, discount, total: subtotal - drinkOff - dessertOff - discount };
 }
 /* the bill for a subtotal alone, with no free treats (the admin's sample history uses it) */
-export function discountFor(subtotal) {
-  const { percent, discount } = priceOrder([{ id: "", price: subtotal, qty: 1 }]);
+export function discountFor(subtotal, now = Date.now()) {
+  const { percent, discount } = priceOrder([{ id: "", price: subtotal, qty: 1 }], {}, now);
   return { percent, usedReward: false, discount };
 }
 
