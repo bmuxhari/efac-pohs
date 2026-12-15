@@ -30,8 +30,7 @@ const CUSTOMER_COLUMNS = "id, phone, name, stars, drink_stars, stars_month, rewa
 const ORDER_COLUMNS = "*, order_items(id, menu_item_id, item_name, unit_price, quantity)";
 
 // stars only count for this month; the next order resets them in the database (place_customer_order).
-// stars = this month's stars, drinkStars = how many of them came from orders of DRINK_MIN_ORDER or more;
-// rewards = free desserts waiting, drinks = free beverages waiting (032_loyalty-rules.sql)
+// stars = dessert stars, rewards = free desserts waiting; drinkStars = beverage stars, drinks = free beverages waiting (034_two-star-cards-again.sql)
 const thisMonth = (c) => c.stars_month === monthNow();
 const publicUser = (c) => ({
   name: c.name, phone: c.phone,
@@ -250,9 +249,9 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     return p;
   };
 
-  /* Saves the order, its items and its star in one step (supabase/migrations/032_loyalty-rules.sql).
+  /* Saves the order, its items and its star in one step (supabase/migrations/034_two-star-cards-again.sql).
      The bill comes from priceOrder: a free dessert or beverage waiting takes off the dearest one in a big enough order.
-     Stars go by the food and drink total before discounts; each order of STAR_MIN_ORDER or more earns one star. */
+     Stars go by the food and drink total before discounts; each order earns one star, a beverage star from DRINK_MIN_ORDER or a dessert star below it. */
   async function placeOrder(u, table, items, key, service) {
     const save = (customer) => {
       const bill = priceOrder(items, { rewards: customer.rewards, drinks: customer.drinks, service });

@@ -56,14 +56,14 @@ export function demoApi(path, body, headers) {
       const items = body.items.map(({ id, qty }) => ({ ...findItem(id), qty })).map((m) => ({ id: m.id, name: m.name, price: priceNow(m), qty: m.qty }));
       if (!items.length) fail(400, "Your order is empty.");
       const o = { id: crypto.getRandomValues(new Uint32Array(2)).join("-"), number: db.orders.filter((x) => dayOf(x.placedAt) === dayOf(Date.now())).length + 1, phone: u.phone, name: u.name, table, items, ...priceOrder(items, { ...u, service: body.service !== false }), status: "placed", createdAt: Date.now(), placedAt: Date.now() };
-      if (o.usedReward) { if (o.freeDrink || (!o.freeDessert && !u.rewards)) u.drinks--; else u.rewards--; }
-      if (o.subtotal >= STAR_MIN_ORDER) {
+      if (o.usedDessertReward) u.rewards--;
+      if (o.usedDrinkReward) u.drinks--;
+      if (o.subtotal >= DRINK_MIN_ORDER) { // one star per order: a beverage star from here, a dessert star below
+        o.drinkStarEarned = true;
+        if ((u.drinkStars = (u.drinkStars || 0) + 1) >= STARS_NEEDED) { u.drinkStars = 0; u.drinks = (u.drinks || 0) + 1; o.drinkRewardEarned = true; }
+      } else if (o.subtotal >= STAR_MIN_ORDER) {
         o.starEarned = true;
-        u.drinkStars = (u.drinkStars || 0) + (o.subtotal >= DRINK_MIN_ORDER ? 1 : 0);
-        if (++u.stars >= STARS_NEEDED) { // all from big orders: a beverage, or else a dessert
-          if (u.drinkStars >= STARS_NEEDED) { u.drinks = (u.drinks || 0) + 1; o.drinkRewardEarned = true; } else { u.rewards++; o.rewardEarned = true; }
-          u.stars = 0; u.drinkStars = 0;
-        }
+        if (++u.stars >= STARS_NEEDED) { u.stars = 0; u.rewards++; o.rewardEarned = true; }
       }
       db.orders.push(o);
       save(db);

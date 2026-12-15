@@ -6,10 +6,10 @@ import { stockStateOf } from "../menu/useMenuData";
 import { AdminRequestError, adminRead, adminSave, needAdminSupabase, problemMessage } from "../supabase/adminSupabaseRequests";
 
 export type BillOffer = { id: number | null; minSpend: number; percent: number; isOn: boolean }; // id null = new
-/* The loyalty stars (supabase/migrations/032_loyalty-rules.sql). Each order of goldMinOrder or more (star_min_order in
-   Supabase; food and drink, before any discount) earns one. starsNeeded in a month: the next order of that size gets a treat
-   free, a beverage if every one of those orders was drinkMinOrder (drink_min_order) or more, or else a dessert; and lowPercent
-   off from lowMin, highPercent off from highMin. No spin of the wheel on that order. */
+/* The loyalty stars (supabase/migrations/029_two-star-cards.sql), by the food and drink total before any discount. Each order
+   earns one: a beverage star from drinkMinOrder (drink_min_order), or a dessert star from goldMinOrder (star_min_order).
+   starsNeeded of a kind in a month: the next order that size gets one free, or lowPercent off from lowMin,
+   highPercent off from highMin, and a spin of the wheel instead. */
 export type StarRules = {
   starsNeeded: number;
   drinkMinOrder: number;

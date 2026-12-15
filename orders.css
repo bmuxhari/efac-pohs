@@ -162,12 +162,19 @@
 .stars:has(.reward) { flex-direction: column; align-items: stretch; gap: 0; }
 .stars__intro p { font-size: .84rem; opacity: .85; }
 .reward { display: grid; gap: .65rem; padding-top: .9rem; margin-top: .9rem; border-top: 1px solid rgba(255, 255, 255, .14); }
-.reward__text > b { display: block; color: #fff; font-size: 1.05rem; line-height: 1.3; }
+.reward__text b { display: block; color: #fff; font-size: 1.05rem; line-height: 1.3; }
 .reward__text small { display: block; margin-top: .15rem; font-size: .84rem; }
 .stars .reward .stars__row { --s: 36px; --gap: .5rem; justify-self: start; }
 .stars .reward .stars__row svg { width: 19px; }
-.reward--ready .reward__text > b { color: #f6c9a6; }
-.reward--ready .reward__text > b::before { content: ""; display: inline-block; width: 8px; height: 8px; margin: 0 .5rem .12rem 0; border-radius: 50%; background: #f6c9a6; box-shadow: 0 0 0 4px rgba(246, 201, 166, .25); animation: starNext 1.8s ease-in-out infinite; }
+.reward--drink .stars__row svg { stroke-linecap: round; }
+.reward--drink .stars__row .on svg { fill: none; stroke: var(--orange); stroke-width: 2; }
+.reward--drink .stars__row .on svg path:first-child { fill: var(--orange); }
+.reward--dessert .stars__row svg { stroke-linecap: round; }
+.reward--dessert .stars__row .on svg { fill: none; stroke: var(--orange); stroke-width: 2; }
+.reward--dessert .stars__row .on svg path:first-child { fill: var(--orange); }
+.reward--dessert .stars__row .on svg .cookie__chips { stroke: #f4efe2; stroke-width: 2.6; }
+.reward--ready .reward__text b { color: #f6c9a6; }
+.reward--ready .reward__text b::before { content: ""; display: inline-block; width: 8px; height: 8px; margin: 0 .5rem .12rem 0; border-radius: 50%; background: #f6c9a6; box-shadow: 0 0 0 4px rgba(246, 201, 166, .25); animation: starNext 1.8s ease-in-out infinite; }
 /* offers, in the order summary */
 .offers { margin-top: 1rem; padding-top: .9rem; border-top: 1.5px dashed #cfc8b8; }
 .offers .offer-note { margin: 0 0 .9rem; }
@@ -492,7 +499,7 @@
 .me__empty { color: #666b60; }
 
 /* loyalty points: one tile for the dessert stars, one for the beverage stars */
-.pts-grid { display: grid; gap: .7rem; padding: .9rem; }
+.pts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; padding: .9rem; }
 .pts { display: grid; gap: .55rem; align-content: start; padding: .75rem .85rem; border-radius: 16px; background: #eff3eb; }
 .pts__top { display: flex; align-items: center; gap: .6rem; }
 .pts__top > div { flex: 1; min-width: 0; }
@@ -550,7 +557,7 @@
   .me__avatar { width: 58px; height: 58px; font-size: 1.45rem; box-shadow: none; }
   .me__btns { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; margin-top: 0; }
 }
-@media (max-width: 560px) { .me__box:not(.me__box--pts) { padding: 1.05rem 1rem; } .me__head--stars { padding: 1.1rem 1rem; } }
+@media (max-width: 560px) { .pts-grid { grid-template-columns: 1fr; } .me__box:not(.me__box--pts) { padding: 1.05rem 1rem; } .me__head--stars { padding: 1.1rem 1rem; } }
 .bye { padding: 1.2rem 1.3rem; border-radius: 18px; background: #fdf0ea; box-shadow: 0 0 0 1.5px rgba(179, 51, 27, .3); animation: cardDrop .4s var(--ease) backwards; }
 .wrap .bye h2 { font-size: 1.02rem; color: #7d2c17; }
 .bye p { margin: .35rem 0 1rem; font-size: .88rem; line-height: 1.5; color: #6b4a3d; }
@@ -570,6 +577,10 @@
 .hold__now:hover { background: var(--green); border-color: var(--green); color: #fff; }
 @keyframes holdBreathe { 50% { transform: scale(1.08); box-shadow: 0 0 0 10px rgba(62, 90, 68, .08); } }
 @media (prefers-reduced-motion: reduce) { .hold__cup { animation: none; } }
+
+/* what each loyalty reward can be, as small chips under its line */
+.reward__picks { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+.reward__picks li { padding: .2rem .6rem; border-radius: 99px; border: 1px solid rgba(255, 255, 255, .2); color: #f4efe2; font-size: .76rem; font-weight: 600; }
 
 /* Today's special: the first part of the menu (Monday and Wednesday, 11am to 4pm only) */
 .cat.cat--today { --tint: #f3c7a2; --glow: #fdeada; }
@@ -603,8 +614,8 @@
 
 /* every star collected, both kinds together */
 
-/* the stars | the loyalty rules, split by a hairline */
-.lp__tracks { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); flex: 1; }
+/* the dessert stars | the beverage stars, split by a hairline */
+.lp__tracks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1; }
 .lp__track { display: flex; flex-direction: column; gap: .4rem; min-width: 0; }
 .lp__track + .lp__track { padding-left: 1.25rem; margin-left: 1.25rem; border-left: 1px solid rgba(255, 255, 255, .09); }
 .lp__row { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; }
@@ -612,7 +623,7 @@
 .lp__row h3 + p { margin-top: .15rem; }
 .lp h3 { color: #fff; font-size: .88rem; font-weight: 700; line-height: 1.2; }
 .lp__row p { font-size: .73rem; opacity: .7; }
-/* five circles joined by a line: a star in each, filled in once earned, then the gift */
+/* five circles joined by a line: a cookie or a cup in each, filled in once earned, then the gift */
 .lp__stars { display: flex; gap: .6rem; }
 .lp__stars span { position: relative; width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1.5px dashed rgba(255, 255, 255, .38); }
 .lp__stars span + span::before { content: ""; position: absolute; right: calc(100% + 1.5px); top: 50%; width: .6rem; height: 2px; margin-top: -1px; background: rgba(255, 255, 255, .26); }
@@ -626,21 +637,14 @@
 .lp--ready h3 { color: #f3d4a8; }
 .lp__rule { font-size: .78rem; line-height: 1.45; color: #dfe8da; }
 .lp__rule b { color: #fff; font-weight: 700; }
-/* the terms page's two lists read as one */
-.legal ul + ul { margin-top: .35rem; }
-/* the café's loyalty rules, word for word (menu-data.js loyaltyRules) */
-.rules { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
-.rules li { position: relative; padding-left: 1.05rem; font-size: .84rem; line-height: 1.5; color: #dfe8da; }
-.rules li::before { content: ""; position: absolute; left: 0; top: .5em; width: 7px; height: 7px; border-radius: 50%; background: #f2b48a; }
-.rules li b { display: inline; color: #f3d4a8; font-size: inherit; font-weight: 700; white-space: nowrap; }
-.reward__text .rules { margin-top: .5rem; }
-.rules--light { margin-top: .2rem; padding-top: .7rem; border-top: 1px solid rgba(62, 90, 68, .14); }
-.rules--light li { color: #4c5247; }
-.rules--light li::before { background: var(--orange); }
-.rules--light li b { color: var(--ink); }
-/* before login: the way to start collecting */
-.lp__login { flex: none; margin-left: auto; min-height: 40px; padding: .45rem 1rem; border: 0; border-radius: 99px; background: #f3d4a8; color: #4a2a10; font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer; transition: background .25s; }
-.lp__login:hover { background: #fff; }
+/* a big 6th order: money off and a spin, with no stars of its own */
+.lp__big { display: flex; align-items: center; gap: .4rem 1.1rem; padding: .7rem .8rem; border-radius: 14px; background: rgba(0, 0, 0, .12); border: 1px solid rgba(255, 255, 255, .06); }
+.lp__six { flex: 1; display: grid; gap: .5rem; }
+.lp__big ul { display: flex; gap: .4rem 1.1rem; margin: 0; padding: 0; list-style: none; }
+.lp__big li { display: grid; line-height: 1.3; }
+.lp__big li + li { padding-left: 1.1rem; border-left: 1px solid rgba(255, 255, 255, .1); }
+.lp__big b { color: #f3d4a8; font-size: .86rem; font-weight: 800; }
+.lp__big li span { font-size: .75rem; color: #dfe8da; }
 .lp__note { font-size: .73rem; line-height: 1.5; color: #c9d6c4; }
 
 /* the offers card: each offer on a row, the rows spread to fill the card */
@@ -665,9 +669,12 @@
   .lp { padding: .9rem; }
   .lp--loyal > .lp__head { flex-wrap: wrap; }
   .lp--loyal > .lp__head > div { flex: 1; }
-  .lp__login { width: 100%; min-height: 44px; margin-left: 0; }
   .lp__tracks { grid-template-columns: 1fr; }
   .lp__track + .lp__track { padding: 1rem 0 0; margin: 1rem 0 0; border-left: 0; border-top: 1px solid rgba(255, 255, 255, .09); }
+  .lp__big { flex-direction: column; align-items: stretch; gap: .9rem; }
+  .lp__big ul { flex-direction: column; gap: .45rem; }
+  .lp__big li { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; }
+  .lp__big li + li { padding: .45rem 0 0; border-left: 0; border-top: 1px solid rgba(255, 255, 255, .1); }
   .mhead__top { align-items: flex-start; }
   .mhead__top p { font-size: .84rem; }
   .mhead__change { padding: .5rem .85rem .5rem .7rem; font-size: .8rem; }
