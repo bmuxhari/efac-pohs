@@ -262,7 +262,7 @@ export const ORDER_NEWS = {
    Without the right item in the order, the treat waits. (DRINK_MIN_ORDER keeps its old name: there are no drink stars now.) */
 export let STARS_NEEDED = 5;
 export let STAR_MIN_ORDER = 499;    // earns a star; the free treat comes off orders this big
-export let DRINK_MIN_ORDER = 1000;  // from this bill, the free treat is a beverage instead of a dessert
+export let DRINK_MIN_ORDER = 999;   // from this bill, the free treat is a beverage instead of a dessert
 /* Money off on the free-dessert order: with a free dessert waiting (5 dessert stars), the next order of
    ₹1,999 or more also gets 25% off, ₹3,999 or more 50% off, in place of the normal 5% / 10% offers.
    That order uses up the reward, whether a dessert is in it or not. [spend at least, percent off], smallest first */

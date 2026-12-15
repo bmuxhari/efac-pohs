@@ -10,9 +10,9 @@ alter table public.cafe_settings
 
 -- the wording agreed for the first stickers
 update public.cafe_settings set sticker_note = $note$Loyalty rewards
-- Spend ₹499 or more on an order five times, and your sixth visit earns you a free brownie, croissant or cookie. The visits don't have to be in a row.
-- Spend ₹999 or more on an order five times, and your sixth visit earns you a free beverage. The visits don't have to be in a row.
-- On your sixth order, get a flat 25% off on a bill of ₹2,000 or more, or a flat 50% off on a bill of ₹4,000 or more.$note$
+- Spend ₹499 or more on an order five times in a month, and your next order of ₹499 or more earns you a free brownie, croissant or cookie. The visits don't have to be in a row.
+- If that order is ₹999 or more, you get a free beverage instead.
+- On that same order, get a flat 25% off on a bill of ₹1,999 or more, or a flat 50% off on a bill of ₹3,999 or more.$note$
 where id and sticker_note is null;
 
 -- only the owner saves it, like the café's other details (an empty text means no offers on the sticker)

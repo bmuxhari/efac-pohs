@@ -36,7 +36,7 @@ function steps() {
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
 const CUP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9h12v4.5a5.5 5.5 0 0 1-5.5 5.5h-1a5.5 5.5 0 0 1-5.5-5.5z"/><path class="cup__handle" d="M16.5 10.5h1.2a2.6 2.6 0 0 1 0 5.2h-1.6M8 3.5c-.6.8.6 1.6 0 2.6M11.5 3.5c-.6.8.6 1.6 0 2.6"/></svg>';
 /* the loyalty stars: each order of ₹499 or more earns one. Five in a month: the next order gets a treat free,
-   a brownie, cookie or croissant on a bill under ₹1,000, any one beverage on a bigger one.
+   a brownie, cookie or croissant on a bill under ₹999, any one beverage on a bigger one.
    (One track; kept as a list so the tables page and the profile can show it the same way.) */
 const DESSERT_PICKS = ["Brownie", "Cookies", "Croissant"], DRINK_PICKS = ["Any one beverage"];
 function starTracks() {
