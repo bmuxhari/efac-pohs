@@ -261,7 +261,7 @@ export function MenuItemModal({ item, categories, allItems, addOnDefaultsByCateg
   // the photo shown: a new one made here, else the saved one (a new item's is looked for at menu/<id>.jpg, like the site does)
   const savedPhotoSrc = menuPhotoSrc({ ...(item ?? { photo: null }), id: item?.id ?? idFromName(name) } as AdminMenuItem);
   const photoSrc = newPhoto?.previewLink ?? savedPhotoSrc;
-  const hasPhoto = photoSrc !== "images/menu/.jpg" && missingPhotoSrc !== photoSrc;
+  const hasPhoto = !photoSrc.startsWith("images/menu/.jpg") && missingPhotoSrc !== photoSrc;
 
   return (
     <AdminModal

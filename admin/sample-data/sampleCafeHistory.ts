@@ -24,6 +24,9 @@ export type HistoryOrder = {
   percent: number;
   usedReward: boolean;
   discount: number;
+  serviceCharge?: number; // real bills: added after the discounts (033_gst-and-daily-bills.sql)
+  cgst?: number;
+  sgst?: number;
   total: number;
   placedAt: number;
   paymentMethod: PaymentMethod | null; // null while waiting to pay

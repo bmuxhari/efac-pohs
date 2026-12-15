@@ -23,7 +23,7 @@ export const toBill = (row: PaymentRow): HistoryOrder => {
     isInactiveCustomer: !order.customerId,
     items: order.items.map((item) => ({ ...item, category: "" })),
     subtotal: order.subtotal, freeDrinkName: order.freeDrinkName, drinkOff: order.drinkOff, freeDessertName: order.freeDessertName, dessertOff: order.dessertOff,
-    percent: order.percent, usedReward: order.usedReward, discount: order.discount, total: order.total, placedAt: order.placedAt,
+    percent: order.percent, usedReward: order.usedReward, discount: order.discount, serviceCharge: order.serviceCharge, cgst: order.cgst, sgst: order.sgst, total: order.total, placedAt: order.placedAt,
     paymentMethod: row.paid_at ? row.payment_method : null,
     paymentStatus: isCancelled ? "cancelled" : row.paid_at ? "paid" : "waiting",
     refundedAmount: 0, starEarned: order.starEarned,

@@ -3,6 +3,11 @@
    (menu-loader.js); applyMenu() at the bottom swaps it in. The list below is the starting menu: it fills
    Supabase the first time (npm run supabase:seed-menu) and is what the demo shows when there is no server.
    Each item is [name, price in rupees, optional note]. Its photo is public/images/menu/<name-in-lowercase-with-dashes>.jpg */
+/* The address of a menu photo: "menu/latte.jpg" from public/images, or a full link for one uploaded in the admin.
+   PHOTO_VERSION goes up by one when photo files are replaced under the same names (also in index.html's bakery photos),
+   so browsers that kept the old pictures fetch the new ones. */
+export const PHOTO_VERSION = 2;
+export const photoSrc = (img) => (/^https:\/\//.test(img) ? img : `images/${img}?v=${PHOTO_VERSION}`);
 const list = (cat, rows) => rows.map(([name, price, desc = ""]) => {
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   return { id, cat, name, desc, price, img: `menu/${id}.jpg` };
@@ -241,7 +246,7 @@ export function findItem(id, now = Date.now()) {
 export let POPULAR = ["spanish-latte", "social-crust-ice-latte", "classic-matcha", "hazelnut-frappe"];
 
 /* Café rules (starting values: the live ones are in Supabase, cafe_settings / order_offers / wheel_prizes) */
-export let TABLES = 10; // the highest table number
+export let TABLES = 12; // the highest table number
 // the café's name, phone, address and map link from the admin's Settings; null until the menu comes from Supabase
 export let CAFE = null;
 /* the tables in use: 1 to TABLES, less any the admin has removed (cafe_settings.removed_tables, 010_removed-tables.sql).
@@ -359,6 +364,16 @@ export function wheelPrizes(now = Date.now(), pool = PRIZES, isInStock = treatIs
   const spares = [...list.slice(from + WHEEL_SLICES), ...list.slice(0, from)].filter(isInStock);
   return list.slice(from, from + WHEEL_SLICES).flatMap((name) => (isInStock(name) ? [name] : spares.splice(0, 1)));
 }
+/* Added to every bill after the discounts, in percent. GST is also due on the service charge, so it is worked out on both together.
+   Each amount is a whole rupee. The customer can take the service charge off: by the consumer authority's rules it has to be optional. */
+export const CHARGES = { service: 5, cgst: 2.5, sgst: 2.5 };
+export let CHARGES_ON = true; // false until 033_gst-and-daily-bills.sql has been run in Supabase: bills are then as they were before it
+export function chargesOn(food, { service = true } = {}) {
+  const part = (amount, percent) => Math.round(amount * percent / 100);
+  if (!CHARGES_ON) return { serviceCharge: 0, cgst: 0, sgst: 0 };
+  const serviceCharge = service ? part(food, CHARGES.service) : 0;
+  return { serviceCharge, cgst: part(food + serviceCharge, CHARGES.cgst), sgst: part(food + serviceCharge, CHARGES.sgst) };
+}
 /* What an order costs. items: [{ id, name, price, qty }]; user: { rewards, drinks } = free desserts and free beverages waiting.
    One reward per order, on an order of STAR_MIN_ORDER or more: the dearest beverage comes off for a free beverage, or else the
    dearest brownie, cookie or croissant for a free dessert (one piece or cup).
@@ -366,7 +381,7 @@ export function wheelPrizes(now = Date.now(), pool = PRIZES, isInStock = treatIs
    uses up the free dessert first (place_customer_order in 032_loyalty-rules.sql does the same).
    The normal offers (OFFERS and the big-order spin) are only for orders that use no reward, and only while offersOn().
    usedReward: a reward was used. spin: the order gets a turn on the treat wheel (SPIN_MIN_ORDER or more, with no reward used). */
-export function priceOrder(items, { rewards = 0, drinks = 0 } = {}, now = Date.now()) {
+export function priceOrder(items, { rewards = 0, drinks = 0, service = true } = {}, now = Date.now()) { // service: false = the customer took the service charge off
   const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
   const dearest = (fits) => items.filter((i) => !String(i.id).includes("~") && fits(findItem(i.id))).sort((a, b) => b.price - a.price)[0];
   const asFree = (i) => i ? { id: i.id, name: i.name, price: i.price } : null;
@@ -377,7 +392,8 @@ export function priceOrder(items, { rewards = 0, drinks = 0 } = {}, now = Date.n
   const freeDessert = asFree(bigEnough && rewards > 0 && !freeDrink ? dearest(isFreeDessert) : null), dessertOff = freeDessert?.price || 0;
   const normal = !starOff && !freeDrink && !freeDessert && offersOn(now); // the normal offers don't add to a reward
   const percent = starOff ? starPercent : normal ? tier(OFFERS) : 0, discount = Math.floor((subtotal - drinkOff - dessertOff) * percent / 100);
-  return { subtotal, freeDrink, drinkOff, freeDessert, dessertOff, usedReward: !!freeDessert || !!freeDrink || starOff, starOff, spin: WHEEL_IS_ON && normal && subtotal >= SPIN_MIN_ORDER, percent, discount, total: subtotal - drinkOff - dessertOff - discount };
+  const food = subtotal - drinkOff - dessertOff - discount, charges = chargesOn(food, { service });
+  return { subtotal, freeDrink, drinkOff, freeDessert, dessertOff, usedReward: !!freeDessert || !!freeDrink || starOff, starOff, spin: WHEEL_IS_ON && normal && subtotal >= SPIN_MIN_ORDER, percent, discount, ...charges, total: food + charges.serviceCharge + charges.cgst + charges.sgst };
 }
 /* the bill for a subtotal alone, with no free treats (the admin's sample history uses it) */
 export function discountFor(subtotal, now = Date.now()) {
@@ -404,6 +420,7 @@ export function applyMenu(menu) {
   SPIN_MIN_ORDER = menu.rules.spinMinOrder;
   WHEEL_IS_ON = menu.rules.wheelIsOn !== false;
   WEB_ORDERING = menu.rules.webOrdering !== false;
+  CHARGES_ON = menu.rules.chargesOn !== false;
   try { localStorage.setItem("kaapi-web-ordering", WEB_ORDERING ? "on" : "off"); } catch {}
   OFFERS = menu.offers || [];
   PRIZES = menu.prizes || [];

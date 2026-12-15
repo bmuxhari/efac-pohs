@@ -17,7 +17,7 @@ import { kitchenKotTicket } from "./KitchenKotTicket.js";
 const LOOK_EVERY = 4000;           // how often to check for tickets still to print
 const SEND_TIMEOUT = 8000;         // a printer that hasn't answered by then is off or unreachable
 const KEEP_TRYING = 12 * 3600_000; // a ticket still unprinted 12 hours after it was asked for is left
-const KOT_COLUMNS = "id, order_number, customer_name, table_number, free_drink_name, free_dessert_name, prize, placed_at, kot_reprint, order_items(id, menu_item_id, item_name, quantity)";
+const KOT_COLUMNS = "*, order_items(id, menu_item_id, item_name, quantity)";
 
 /* sends the bytes to host:port, the way LAN receipt printers take print jobs */
 export function sendToKotPrinter(host, port, bytes) {
@@ -33,7 +33,7 @@ export function sendToKotPrinter(host, port, bytes) {
 
 // a Supabase order row → what the ticket needs
 const kotOrder = (o) => ({
-  number: o.order_number, table: o.table_number, name: o.customer_name, placedAt: Date.parse(o.placed_at),
+  number: o.bill_number ?? o.order_number, table: o.table_number, name: o.customer_name, placedAt: Date.parse(o.placed_at),
   items: [...o.order_items].sort((a, b) => a.id - b.id).map((i) => ({ id: i.menu_item_id, name: i.item_name, qty: i.quantity })),
   freeDrink: o.free_drink_name ? { name: o.free_drink_name } : null, freeDessert: o.free_dessert_name ? { name: o.free_dessert_name } : null, prize: o.prize,
 });
@@ -68,7 +68,7 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
       if (!mine.length) continue; // another computer printed it
       try {
         await sendToKotPrinter(host, port, kitchenKotTicket(kotOrder(o), { ...ticket, reprint: o.kot_reprint }));
-        fine(`#${o.order_number}, table ${o.table_number}${o.kot_reprint ? " (reprint)" : ""}`);
+        fine(`#${o.bill_number ?? o.order_number}, table ${o.table_number}${o.kot_reprint ? " (reprint)" : ""}`);
       } catch (e) {
         await db.from("orders").update({ kot_printed_at: null, kot_reprint: o.kot_reprint }).eq("id", o.id); // try again on the next look
         return trouble("isn't taking tickets", e);

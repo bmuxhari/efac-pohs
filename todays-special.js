@@ -8,7 +8,6 @@ const SEEN = "kaapi-todays-special"; // kept until this tab is closed
 const wasSeen = () => { try { return sessionStorage.getItem(SEEN) === "1"; } catch { return false; } };
 const markSeen = () => { try { sessionStorage.setItem(SEEN, "1"); } catch {} };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const photoSrc = (img) => (/^https:\/\//.test(img) ? img : "images/" + img);
 const clock = (h) => `${h % 12 || 12}${h < 12 ? "am" : "pm"}`;
 const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 

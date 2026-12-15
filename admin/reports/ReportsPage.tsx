@@ -105,14 +105,14 @@ export function salesOverTime(orders: ReportOrder[], period: Period, now = Date.
 
 function downloadCsv(orders: ReportOrder[], fileLabel: string, showsPhones: boolean) {
   const quote = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
-  const header = ["Order", "Date", "Time", "Table", "Customer", ...(showsPhones ? ["Phone"] : []), "Items", "Subtotal", "Free drink", "Free dessert", "Discount", "Total", "Paid by", "Status", "Cancel reason", "Cancelled by"];
+  const header = ["Order", "Date", "Time", "Table", "Customer", ...(showsPhones ? ["Phone"] : []), "Items", "Subtotal", "Free drink", "Free dessert", "Discount", "Service charge", "CGST", "SGST", "Total", "Paid by", "Status", "Cancel reason", "Cancelled by"];
   const rows = [...orders].sort((a, b) => a.placedAt - b.placedAt).map((order) => {
     const placed = new Date(order.placedAt);
     return [
       order.number, placed.toLocaleDateString("en-CA"), placed.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
       order.table, order.isDeletedCustomer ? `${order.customerName} (inactive)` : order.customerName, ...(showsPhones ? [order.customerPhone ? `+91 ${order.customerPhone}` : ""] : []),
       order.items.map((item) => `${item.qty} x ${item.name}`).join("; "),
-      order.subtotal, order.drinkOff ?? 0, order.dessertOff ?? 0, order.discount, order.total, order.paymentMethod ?? "",
+      order.subtotal, order.drinkOff ?? 0, order.dessertOff ?? 0, order.discount, order.serviceCharge ?? 0, order.cgst ?? 0, order.sgst ?? 0, order.total, order.paymentMethod ?? "",
       order.isCancelled ? "Cancelled" : order.paymentStatus === "waiting" ? "Not paid yet" : "Paid",
       order.cancelReason ?? "", order.cancelledBy ?? "",
     ];

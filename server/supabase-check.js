@@ -41,6 +41,11 @@ const { error: placeError } = await supabase.rpc("place_customer_order", {
 if (/customer_not_found/.test(placeError?.message || "")) console.log("  ✓ place_customer_order: ready (with dessert and drink stars)");
 else fail(`place_customer_order isn't ready (${placeError?.message || "no answer"}). Run supabase/migrations/020_dessert-stars.sql in the Supabase SQL Editor.`);
 
+// GST, the service charge and daily bill numbers (033_gst-and-daily-bills.sql)
+const { error: billError } = await supabase.from("orders").select("service_charge, cgst, sgst, bill_date, bill_number").limit(1);
+if (!billError) console.log("  ✓ GST, service charge and daily bill numbers: ready");
+else fail(`GST and daily bill numbers aren't set up yet (${billError.message}). Run supabase/migrations/033_gst-and-daily-bills.sql in the Supabase SQL Editor.`);
+
 // Cancelling (014_order-cancel.sql): only staff logins may run it, so the server is refused ("permission denied",
 // or "not_allowed" if it gets that far). Either way the function is there and nothing changes.
 const { error: cancelError } = await supabase.rpc("cancel_order", { p_order_id: "00000000-0000-0000-0000-000000000000", p_reason: "check only" });

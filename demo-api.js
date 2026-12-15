@@ -5,7 +5,8 @@ const KEY = "kaapi-demo";
 const fail = (status, msg) => { throw Object.assign(new Error(msg), { status }); };
 const load = () => { try { return moved(JSON.parse(localStorage.getItem(KEY))) || fresh(); } catch { return fresh(); } };
 const moved = (db) => { db?.orders.forEach((o) => { o.placedAt ??= o.paidAt; }); return db; }; // saved when orders were paid for on the site
-const fresh = () => ({ users: {}, orders: [], next: 101, session: null });
+const fresh = () => ({ users: {}, orders: [], session: null });
+const dayOf = (at) => new Date(at).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); // bill numbers start from 1 each day
 const save = (db) => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { fail(500, "Your browser is blocking storage, so the demo can't save your order. Try a normal (not private) window."); } };
 const month = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
 const readPhone = (v) => {
@@ -54,7 +55,7 @@ export function demoApi(path, body, headers) {
       if (!isTable(table)) fail(400, "Please choose your table first.");
       const items = body.items.map(({ id, qty }) => ({ ...findItem(id), qty })).map((m) => ({ id: m.id, name: m.name, price: priceNow(m), qty: m.qty }));
       if (!items.length) fail(400, "Your order is empty.");
-      const o = { id: crypto.getRandomValues(new Uint32Array(2)).join("-"), number: db.next++, phone: u.phone, name: u.name, table, items, ...priceOrder(items, u), status: "placed", createdAt: Date.now(), placedAt: Date.now() };
+      const o = { id: crypto.getRandomValues(new Uint32Array(2)).join("-"), number: db.orders.filter((x) => dayOf(x.placedAt) === dayOf(Date.now())).length + 1, phone: u.phone, name: u.name, table, items, ...priceOrder(items, { ...u, service: body.service !== false }), status: "placed", createdAt: Date.now(), placedAt: Date.now() };
       if (o.usedReward) { if (o.freeDrink || (!o.freeDessert && !u.rewards)) u.drinks--; else u.rewards--; }
       if (o.subtotal >= STAR_MIN_ORDER) {
         o.starEarned = true;

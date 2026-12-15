@@ -12,7 +12,7 @@ import { PageHeaderActions } from "../layout/PageHeaderActions";
 import { adminRead, adminSave, needAdminSupabase, problemMessage } from "../supabase/adminSupabaseRequests";
 import { isOwner, useStaffMember } from "../supabase/useAdminSession";
 import { useSupabaseData } from "../supabase/useSupabaseData";
-import { readSettings, saveCafeDetails, saveKitchenPin, saveStickerNote, type SettingsData } from "./useSettingsData";
+import { readSettings, saveCafeDetails, saveGstNumber, saveKitchenPin, saveStickerNote, type SettingsData } from "./useSettingsData";
 import { DEFAULT_STICKER_NOTE, STICKER_NOTE_MAX, parseStickerNote } from "../tables/tableStickerNote";
 import styles from "./SettingsPage.module.css";
 
@@ -77,7 +77,7 @@ function WebOrderingCard({ showToast }: { showToast: ReturnType<typeof useAdminT
   );
 }
 
-type FieldKey = "cafeName" | "phone" | "address" | "mapsLink" | "stickerNote" | "newPin" | "confirmPin";
+type FieldKey = "cafeName" | "phone" | "address" | "mapsLink" | "gstNumber" | "stickerNote" | "newPin" | "confirmPin";
 
 export function SettingsPage() {
   const { state, reload } = useSupabaseData(readSettings);
@@ -101,6 +101,7 @@ function SettingsForm({ saved, reload }: { saved: SettingsData; reload: () => Pr
   const [phone, setPhone] = useState(saved.phone);
   const [address, setAddress] = useState(saved.address);
   const [mapsLink, setMapsLink] = useState(saved.mapsLink);
+  const [gstNumber, setGstNumber] = useState(saved.gstNumber);
   const [stickerNote, setStickerNote] = useState(saved.stickerNote);
   const [newPin, setNewPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
@@ -110,7 +111,8 @@ function SettingsForm({ saved, reload }: { saved: SettingsData; reload: () => Pr
 
   const detailsChanged = cafeName !== saved.cafeName || phone !== saved.phone || address !== saved.address || mapsLink !== saved.mapsLink;
   const noteChanged = stickerNote.trim() !== saved.stickerNote.trim();
-  const hasChanges = detailsChanged || noteChanged || newPin !== "" || confirmPin !== "";
+  const gstChanged = gstNumber !== saved.gstNumber;
+  const hasChanges = detailsChanged || gstChanged || noteChanged || newPin !== "" || confirmPin !== "";
 
   async function save() {
     const nextErrors: typeof errors = {};
@@ -118,18 +120,20 @@ function SettingsForm({ saved, reload }: { saved: SettingsData; reload: () => Pr
     if (!/^[6-9]\d{9}$/.test(phone)) nextErrors.phone = "Enter a 10-digit mobile number.";
     if (address.trim().length < 5) nextErrors.address = "Enter the address.";
     if (mapsLink && !/^https:\/\/\S+$/.test(mapsLink.trim())) nextErrors.mapsLink = "Paste the full link, starting with https://";
+    if (gstNumber && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstNumber)) nextErrors.gstNumber = "Check the number: 15 letters and numbers, as on your GST certificate.";
     if (stickerNote.length > STICKER_NOTE_MAX) nextErrors.stickerNote = `Keep it under ${STICKER_NOTE_MAX.toLocaleString("en-IN")} letters.`;
     if (newPin || confirmPin) {
       if (!/^\d{4,6}$/.test(newPin)) nextErrors.newPin = "Use 4 to 6 numbers.";
       else if (newPin !== confirmPin) nextErrors.confirmPin = "The two PINs don't match.";
     }
     setErrors(nextErrors);
-    const firstError = (["cafeName", "phone", "address", "mapsLink", "stickerNote", "newPin", "confirmPin"] as const).find((field) => nextErrors[field]);
+    const firstError = (["cafeName", "phone", "address", "mapsLink", "gstNumber", "stickerNote", "newPin", "confirmPin"] as const).find((field) => nextErrors[field]);
     if (firstError) { document.getElementById(`settings-${firstError}`)?.focus(); return; }
 
     setIsSaving(true);
     try {
       if (detailsChanged) await saveCafeDetails({ cafeName: cafeName.trim(), phone, address: address.trim(), mapsLink: mapsLink.trim() });
+      if (gstChanged) await saveGstNumber(gstNumber);
       if (noteChanged) await saveStickerNote(stickerNote);
       if (newPin) await saveKitchenPin(newPin);
       showToast(newPin ? "Settings saved. Tell the kitchen the new PIN." : noteChanged && !detailsChanged ? "Sticker text saved. Print the stickers again from the Tables page." : "Settings saved. The customer site shows them within a few minutes.");
@@ -172,6 +176,9 @@ function SettingsForm({ saved, reload }: { saved: SettingsData; reload: () => Pr
               </FormField>
               <FormField label="Google Maps link" htmlFor="settings-mapsLink" error={errors.mapsLink} hint="From Google Maps: Share → Copy link.">
                 <input id="settings-mapsLink" type="url" className={formInputClass} value={mapsLink} onChange={(event) => setMapsLink(event.target.value)} aria-invalid={Boolean(errors.mapsLink)} />
+              </FormField>
+              <FormField label="GST number (GSTIN)" htmlFor="settings-gstNumber" error={errors.gstNumber} hint="Shown at the top of every bill. Leave empty to hide it.">
+                <input id="settings-gstNumber" className={formInputClass} value={gstNumber} onChange={(event) => setGstNumber(event.target.value.toUpperCase().replace(/[^0-9A-Z]/g, ""))} aria-invalid={Boolean(errors.gstNumber)} maxLength={15} autoComplete="off" />
               </FormField>
             </ModalSection>
           </fieldset>

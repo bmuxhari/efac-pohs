@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { keysFrom, makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
-import { MENU, findItem, isServedNow, SPECIALS_DAYS, SPECIALS_HOURS, ORDER_NEWS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, WEB_ORDERING, wheelPrizes, priceNow, priceOrder, applyMenu } from "../menu-data.js";
+import { MENU, findItem, isServedNow, SPECIALS_DAYS, SPECIALS_HOURS, ORDER_NEWS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, WEB_ORDERING, wheelPrizes, priceNow, priceOrder, CHARGES_ON, applyMenu } from "../menu-data.js";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
@@ -26,9 +26,8 @@ class Fail extends Error { constructor(status, msg) { super(msg); this.status = 
 
 /* ---------- Supabase rows → the same answers the pages have always had ---------- */
 const CUSTOMER_COLUMNS = "id, phone, name, stars, drink_stars, stars_month, rewards, drinks";
-const ORDER_COLUMNS = "id, order_number, customer_name, table_number, subtotal, free_drink_id, free_drink_name, drink_off, free_dessert_id, free_dessert_name, dessert_off, discount, discount_percent, used_reward, total, status, " +
-  "star_earned, reward_earned, drink_star_earned, drink_reward_earned, has_spin, prize, prize_given, created_at, placed_at, " +
-  "order_items(id, menu_item_id, item_name, unit_price, quantity)";
+// every column, so the site keeps working before a migration that adds some has been run (033_gst-and-daily-bills.sql)
+const ORDER_COLUMNS = "*, order_items(id, menu_item_id, item_name, unit_price, quantity)";
 
 // stars only count for this month; the next order resets them in the database (place_customer_order).
 // stars = this month's stars, drinkStars = how many of them came from orders of DRINK_MIN_ORDER or more;
@@ -41,12 +40,12 @@ const publicUser = (c) => ({
 });
 const time = (t) => (t ? Date.parse(t) : undefined);
 const publicOrder = (o) => ({
-  id: o.id, number: o.order_number, table: o.table_number,
+  id: o.id, number: o.bill_number ?? o.order_number, table: o.table_number,
   items: [...o.order_items].sort((a, b) => a.id - b.id).map((i) => ({ id: i.menu_item_id, name: i.item_name, price: i.unit_price, qty: i.quantity })),
   subtotal: o.subtotal,
   freeDrink: o.free_drink_id ? { id: o.free_drink_id, name: o.free_drink_name, price: o.drink_off } : null, drinkOff: o.drink_off,
   freeDessert: o.free_dessert_id ? { id: o.free_dessert_id, name: o.free_dessert_name, price: o.dessert_off } : null, dessertOff: o.dessert_off || 0,
-  discount: o.discount, percent: o.discount_percent, usedReward: o.used_reward, total: o.total,
+  discount: o.discount, percent: o.discount_percent, usedReward: o.used_reward, serviceCharge: o.service_charge, cgst: o.cgst, sgst: o.sgst, total: o.total,
   status: o.status, starEarned: o.star_earned, rewardEarned: o.reward_earned,
   drinkStarEarned: o.drink_star_earned, drinkRewardEarned: o.drink_reward_earned, spin: o.has_spin, prize: o.prize,
   createdAt: time(o.created_at), placedAt: time(o.placed_at),
@@ -254,13 +253,14 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
   /* Saves the order, its items and its star in one step (supabase/migrations/032_loyalty-rules.sql).
      The bill comes from priceOrder: a free dessert or beverage waiting takes off the dearest one in a big enough order.
      Stars go by the food and drink total before discounts; each order of STAR_MIN_ORDER or more earns one star. */
-  async function placeOrder(u, table, items, key) {
+  async function placeOrder(u, table, items, key, service) {
     const save = (customer) => {
-      const bill = priceOrder(items, { rewards: customer.rewards, drinks: customer.drinks });
+      const bill = priceOrder(items, { rewards: customer.rewards, drinks: customer.drinks, service });
       return db().rpc("place_customer_order", {
         p_customer_id: u.id, p_table_number: table, p_items: items, p_request_key: key,
         p_subtotal: bill.subtotal, p_free_drink: bill.freeDrink, p_free_dessert: bill.freeDessert, p_discount: bill.discount, p_discount_percent: bill.percent, p_used_reward: bill.usedReward,
         p_has_spin: bill.spin,
+        ...(CHARGES_ON ? { p_service_charge: bill.serviceCharge, p_cgst: bill.cgst, p_sgst: bill.sgst } : {}), // 033_gst-and-daily-bills.sql
         p_drink_min_order: DRINK_MIN_ORDER, p_star_min_order: STAR_MIN_ORDER, p_stars_needed: STARS_NEEDED, p_month: monthNow(),
       });
     };
@@ -361,11 +361,11 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
        Only once every order is paid (or cancelled by the café). Orders have no served step any more, so that isn't asked for. */
     "POST /api/account-delete": async (req, body, res) => {
       const u = await needUser(req);
-      const mine = must(await db().from("orders").select("order_number, paid_at")
+      const mine = must(await db().from("orders").select("*")
         .eq("customer_id", u.id).not("placed_at", "is", null).neq("status", "cancelled")
         .order("placed_at", { ascending: false }), "read orders");
       const unpaid = mine.find((o) => !o.paid_at);
-      if (unpaid) throw new Fail(409, `Your order #${unpaid.order_number} hasn't been paid yet. Please pay at the counter, then you can delete your account.`);
+      if (unpaid) throw new Fail(409, `Your order #${unpaid.bill_number ?? unpaid.order_number} hasn't been paid yet. Please pay at the counter, then you can delete your account.`);
       // the orders keep the name they were placed under; with no customer attached the admin shows it as "Inactive"
       must(await db().from("orders").update({ customer_id: null }).eq("customer_id", u.id), "unlink orders");
       must(await db().from("customers").delete().eq("id", u.id), "delete customer"); // logins and alerts go with it (on delete cascade)
@@ -538,7 +538,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
         return { id: m.id, name: m.name, price: priceNow(m), qty }; // priceNow: today's special may have money off
       });
       limit("order" + u.phone, 20, 60 * MIN, "Too many orders. Please wait a while.");
-      const orderId = await placeOrder(u, table, items, key);
+      const orderId = await placeOrder(u, table, items, key, body.service !== false);
       if (items.some((i) => findItem(i.id.split("~").pop())?.stockLeft !== undefined)) menuReadAt = 0; // stock went down: the next menu read shows it
       kot.nudge(); // the kitchen ticket prints straight away
       const order = await findOrder((q) => q.eq("id", orderId), "read order");

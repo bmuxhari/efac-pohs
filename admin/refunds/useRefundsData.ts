@@ -55,11 +55,14 @@ export async function readComplaints(): Promise<Complaint[]> {
   }
 }
 
-/* The order a complaint is about, by the number on its bill */
-export async function findOrder(orderNumber: number): Promise<HistoryOrder | null> {
-  const { data, error } = await needAdminSupabase().from("orders")
-    .select(`${ORDER_COLUMNS}, paid_at, payment_method`).eq("order_number", orderNumber).not("placed_at", "is", null).maybeSingle()
+/* The order a complaint is about, by the number and the date (YYYY-MM-DD) on its bill: numbers start from 1 each day.
+   Orders from before 033_gst-and-daily-bills.sql have no bill number, only their order number. */
+export async function findOrder(orderNumber: number, billDate: string): Promise<HistoryOrder | null> {
+  const find = (filter: string) => needAdminSupabase().from("orders")
+    .select(`${ORDER_COLUMNS}, paid_at, payment_method`).or(filter).not("placed_at", "is", null).limit(1).maybeSingle()
     .overrideTypes<Parameters<typeof toBill>[0] | null, { merge: false }>();
+  let { data, error } = await find(`and(bill_number.eq.${orderNumber},bill_date.eq.${billDate}),and(bill_number.is.null,order_number.eq.${orderNumber},placed_at.gte.${billDate}T00:00:00+05:30,placed_at.lte.${billDate}T23:59:59.999+05:30)`);
+  if (error?.code === "42703") ({ data, error } = await find(`order_number.eq.${orderNumber}`)); // 033 hasn't been run yet
   if (error) throw new AdminRequestError(explainSupabaseError(error));
   return data ? toBill(data) : null;
 }

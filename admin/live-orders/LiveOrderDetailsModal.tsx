@@ -62,6 +62,9 @@ export function LiveOrderDetailsModal({ order, isNew, isLocked, canCancel, onCan
         {order.dessertOff > 0 && <div><dt><Cookie aria-hidden="true" strokeWidth={1.8} />Free dessert{order.freeDessertName ? ` (${order.freeDessertName})` : ""}</dt><dd>− {rupees(order.dessertOff)}</dd></div>}
         {order.drinkOff > 0 && <div><dt><CupSoda aria-hidden="true" strokeWidth={1.8} />Free drink{order.freeDrinkName ? ` (${order.freeDrinkName})` : ""}</dt><dd>− {rupees(order.drinkOff)}</dd></div>}
         {order.discount > 0 && <div><dt>{order.usedReward && !order.dessertOff ? `Star reward (${order.percent}% off)` : `Offer (${order.percent}% off)`}</dt><dd>− {rupees(order.discount)}</dd></div>}
+        {order.serviceCharge > 0 && <div><dt>Service charge</dt><dd>{rupees(order.serviceCharge)}</dd></div>}
+        {order.cgst > 0 && <div><dt>CGST</dt><dd>{rupees(order.cgst)}</dd></div>}
+        {order.sgst > 0 && <div><dt>SGST</dt><dd>{rupees(order.sgst)}</dd></div>}
         <div className={styles["details-total-row"]}><dt>Total</dt><dd>{rupees(order.total)}</dd></div>
       </dl>
     </AdminModal>

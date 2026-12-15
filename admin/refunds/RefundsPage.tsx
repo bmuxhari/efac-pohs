@@ -1,7 +1,7 @@
 /* Refunds & complaints, from Supabase: when something goes wrong with a paid order (item ran out, wrong item,
    cold food), the owner, a manager or a cashier writes it down here, and the owner gives money back or closes it
    without a refund. Sales stay as billed; Reports shows the money given back on its own. */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CircleArrowLeft, CircleCheck, MessageSquareWarning, Plus, ReceiptText, Undo2, XCircle } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
@@ -202,6 +202,9 @@ function NewComplaintModal({ complaints, isSaving, onSave, onClose }: {
   onSave: (order: HistoryOrder, reason: ComplaintReason, note: string, amount: number) => void; onClose: () => void;
 }) {
   const [orderNumberText, setOrderNumberText] = useState("");
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const [billDate, setBillDate] = useState(today);
+  const latestLookUp = useRef(0); // an older, slower answer must not replace a newer one
   const [order, setOrder] = useState<HistoryOrder | null>(null);
   const [isLooking, setIsLooking] = useState(false);
   const [reason, setReason] = useState<ComplaintReason>("Item ran out");
@@ -210,28 +213,31 @@ function NewComplaintModal({ complaints, isSaving, onSave, onClose }: {
   const [errors, setErrors] = useState<Partial<Record<"order" | "note" | "amount", string>>>({});
   const left = order ? refundableLeft(order, complaints) : 0;
 
-  // looks the order up as soon as the number is typed
-  async function lookUp(text: string) {
+  // looks the order up as soon as the number is typed or the date is changed
+  async function lookUp(text: string, date: string) {
+    const thisLookUp = ++latestLookUp.current, isLatest = () => thisLookUp === latestLookUp.current;
     setOrderNumberText(text);
+    setBillDate(date);
     setOrder(null);
-    if (!text) return;
+    if (!text || !date) { setIsLooking(false); return; }
     setIsLooking(true);
     try {
-      const found = await findOrder(Number(text));
-      setOrder((current) => (current === null ? found : current));
-      setErrors((current) => ({ ...current, order: found ? undefined : "No order with this number." }));
+      const found = await findOrder(Number(text), date);
+      if (!isLatest()) return;
+      setOrder(found);
+      setErrors((current) => ({ ...current, order: found ? undefined : "No order with this number on this date." }));
     } catch (problem) {
-      setErrors((current) => ({ ...current, order: problemMessage(problem) }));
+      if (isLatest()) setErrors((current) => ({ ...current, order: problemMessage(problem) }));
     } finally {
-      setIsLooking(false);
+      if (isLatest()) setIsLooking(false);
     }
   }
 
   function save() {
     const amount = Number(amountText || 0);
     const nextErrors: typeof errors = {};
-    if (!orderNumberText.trim()) nextErrors.order = "Enter the order number from the bill.";
-    else if (!order) nextErrors.order = isLooking ? "Still looking for this order…" : "No order with this number.";
+    if (!orderNumberText.trim()) nextErrors.order = "Enter the bill number.";
+    else if (!order) nextErrors.order = isLooking ? "Still looking for this order…" : "No order with this number on this date.";
     else if (order.paymentStatus === "cancelled") nextErrors.order = "This order was cancelled, so there's nothing to refund.";
     else if (order.paymentStatus === "waiting") nextErrors.order = "This order isn't paid yet. Fix the bill instead of refunding.";
     if (!note.trim()) nextErrors.note = "Write what happened, in a few words.";
@@ -251,11 +257,14 @@ function NewComplaintModal({ complaints, isSaving, onSave, onClose }: {
       footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" disabled={isSaving}>{isSaving ? "Saving…" : "Save complaint"}</AdminButton></>}
     >
       <ModalSection number={1} title="Which order">
+        <FormField label="Bill date" htmlFor="new-complaint-date">
+          <input id="new-complaint-date" type="date" className={formInputClass} value={billDate} max={today} onChange={(event) => void lookUp(orderNumberText, event.target.value)} />
+        </FormField>
         <FormField
-          label="Order number" htmlFor="new-complaint-order" error={errors.order}
-          hint={isLooking ? "Looking it up…" : order ? `${order.customerName} · Table ${order.table} · ${rupees(order.total)} · ${dayAndTime(order.placedAt)}` : "On the bill and on Live orders, e.g. 1043."}
+          label="Bill number" htmlFor="new-complaint-order" error={errors.order}
+          hint={isLooking ? "Looking it up…" : order ? `${order.customerName} · Table ${order.table} · ${rupees(order.total)} · ${dayAndTime(order.placedAt)}` : "On the bill and on Live orders. Numbers start from 1 each day."}
         >
-          <input id="new-complaint-order" className={formInputClass} inputMode="numeric" value={orderNumberText} onChange={(event) => void lookUp(event.target.value.replace(/[^\d]/g, ""))} aria-invalid={Boolean(errors.order)} autoComplete="off" />
+          <input id="new-complaint-order" className={formInputClass} inputMode="numeric" value={orderNumberText} onChange={(event) => void lookUp(event.target.value.replace(/[^\d]/g, ""), billDate)} aria-invalid={Boolean(errors.order)} autoComplete="off" />
         </FormField>
       </ModalSection>
       <ModalSection number={2} title="What went wrong">

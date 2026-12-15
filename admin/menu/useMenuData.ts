@@ -3,6 +3,7 @@
    Sold-out items stay here, so they can be switched back on. */
 import { useCallback, useEffect, useState } from "react";
 import { AdminRequestError, adminRead, adminReadAll, adminSave, needAdminSupabase, problemMessage } from "../supabase/adminSupabaseRequests";
+import { photoSrc } from "../../menu-data.js";
 
 /* One add-on on a product. price null = the add-on's usual price; a number = this product's own price for it. */
 export type ItemAddOn = { addOnId: string; price: number | null };
@@ -74,7 +75,7 @@ export const sitePhotoPath = (item: AdminMenuItem) => item.photo || `menu/${item
 /* The address to show it from: a photo uploaded in the admin is already a full https link (Supabase Storage,
    016_menu-photos-storage.sql); the others are files under public/images */
 export const isUploadedPhoto = (photo: string | null) => Boolean(photo && /^https:\/\//.test(photo));
-export const menuPhotoSrc = (item: AdminMenuItem) => (isUploadedPhoto(item.photo) ? item.photo! : `images/${sitePhotoPath(item)}`);
+export const menuPhotoSrc = (item: AdminMenuItem) => (isUploadedPhoto(item.photo) ? item.photo! : photoSrc(sitePhotoPath(item)));
 
 /* ---------- uploaded photos (Supabase Storage bucket "menu-photos") ---------- */
 export const MENU_PHOTO_BUCKET = "menu-photos";

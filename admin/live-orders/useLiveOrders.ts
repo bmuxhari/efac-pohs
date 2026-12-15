@@ -22,7 +22,10 @@ export type LiveOrder = {
   percent: number;
   usedReward: boolean;          // a star reward was used: a free dessert (older orders: a percent off)
   discount: number;
-  total: number;                // subtotal − drinkOff − dessertOff − discount
+  serviceCharge: number;        // these three are 0 on orders from before 033_gst-and-daily-bills.sql
+  cgst: number;
+  sgst: number;
+  total: number;                // subtotal − drinkOff − dessertOff − discount + serviceCharge + cgst + sgst
   status: LiveOrderStatus;
   placedAt: number;
   starEarned: boolean;          // a loyalty star
@@ -32,24 +35,25 @@ export type LiveOrder = {
   isNew: boolean;         // nobody on the staff has opened it yet (only read by Live orders; false elsewhere)
 };
 
-export const ORDER_COLUMNS = "id, order_number, customer_id, customer_name, table_number, subtotal, free_drink_name, drink_off, free_dessert_name, dessert_off, discount, discount_percent, used_reward, total, " +
-  "status, star_earned, drink_star_earned, has_spin, prize, placed_at, order_items(id, menu_item_id, item_name, unit_price, quantity)";
+// every column, so the admin keeps working before a migration that adds some has been run (033_gst-and-daily-bills.sql)
+export const ORDER_COLUMNS: string = "*, order_items(id, menu_item_id, item_name, unit_price, quantity)";
 // Live orders also reads whether each order has been opened (025_order-seen.sql)
 const LIVE_COLUMNS = ORDER_COLUMNS + ", seen_at";
 
 type OrderItemRow = { id: number; menu_item_id: string; item_name: string; unit_price: number; quantity: number };
 export type OrderRow = {
-  id: string; order_number: number; customer_id: string | null; customer_name: string; table_number: number;
-  subtotal: number; free_drink_name: string | null; drink_off: number; free_dessert_name: string | null; dessert_off: number; discount: number; discount_percent: number; used_reward: boolean; total: number;
+  id: string; order_number: number; bill_number?: number | null; customer_id: string | null; customer_name: string; table_number: number;
+  subtotal: number; free_drink_name: string | null; drink_off: number; free_dessert_name: string | null; dessert_off: number; discount: number; discount_percent: number; used_reward: boolean; service_charge?: number; cgst?: number; sgst?: number; total: number;
   status: LiveOrderStatus; star_earned: boolean; drink_star_earned: boolean; has_spin: boolean; prize: string | null;
   placed_at: string; seen_at?: string | null; order_items: OrderItemRow[];
 };
 
 export const toLiveOrder = (row: OrderRow): LiveOrder => ({
-  id: row.id, number: row.order_number, table: row.table_number, customerId: row.customer_id, customerName: row.customer_name,
+  id: row.id, number: row.bill_number ?? row.order_number, // starts from 1 each day (033_gst-and-daily-bills.sql); older orders keep their number
+  table: row.table_number, customerId: row.customer_id, customerName: row.customer_name,
   items: [...row.order_items].sort((a, b) => a.id - b.id).map((item) => ({ id: item.menu_item_id, name: item.item_name, price: item.unit_price, qty: item.quantity })),
   subtotal: row.subtotal, freeDrinkName: row.free_drink_name, drinkOff: row.drink_off, freeDessertName: row.free_dessert_name, dessertOff: row.dessert_off ?? 0,
-  percent: row.discount_percent, usedReward: row.used_reward, discount: row.discount, total: row.total,
+  percent: row.discount_percent, usedReward: row.used_reward, discount: row.discount, serviceCharge: row.service_charge ?? 0, cgst: row.cgst ?? 0, sgst: row.sgst ?? 0, total: row.total,
   status: row.status, placedAt: Date.parse(row.placed_at), starEarned: row.star_earned, drinkStarEarned: row.drink_star_earned,
   spin: row.has_spin, prize: row.prize, isNew: row.seen_at === null,
 });

@@ -22,6 +22,9 @@ export function OrderBillModal({ order, onClose }: { order: HistoryOrder; onClos
         {(order.drinkOff ?? 0) > 0 && <div><dt>Free drink{order.freeDrinkName ? ` (${order.freeDrinkName})` : ""}</dt><dd>− {rupees(order.drinkOff!)}</dd></div>}
         {(order.dessertOff ?? 0) > 0 && <div><dt>Free dessert{order.freeDessertName ? ` (${order.freeDessertName})` : ""}</dt><dd>− {rupees(order.dessertOff!)}</dd></div>}
         {order.discount > 0 && <div><dt>{order.usedReward && !order.dessertOff ? `Star reward (${order.percent}% off)` : `Offer (${order.percent}% off)`}</dt><dd>− {rupees(order.discount)}</dd></div>}
+        {(order.serviceCharge ?? 0) > 0 && <div><dt>Service charge</dt><dd>{rupees(order.serviceCharge!)}</dd></div>}
+        {(order.cgst ?? 0) > 0 && <div><dt>CGST</dt><dd>{rupees(order.cgst!)}</dd></div>}
+        {(order.sgst ?? 0) > 0 && <div><dt>SGST</dt><dd>{rupees(order.sgst!)}</dd></div>}
         <div className={styles["bill-total-row"]}><dt>Total</dt><dd>{rupees(order.total)}</dd></div>
         {order.paymentStatus === "cancelled"
           ? <div><dt>Cancelled</dt><dd>{order.cancelledBy ? `by ${order.cancelledBy}` : "Yes"}{order.cancelledAt ? `, ${dayAndTime(order.cancelledAt)}` : ""}</dd></div>

@@ -1,4 +1,4 @@
-import { MENU, menuNow, CATEGORIES, POPULAR, CAFE, getCart, saveCart, isOutOfStock, mostYouCanOrder, stockNote, findItem, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, canOrderHere } from "./menu-data.js";
+import { photoSrc, MENU, menuNow, CATEGORIES, POPULAR, CAFE, getCart, saveCart, isOutOfStock, mostYouCanOrder, stockNote, findItem, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, canOrderHere } from "./menu-data.js";
 import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
@@ -11,7 +11,6 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = (a, b) => a + Math.random() * (b - a);
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 /* a photo uploaded in the admin is a full https link (Supabase Storage); the others are files under public/images */
-const photoSrc = (img) => (/^https:\/\//.test(img) ? img : "images/" + img);
 
 /* ================= Popular drinks ================= */
 let user = null; // the logged-in customer, once we know
@@ -35,7 +34,7 @@ function paintMenu() {
   drinksGrid.innerHTML = POPULAR.map((id) => menuNow().find((m) => m.id === id)).filter(Boolean).map(drinkCard).join("");
   /* Category circles: the menu page opens at that part, after login and table */
   $(".hero__actions a").textContent = canOrderHere() ? "Order now" : "View menu"; // website ordering off: the menu to look at
-  $("#catsGrid").innerHTML = CATEGORIES.map(([id, label, photo]) => `<a class="cat-pick" href="orders.html?cat=${id}"><img src="images/menu/${photo}.jpg" alt="" loading="lazy" decoding="async" /><span>${label}</span></a>`).join("");
+  $("#catsGrid").innerHTML = CATEGORIES.map(([id, label, photo]) => `<a class="cat-pick" href="orders.html?cat=${id}"><img src="${photoSrc(`menu/${photo}.jpg`)}" alt="" loading="lazy" decoding="async" /><span>${label}</span></a>`).join("");
 }
 /* ================= Today's special (Monday and Wednesday, 11am to 4pm only) ================= */
 /* the photo and the name open the menu at that dish */
