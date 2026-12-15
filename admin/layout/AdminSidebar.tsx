@@ -3,7 +3,8 @@ import {
   Armchair, ChartColumn, CircleArrowLeft, ClipboardList, Coffee, CreditCard, LayoutDashboard,
   LogOut, Settings, ShieldCheck, TicketPercent, UserRound, UsersRound, type LucideIcon,
 } from "lucide-react";
-import type { StaffMember, StaffRole } from "../supabase/useAdminSession";
+import { canOpenPage, type StaffMember, type StaffRole } from "../supabase/useAdminSession";
+import { useNewOrderCount } from "./useNewOrderCount";
 import styles from "./AdminSidebar.module.css";
 
 export type AdminPageKey =
@@ -63,13 +64,15 @@ type AdminSidebarProps = {
 export function AdminSidebar({ activePageKey, isOpenOnPhone, onNavigate, staffMember, onLogOut }: AdminSidebarProps) {
   const role = ROLE_LABELS[staffMember.role] ?? { label: staffMember.role, access: "" };
   const initial = staffMember.fullName.trim().charAt(0).toUpperCase() || "?";
+  // new orders nobody has opened yet, shown on "Live orders" (only for those who can open that page)
+  const newOrderCount = useNewOrderCount(canOpenPage(staffMember, "live-orders"));
   return (
     <aside
       id="admin-sidebar"
       className={`${styles["admin-sidebar"]} ${isOpenOnPhone ? styles["admin-sidebar-open-on-phone"] : ""}`}
       aria-label="Admin menu"
     >
-      <a href="#/dashboard" className={styles["sidebar-brand-link"]} onClick={onNavigate} title="Social Crust Admin">
+      <a href={`#/${ADMIN_PAGES.find((page) => canOpenPage(staffMember, page.key))?.key ?? "dashboard"}`} className={styles["sidebar-brand-link"]} onClick={onNavigate} title="Social Crust Admin">
         <span className={styles["sidebar-brand-badge"]}><BrandLogo /></span>
         <span className={styles["sidebar-brand-text"]}>
           <b className={styles["sidebar-brand-name"]}>Social Crust</b>
@@ -78,23 +81,29 @@ export function AdminSidebar({ activePageKey, isOpenOnPhone, onNavigate, staffMe
       </a>
 
       <nav className={styles["sidebar-nav"]}>
-        {ADMIN_NAV_GROUPS.map((group) => (
+        {/* only the pages this person may open (Roles & permissions); a group with none of them is left out */}
+        {ADMIN_NAV_GROUPS.map((group) => ({ ...group, pages: group.pages.filter((page) => canOpenPage(staffMember, page.key)) }))
+          .filter((group) => group.pages.length > 0).map((group) => (
           <div key={group.heading} className={styles["sidebar-nav-group"]}>
             <h2 className={styles["sidebar-nav-group-heading"]}>{group.heading}</h2>
             <ul>
               {group.pages.map(({ key, label, Icon }) => {
                 const isActive = key === activePageKey;
+                const badge = key === "live-orders" ? newOrderCount : 0;
+                const badgeText = badge > 99 ? "99+" : String(badge);
                 return (
                   <li key={key}>
                     <a
                       href={`#/${key}`}
                       className={`${styles["sidebar-nav-link"]} ${isActive ? styles["sidebar-nav-link-active"] : ""}`}
                       aria-current={isActive ? "page" : undefined}
-                      title={label}
+                      aria-label={badge ? `${label}, ${badge} new ${badge === 1 ? "order" : "orders"}` : undefined}
+                      title={badge ? `${label}: ${badge} new ${badge === 1 ? "order" : "orders"}` : label}
                       onClick={onNavigate}
                     >
                       <Icon aria-hidden="true" strokeWidth={1.8} />
                       <span className={styles["sidebar-nav-link-label"]}>{label}</span>
+                      {badge > 0 && <span className={styles["sidebar-nav-badge"]} aria-hidden="true">{badgeText}</span>}
                     </a>
                   </li>
                 );

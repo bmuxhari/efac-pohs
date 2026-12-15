@@ -1,7 +1,7 @@
 /* Demo only: the same answers as server/api.js, kept in this browser. No message is sent,
    and the café does not receive these orders. */
 import { findItem, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, wheelPrizes, priceNow, priceOrder } from "./menu-data.js";
-const KEY = "kaapi-demo", FLOW = ["placed", "preparing", "ready", "served"];
+const KEY = "kaapi-demo";
 const fail = (status, msg) => { throw Object.assign(new Error(msg), { status }); };
 const load = () => { try { return moved(JSON.parse(localStorage.getItem(KEY))) || fresh(); } catch { return fresh(); } };
 const moved = (db) => { db?.orders.forEach((o) => { o.placedAt ??= o.paidAt; }); return db; }; // saved when orders were paid for on the site
@@ -75,13 +75,11 @@ export function demoApi(path, body, headers) {
       if (!o.prize) { const onWheel = wheelPrizes(); o.prize = onWheel[Math.floor(Math.random() * onWheel.length)]; save(db); }
       return { order: o };
     }
-    case "kitchen": case "kitchen post": {
+    case "kitchen": {
+      // today's orders, newest first (orders no longer move through steps)
       if (headers["x-kitchen-pin"] !== "1234") fail(401, "Wrong PIN.");
-      if (!body) return { orders: db.orders.filter((o) => o.placedAt && (o.status !== "served" || (o.prize && !o.prizeGiven))) };
-      const o = db.orders.find((x) => x.id === body.id);
-      if (o && o.status === body.from && o.status !== "served") { o.status = FLOW[FLOW.indexOf(o.status) + 1]; if (o.status === "served" && o.prize) o.prizeGiven = body.prize === o.prize; save(db); }
-      else if (o?.status === "served" && o.prize) { o.prizeGiven = true; save(db); }
-      return { ok: true };
+      const midnight = new Date().setHours(0, 0, 0, 0);
+      return { orders: db.orders.filter((o) => o.placedAt && o.status !== "cancelled" && new Date(o.placedAt) >= midnight).sort((a, b) => new Date(b.placedAt) - new Date(a.placedAt)) };
     }
   }
   fail(404, "Not found.");

@@ -1,0 +1,24 @@
+/* The offers printed on every table's QR sticker, edited by the owner in Settings (026_qr-sticker-note.sql).
+   Plain text: a blank line starts a new block, the first line of a block is its heading, a line starting with
+   "- " is a bullet, any other line is printed as it is. */
+
+export const STICKER_NOTE_MAX = 1200;
+
+// the agreed wording; used until 026_qr-sticker-note.sql has been run (then the saved text is used)
+export const DEFAULT_STICKER_NOTE = `Loyalty rewards
+- Spend ₹499 or more on an order five times in a month, and your next order of ₹499 or more earns you a free brownie, croissant or cookie. The visits don't have to be in a row.
+- If that order is ₹999 or more, you get a free beverage instead.
+- On that same order, get a flat 25% off on a bill of ₹1,999 or more, or a flat 50% off on a bill of ₹3,999 or more.`;
+
+export type StickerLine = { text: string; isBullet: boolean };
+export type StickerBlock = { heading: string; lines: StickerLine[] };
+
+export function parseStickerNote(note: string): StickerBlock[] {
+  return note.replace(/\r\n?/g, "\n").split(/\n\s*\n/)
+    .map((block) => block.split("\n").map((line) => line.trim()).filter(Boolean))
+    .filter((lines) => lines.length > 0)
+    .map(([heading, ...rest]) => ({
+      heading: heading.replace(/^-\s+/, ""),
+      lines: rest.map((line) => (/^[-•]\s+/.test(line) ? { text: line.replace(/^[-•]\s+/, ""), isBullet: true } : { text: line, isBullet: false })),
+    }));
+}

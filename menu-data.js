@@ -240,10 +240,22 @@ export let POPULAR = ["spanish-latte", "social-crust-ice-latte", "classic-matcha
 
 /* Café rules (starting values: the live ones are in Supabase, cafe_settings / order_offers / wheel_prizes) */
 export let TABLES = 10; // the highest table number
+// the café's name, phone, address and map link from the admin's Settings; null until the menu comes from Supabase
+export let CAFE = null;
 /* the tables in use: 1 to TABLES, less any the admin has removed (cafe_settings.removed_tables, 010_removed-tables.sql).
    Removed tables keep their number free, so every other table keeps its number and QR sticker. */
 export let TABLE_NUMBERS = Array.from({ length: TABLES }, (_, i) => i + 1);
 export const isTable = (n) => TABLE_NUMBERS.includes(n);
+/* Ordering on the website (admin > Settings > Website ordering, 027_qr-ordering.sql). Off: the site shows the menu and
+   the customer's own orders, and an order needs the QR sticker on the table. Its link (orders.html?table=10&key=…) is kept
+   as this tab's "table pass" until the tab is closed; the server checks the code when the order is placed.
+   The last value seen is kept in the browser, so the home page doesn't flash Add buttons before the menu has loaded. */
+const savedWebOrdering = () => { try { return localStorage.getItem("kaapi-web-ordering") !== "off"; } catch { return true; } };
+export let WEB_ORDERING = savedWebOrdering();
+export const tablePass = () => { try { const p = JSON.parse(sessionStorage.getItem("kaapi-table-pass")); return p && isTable(p.table) && typeof p.key === "string" && p.key ? p : null; } catch { return null; } };
+export const saveTablePass = (pass) => { try { if (pass) sessionStorage.setItem("kaapi-table-pass", JSON.stringify(pass)); else sessionStorage.removeItem("kaapi-table-pass"); } catch {} };
+/* this visitor can order: website ordering is on, or they came from a table's QR in this tab */
+export const canOrderHere = () => WEB_ORDERING || Boolean(tablePass());
 /* Orders move on only when staff move them (admin panel or kitchen screen), never by the clock */
 /* what the order's notifications say: the dish names, like a delivery app */
 export const dishesOf = (o) => { const d = o.items.map((i) => (i.qty > 1 ? `${i.qty} × ${i.name}` : i.name)); return d.length === 1 ? d[0] : d.length === 2 ? d.join(" and ") : `${d[0]}, ${d[1]} + ${d.length - 2} more`; };
@@ -290,7 +302,9 @@ export let PRIZES = ["Cookie", "Churros", "Doughnut", "Ice cream", "Cheesecake",
 export let PRIZE_PHOTOS = { Cookie: "cookie-of-the-day", Churros: "churros", Doughnut: "doughnut", "Ice cream": "ice-cream", Cheesecake: "strawberry-cheesecake", Bombolone: "bombolone", "Tres leches": "classic-tres-leches", "French fries": "classic-french-fries", Waffle: "waffle", Pancakes: "pancake", "Garlic bread": "cheesy-garlic-bread", "Hash brown": "hash-brown" };
 /* The wheel shows ${WHEEL_SLICES} treats a week, taken from PRIZES, and they change every Monday at midnight (India time).
    With 12 treats, two weeks in a row never share one; then the list is mixed again for the next two weeks.
-   The site and the server both use this, so the wheel always shows what can be won. Every slice has the same chance. */
+   The site and the server both use this, so the wheel always shows what can be won. Every slice has the same chance.
+   A treat whose product is sold out, out of stock or deleted isn't shown: another treat from PRIZES takes its slice, and the
+   others stay where they are. It comes back by itself once the product is in stock again. */
 export const WHEEL_SLICES = 6;
 const DAY = 86_400_000, IST = 19_800_000;
 
@@ -308,15 +322,18 @@ export const specialItems = (now = Date.now()) => specialsOn(now) ? SPECIALS.ite
 /* what a dish costs right now: the special price during the hours, else its menu price */
 export const priceNow = (item, now = Date.now()) => item && SPECIALS.items.includes(item.id) && specialsOn(now) ? Math.round(item.price * (100 - SPECIALS.percent) / 100) : item?.price;
 export const weekNumber = (now = Date.now()) => Math.floor(((now + IST) / DAY + 3) / 7); // 1 Jan 1970 was a Thursday; weeks start on Monday
-export function wheelPrizes(now = Date.now(), pool = PRIZES) {
+/* is the treat's product (PRIZE_PHOTOS: treat → menu item) on the menu and in stock? Sold-out items aren't in MENU */
+const treatIsInStock = (name) => { const item = MENU.find((m) => m.id === PRIZE_PHOTOS[name]); return Boolean(item) && !isOutOfStock(item); };
+export function wheelPrizes(now = Date.now(), pool = PRIZES, isInStock = treatIsInStock) {
   const list = [...new Set(pool)].sort((a, b) => a.localeCompare(b)); // the same whatever order they were saved in
-  if (list.length <= WHEEL_SLICES) return list;
+  if (list.length <= WHEEL_SLICES) return list.filter(isInStock);
   const perRound = Math.floor(list.length / WHEEL_SLICES), week = weekNumber(now), round = Math.floor(week / perRound);
   let seed = (round * 2654435761) >>> 0; // a fixed shuffle for each round of weeks
   const rand = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
   const from = (week % perRound) * WHEEL_SLICES;
-  return list.slice(from, from + WHEEL_SLICES);
+  const spares = [...list.slice(from + WHEEL_SLICES), ...list.slice(0, from)].filter(isInStock);
+  return list.slice(from, from + WHEEL_SLICES).flatMap((name) => (isInStock(name) ? [name] : spares.splice(0, 1)));
 }
 /* What an order costs. items: [{ id, name, price, qty }]; user: { rewards, drinks } = free desserts and free beverages waiting.
    A free dessert waiting takes the dearest brownie, cookie or croissant off an order of STAR_MIN_ORDER or more; a free beverage
@@ -362,9 +379,12 @@ export function applyMenu(menu) {
   REWARD_TIERS = menu.rules.rewardTiers;
   SPIN_MIN_ORDER = menu.rules.spinMinOrder;
   WHEEL_IS_ON = menu.rules.wheelIsOn !== false;
+  WEB_ORDERING = menu.rules.webOrdering !== false;
+  try { localStorage.setItem("kaapi-web-ordering", WEB_ORDERING ? "on" : "off"); } catch {}
   OFFERS = menu.offers || [];
   PRIZES = menu.prizes || [];
   PRIZE_PHOTOS = menu.prizePhotos || {};
+  CAFE = menu.cafe || null;
   return true;
 }
 

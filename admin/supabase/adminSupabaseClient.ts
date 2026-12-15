@@ -5,6 +5,11 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 export const ADMIN_SUPABASE_NOT_SET_UP_MESSAGE =
   "Admin login isn't set up yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to .env, then restart npm run dev.";
 
+/* Opened from an invite email or a "set a new password" email: Supabase puts the login in the address
+   (#access_token=…&type=invite or type=recovery). Read before Supabase takes it out of the address,
+   so the admin knows to ask for a password first. */
+export const ARRIVED_TO_SET_PASSWORD = typeof window !== "undefined" && /[#&?]type=(invite|recovery)\b/.test(window.location.hash + window.location.search);
+
 function makeAdminSupabase(): SupabaseClient | null {
   const url = import.meta.env.VITE_SUPABASE_URL;
   const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;

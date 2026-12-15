@@ -20,6 +20,7 @@ export const toBill = (row: PaymentRow): HistoryOrder => {
   const isCancelled = (row.status as string) === "cancelled";
   return {
     id: order.id, number: order.number, table: order.table, customerPhone: "", customerName: order.customerName,
+    isInactiveCustomer: !order.customerId,
     items: order.items.map((item) => ({ ...item, category: "" })),
     subtotal: order.subtotal, freeDrinkName: order.freeDrinkName, drinkOff: order.drinkOff, freeDessertName: order.freeDessertName, dessertOff: order.dessertOff,
     percent: order.percent, usedReward: order.usedReward, discount: order.discount, total: order.total, placedAt: order.placedAt,

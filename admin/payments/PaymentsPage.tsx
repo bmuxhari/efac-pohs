@@ -10,6 +10,7 @@ import { PillSelect } from "../components/PillSelect";
 import { StatusPill } from "../components/StatusPill";
 import { DataTable } from "../components/DataTable";
 import { AdminButton } from "../components/AdminButton";
+import { CustomerName } from "../components/CustomerName";
 import { useAdminToast } from "../components/useAdminToast";
 import { DAY, dayAndTime, rupees, startOfDay, type HistoryOrder, type PaymentMethod } from "../sample-data/sampleCafeHistory";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
@@ -211,7 +212,7 @@ export function PaymentsBoard({ data, isStale, reload, searchText, choice, onCho
           columns={[
             { key: "order", header: "Order", isMainColumn: true, render: (order) => <span className={styles["order-cell"]}><b>#{order.number}</b><small>{dayAndTime(order.placedAt)}</small></span> },
             { key: "table", header: "Table", render: (order) => `Table ${order.table}` },
-            { key: "customer", header: "Customer", render: (order) => order.customerName },
+            { key: "customer", header: "Customer", render: (order) => <CustomerName name={order.customerName} isInactive={order.isInactiveCustomer} /> },
             { key: "method", header: "Paid by", isHiddenOnSmallTablet: true, render: (order) => {
               const look = order.paymentMethod ? PAY_LOOK[order.paymentMethod] : undefined;
               if (!look) return order.paymentMethod ?? "—";

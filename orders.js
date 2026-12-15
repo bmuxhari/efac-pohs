@@ -1,7 +1,7 @@
 import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton, smooth } from "./header.js";
-import { MENU, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, GOOGLE_REVIEW_URL, OFFERS, REWARD_TIERS, SPIN_MIN_ORDER, WHEEL_IS_ON, wheelPrizes, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, specialsOn, specialItems, priceNow, WEEKEND_OFFERS, offersOn, isFreeDrink, isFreeDessert } from "./menu-data.js";
+import { MENU, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, GOOGLE_REVIEW_URL, OFFERS, REWARD_TIERS, SPIN_MIN_ORDER, WHEEL_IS_ON, wheelPrizes, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, specialsOn, specialItems, priceNow, WEEKEND_OFFERS, offersOn, isFreeDrink, isFreeDessert, WEB_ORDERING, tablePass, saveTablePass, canOrderHere } from "./menu-data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -28,7 +28,7 @@ function toast(msg) {
 }
 
 /* ================= Pieces ================= */
-const STEPS = [["login", "Log in"], ["tables", "Table"], ["menu", "Menu"], ["status", "Bill and tracking"]];
+const STEPS = [["login", "Log in"], ["tables", "Table"], ["menu", "Menu"], ["status", "Order placed"]];
 function steps() {
   const at = STEPS.findIndex(([v]) => v === state.view);
   return `<ol class="steps" aria-label="Order steps">${STEPS.map(([, l], i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}" ${i === at ? 'aria-current="step"' : ""}><span>${i < at ? '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' : i + 1}</span>${l}</li>`).join("")}</ol>`;
@@ -91,7 +91,7 @@ const GIFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v9H4z
 function offersPanel() {
   const list = specialItems(), day = new Date().toLocaleDateString("en-IN", { weekday: "long", timeZone: "Asia/Kolkata" });
   const specials = list.length ? `<div class="specials"><div class="specials__head"><span class="specials__tag">${SPECIALS.percent}% off</span><h3>${day} specials</h3><p>Today only, ${hour(SPECIALS.from)} to ${hour(SPECIALS.to)}.</p></div>
-    <ul class="specials__list">${list.map((m, i) => `<li class="special" style="--i:${i}"><div class="special__img"><img src="${photoSrc(m.img)}" alt="" decoding="async" /></div><div class="special__txt"><h4>${esc(m.name)}</h4><p><s>${rs(m.price)}</s><b>${rs(priceNow(m))}</b></p></div><div data-spec-step="${m.id}">${stepper(m)}</div></li>`).join("")}</ul></div>` : "";
+    <ul class="specials__list">${list.map((m, i) => `<li class="special" style="--i:${i}"><div class="special__img"><img src="${photoSrc(m.img)}" alt="" decoding="async" /></div><div class="special__txt"><h4>${esc(m.name)}</h4><p><s>${rs(m.price)}</s><b>${rs(priceNow(m))}</b></p></div>${canOrderHere() ? `<div data-spec-step="${m.id}">${stepper(m)}</div>` : ""}</li>`).join("")}</ul></div>` : "";
   const spinOff = Math.max(0, ...OFFERS.filter(([min]) => SPIN_MIN_ORDER >= min).map(([, off]) => off)); // an order with a spin gets its money off too
   const deals = [
     ...OFFERS.map(([min, off]) => [TAG, `${off}% off`, `on orders of ${rs(min)} and above`]),
@@ -193,22 +193,50 @@ function earnedNote(o) {
   if (o.rewardEarned) return `<p class="won">That's ${STARS_NEEDED} dessert stars. Your next order of ${rs(STAR_MIN_ORDER)} or more gets a brownie, cookie or croissant free.</p>`;
   return o.starEarned || o.drinkStarEarned ? `<p class="won won--one">${STAR} You earned a ${o.drinkStarEarned ? "beverage" : "dessert"} star with this order.</p>` : "";
 }
-const NOW = { placed: "Order placed", preparing: "Being prepared", ready: "Ready" };
-const trackBar = (o = state.order) => o?.spin && !o.prize ? `<button class="track" data-act="track"><span>Order #${o.number}: <b>you have a spin waiting</b></span><b>Spin now</b></button>` : o && NOW[o.status] ? `<button class="track" data-act="track"><span>Order #${o.number}: <b>${NOW[o.status]}</b></span><b>Track it</b></button>` : "";
+/* the order just placed (the last 20 minutes), or one with a spin still waiting: the bar on the menu leads back to its bill.
+   There's no tracking: once placed, staff bring it over. */
+const OPEN_FOR = 20 * 60 * 1000;
+const isFresh = (o) => Boolean(o) && o.status !== "cancelled" && (Date.now() - new Date(o.placedAt) < OPEN_FOR || (o.spin && !o.prize));
+const trackBar = (o = state.order) => o?.spin && !o.prize ? `<button class="track" data-act="track"><span>Order #${o.number}: <b>you have a spin waiting</b></span><b>Spin now</b></button>` : isFresh(o) ? `<button class="track" data-act="track"><span>Token #${o.number}: <b>order placed ✓</b></span><b>View bill</b></button>` : "";
 
 /* suggestions on the cart page: one from each kind of food, with real photos */
 const PAIRS = ["strawberry-cheesecake", "mediterranean-croissant", "peri-peri-paneer-panini", "cajun-broccoli-crispy", "classic-matcha", "social-crust-ice-latte"];
 /* the café tables; the second picture, with the chairs pulled out and coffee served, shows on hover */
 const tableArt = (n) => { const kind = (n - 1) % 2 ? "tan" : "green"; return `<span class="room"><img src="images/tables/table-${kind}.webp" alt="" /><img class="room__open" src="images/tables/table-${kind}-open.webp" alt="" /><b>${n}</b></span><span class="table__name">Table ${n}</span>`; };
 
+/* A treat's name along its slice. A short one stays on one line; a long one ("Mexican Fajita Vegetable Panini") goes on two to
+   four lines in smaller letters, so it never runs under the logo in the middle or off its slice. half: half the slice, in degrees */
+const WHEEL_TEXT_SIZES = [10, 9.5, 9, 8.5, 8, 7.5, 7, 6.5, 6, 5.5, 5];
+let wheelTextPen;
+function wheelText(name, half) {
+  wheelTextPen ||= document.createElement("canvas").getContext("2d");
+  wheelTextPen.font = `700 100px ${getComputedStyle(document.body).fontFamily}`;
+  const widthOf = (text, size) => wheelTextPen.measureText(text).width * size / 100 * 1.05; // a little spare, for the letter spacing
+  const words = String(name).split(/\s+/).filter(Boolean);
+  for (const size of WHEEL_TEXT_SIZES) for (let count = 1; count <= Math.min(4, words.length); count++) {
+    const lines = [], left = [...words];
+    for (let i = 0; i < count; i++) {
+      const y = (i - (count - 1) / 2) * size * 1.1, reach = Math.abs(y) + size / 2; // how far this line is from the middle of the slice
+      const room = 84 - Math.max(22, half < 90 ? reach / Math.tan(half * Math.PI / 180) + 1 : 0); // the slice narrows towards the logo
+      let text = "";
+      while (left.length && widthOf(`${text} ${left[0]}`.trim(), size) <= room) text = `${text} ${left.shift()}`.trim();
+      lines.push({ text, y });
+    }
+    if (!left.length && lines.every((line) => line.text)) return { size, lines };
+  }
+  return { size: 5, lines: [{ text: String(name), y: 0 }] };
+}
+
 /* the treat wheel: this week's treats (they change every Monday), one slice each with its name along it */
 const at = (r, deg) => { const a = (deg - 90) * Math.PI / 180; return `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`; };
 function wheel() {
   const prizes = wheelPrizes(), SLICE = 360 / prizes.length;
   const slices = prizes.map((p, i) => {
-    const mid = i * SLICE;
-    return `<path class="slice slice--${i}" d="M0 0L${at(90, mid - SLICE / 2)}A90 90 0 0 1 ${at(90, mid + SLICE / 2)}Z" />
-      <g transform="rotate(${mid})"><text class="slice-t slice-t--${i}" transform="rotate(-90)" x="84" y="0" text-anchor="end" dominant-baseline="central">${p}</text></g>`;
+    const mid = i * SLICE, { size, lines } = wheelText(p, SLICE / 2);
+    const shape = prizes.length === 1 ? `<circle class="slice slice--0" r="90" />` // the only treat left in stock: the whole wheel
+      : `<path class="slice slice--${i}" d="M0 0L${at(90, mid - SLICE / 2)}A90 90 0 0 1 ${at(90, mid + SLICE / 2)}Z" />`;
+    return `${shape}
+      <g transform="rotate(${mid})">${lines.map(({ text, y }) => `<text class="slice-t slice-t--${i}" style="font-size:${size}px" transform="rotate(-90)" x="84" y="${y.toFixed(2)}" text-anchor="end" dominant-baseline="central">${esc(text)}</text>`).join("")}</g>`;
   }).join("");
   const ticks = Array.from({ length: 56 }, (_, i) => `<path class="tick${i % 8 ? "" : " tick--big"}" transform="rotate(${i * 360 / 56})" d="M0 -95.5V-${i % 8 ? 93 : 91.5}" />`).join("");
   return `<div class="wheel" data-prizes="${esc(JSON.stringify(prizes))}"><svg viewBox="-102 -102 204 204" aria-hidden="true">
@@ -217,11 +245,6 @@ function wheel() {
     <circle class="wheel__hub" r="19" /><image href="images/logo-sm.webp" x="-16" y="-16" width="32" height="32" />
   </svg><i class="wheel__pin"></i></div>`;
 }
-/* iPhones only allow order alerts for sites added to the Home Screen */
-const onIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-const installed = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
-const alertsHint = () => onIphone() && !installed() ? `<section class="card hint"><h2>Want order alerts on iPhone?</h2>
-    <p>iPhone only shows website alerts for sites on your Home Screen. Tap <b>Share</b>, then <b>Add to Home Screen</b>. Open Social Crust from there, log in, and allow notifications.</p></section>` : "";
 /* after the bill: a link straight to the café's "write a review" box on Google */
 const GOOGLE_G = '<svg class="g" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.6 12.2c0-.8-.1-1.5-.2-2.2H12v4.2h5.9a5 5 0 0 1-2.2 3.3v2.7h3.6c2.1-1.9 3.3-4.8 3.3-8z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.8c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.8A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.1a6.6 6.6 0 0 1 0-4.2V7.1H2.1a11 11 0 0 0 0 9.8z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.1 7.1l3.7 2.8C6.7 7.3 9.1 5.4 12 5.4z"/></svg>';
 const reviewCard = () => `<section class="card review" id="review">
@@ -230,10 +253,10 @@ const reviewCard = () => `<section class="card review" id="review">
     <a class="btn btn--cream review__btn" href="${GOOGLE_REVIEW_URL}" target="_blank" rel="noopener" data-act="google">${GOOGLE_G}Write a review on Google</a></section>`;
 function spinCard(o) {
   if (!o.spin) return "";
-  const photo = PRIZE_PHOTOS[o.prize];
+  const id = PRIZE_PHOTOS[o.prize], item = id && findItem(id), photo = item ? photoSrc(item.img) : id && `images/menu/${id}.jpg`; // sold out since: not in the menu
   return `<section class="spin ${o.prize ? "spin--won" : ""}" id="spin">${o.prize
-    ? `${photo ? `<img class="spin__prize" src="images/menu/${photo}.jpg" alt="${esc(o.prize)}" />` : ""}<div><h2 tabindex="-1">You won ${esc(o.prize)}</h2><p>It's on us. We'll bring it to table ${o.table}.</p></div>`
-    : `<h2>Spin for a free treat</h2><p>Thank you for your order. Every spin wins.</p>${wheel()}<button class="btn btn--orange" data-act="spin">Spin the wheel</button>`}</section>`;
+    ? `${photo ? `<img class="spin__prize" src="${esc(photo)}" alt="${esc(o.prize)}" onerror="this.remove()" />` : ""}<div><h2 tabindex="-1">You won ${esc(o.prize)}</h2><p>It's on us. We'll bring it to table ${o.table}.</p></div>`
+    : `<h2>Spin for a free treat</h2><p>Thank you for your order. Every spin wins.</p>${wheelPrizes().length ? `${wheel()}<button class="btn btn--orange" data-act="spin">Spin the wheel</button>` : "<p>The treat wheel has no prizes right now. Please ask our staff.</p>"}`}</section>`;
 }
 
 /* ================= Screens ================= */
@@ -254,7 +277,7 @@ const views = {
           </form>
           <div class="login__links"><button data-act="resend" id="resend">Send a new code</button><button data-act="renumber">Change number</button></div>`
         : `<h1>${state.table ? `Table ${state.table}` : "Log in"}</h1>
-          <p class="lcard__lede">${totals().count ? "Your cart is saved. Log in to order." : "Order from your table with WhatsApp."}</p>
+          <p class="lcard__lede">${!canOrderHere() ? "Log in to see your orders and rewards." : totals().count ? "Your cart is saved. Log in to order." : "Order from your table with WhatsApp."}</p>
           <form id="phoneForm" novalidate>
             <label class="sr-only" for="name">Your name</label>
             <div class="pill"><input id="name" autocomplete="given-name" maxlength="40" placeholder="Your name" value="${esc(state.draft?.name || "")}" /></div>
@@ -279,8 +302,10 @@ const views = {
   },
 
   menu() {
+    // website ordering off and no table QR scanned in this tab: the menu to look at, with no Add buttons
+    const ordering = canOrderHere();
     return `${trackBar()}
-      <section class="mhead"><div class="mhead__top"><div><h1>Table ${state.table}</h1><p>Everything is eggless, and our breads are baked in house.</p></div><button class="mhead__change" data-act="tables"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" /></svg>Change table</button></div><div class="mhead__grid" aria-label="Loyalty points and offers">${loyaltyCards()}${offersPanel()}</div></section>
+      <section class="mhead"><div class="mhead__top"><div><h1>${ordering ? `Table ${state.table}` : "Our menu"}</h1><p>Everything is eggless, and our breads are baked in house.</p>${!ordering ? '<p class="menu-scan-qr-note">To order, please scan the QR code on your table.</p>' : ""}</div>${ordering && WEB_ORDERING ? `<button class="mhead__change" data-act="tables"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" /></svg>Change table</button>` : ""}</div><div class="mhead__grid${state.user ? "" : " mhead__grid--solo"}" aria-label="Loyalty points and offers">${state.user ? loyaltyCards() : ""}${offersPanel()}</div></section>
       <div class="menu">
         <button class="catbtn" id="catbtn" data-act="cats" aria-expanded="false" aria-controls="catnav"><span>Categories</span><b id="catNow"></b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg></button>
         <div class="catbox" id="catbox"><nav class="catnav" id="catnav" aria-label="Menu categories">${CATEGORIES.map(([id, l, photo]) => `<a href="#cat-${id}" data-jump="cat-${id}"><img src="images/menu/${photo}.jpg" alt="" /><span>${l}</span></a>`).join("")}</nav></div>
@@ -288,7 +313,7 @@ const views = {
           <label class="find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg><input id="find" type="search" placeholder="Search the menu" aria-label="Search the menu" autocomplete="off" /></label>
           <p class="find__none" id="findNone" role="status"></p>
           ${CATEGORIES.map(([id, l]) => `<section class="cat" id="cat-${id}"><div class="cat__head"><h2>${l}</h2><span>${MENU.filter((m) => m.cat === id).length} items</span></div><div class="items">${MENU.filter((m) => m.cat === id).map((m) => `
-            <article class="item"><div class="item__img"><img src="${photoSrc(m.img)}" alt="" loading="lazy" decoding="async" /></div><div class="item__txt"><h3>${m.name}</h3><p>Eggless${m.desc ? ` · ${m.desc}` : ""}</p>${stockNote(m) ? `<span class="item-stock-note">${stockNote(m)}</span>` : ""}</div><span class="item__price">${priceTag(m)}</span><div data-step="${m.id}">${stepper(m)}</div><div class="extras" data-extras="${m.id}">${extras(m)}</div></article>`).join("")}</div></section>`).join("")}
+            <article class="item"><div class="item__img"><img src="${photoSrc(m.img)}" alt="" loading="lazy" decoding="async" /></div><div class="item__txt"><h3>${m.name}</h3><p>Eggless${m.desc ? ` · ${m.desc}` : ""}</p>${stockNote(m) ? `<span class="item-stock-note">${stockNote(m)}</span>` : ""}</div><span class="item__price">${priceTag(m)}</span>${ordering ? `<div data-step="${m.id}">${stepper(m)}</div><div class="extras" data-extras="${m.id}">${extras(m)}</div>` : ""}</article>`).join("")}</div></section>`).join("")}
         </div>
         <aside class="bill"><div class="receipt" id="bill"></div></aside>
       </div>
@@ -307,7 +332,7 @@ const views = {
     return `<div class="cart">
       <div class="cart__main">
         <header class="cart__head"><div><h1>Your tray</h1><p>${t.count} ${t.count === 1 ? "item" : "items"}, made fresh when you order</p></div>
-          ${state.user && state.table ? `<button class="cart__table" data-act="cartTable" aria-label="Change table, now table ${state.table}"><span>Table</span><b>${state.table}</b><small>Change</small></button>` : ""}</header>
+          ${state.user && state.table && WEB_ORDERING ? `<button class="cart__table" data-act="cartTable" aria-label="Change table, now table ${state.table}"><span>Table</span><b>${state.table}</b><small>Change</small></button>` : ""}</header>
         <div class="tray">${tray.map((i, n) => `<article class="dish" style="--n:${n}">
           <img src="${photoSrc(i.img)}" alt="" />
           <div class="dish__txt"><h3>${esc(i.name)}</h3><span>${rs(i.price)} each</span></div>
@@ -343,7 +368,7 @@ const views = {
       return `<li class="past${o.status === "cancelled" ? " past--off" : ""}">
         <span class="past__img">${photo ? `<img src="${photoSrc(photo)}" alt="" loading="lazy" decoding="async" />` : CUP}</span>
         <div class="past__txt"><b>${(dishes.length ? dishes : o.items).map((i) => `${i.qty} × ${esc(i.name)}`).join(", ")}</b><small>${clock(o.placedAt)} · Table ${o.table} · #${o.number}</small></div>
-        <div class="past__sum"><b>${rs(o.total)}</b>${o.status === "cancelled" ? `<small class="past__tag past__tag--off">Cancelled</small>` : NOW[o.status] ? `<small class="past__tag past__tag--${o.status}">${NOW[o.status]}</small>` : ""}</div></li>`;
+        <div class="past__sum"><b>${rs(o.total)}</b>${o.status === "cancelled" ? `<small class="past__tag past__tag--off">Cancelled</small>` : isFresh(o) ? `<small class="past__tag">Order placed</small>` : ""}</div></li>`;
     };
     const points = (t) => {
       const full = t.ready && !t.have, left = STARS_NEEDED - t.have;
@@ -357,7 +382,7 @@ const views = {
       <header class="me__card">
         <span class="me__avatar" aria-hidden="true">${esc([...u.name][0].toUpperCase())}</span>
         <div class="me__who"><h1>${esc(u.name)}</h1><p>+91 ${esc(u.phone.replace(/(\d{5})(\d{5})/, "$1 $2"))}</p></div>
-        <div class="me__btns"><button class="me__order" data-act="browse">Order now<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+        <div class="me__btns">${canOrderHere() ? `<button class="me__order" data-act="browse">Order now<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>` : `<button class="me__order" data-act="browse">View menu<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>`}
           <button class="me__out" data-act="logout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg>Log out</button></div>
       </header>
       <div class="me__main">
@@ -369,7 +394,7 @@ const views = {
       </div>
       <div class="me__end">${state.sure ? `<section class="bye" role="alertdialog" aria-labelledby="byeTitle" aria-describedby="byeText">
         <h2 id="byeTitle">Delete your account?</h2>
-        <p id="byeText">Your stars and rewards will be gone for good, and you'll be logged out. Past orders stay in the café's records without your name or number. You can delete it once all your orders are served and paid.</p>
+        <p id="byeText">Your stars and rewards will be gone for good, and you'll be logged out. Past orders stay in the café's records with the name you gave, but not your number. You can delete it once all your orders are paid.</p>
         <div class="bye__btns"><button class="btn btn--cream btn--sm" data-act="keep">Keep my account</button><button class="btn btn--sm bye__yes" data-act="erase">Delete account</button></div>
       </section>` : `<button class="me__delete" data-act="sure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>Delete account</button>`}</div></div>`;
   },
@@ -379,23 +404,23 @@ const views = {
     // the café cancelled it (an emergency): nothing to pay, and any reward used on it is back
     if (o.status === "cancelled") return `<div class="narrow"><div><h1>This order was cancelled</h1>
       <p class="lede">The café cancelled order #${o.number}, so you won't be charged for it. Any reward you used on it is back in your account. Please ask our staff if you have a question.</p></div>
-      <div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div></div>`;
-    const flow = [["placed", "Order placed", "We've got it. Our baristas start in a moment."], ["preparing", "Being prepared", "Made fresh for you, about 10 mins to go."], ["ready", "Ready", `On its way to table ${o.table}.`]];
-    const at = o.status === "served" ? 3 : flow.findIndex(([s]) => s === o.status);
-    const title = ["Thank you, your order is placed", "We're making it now", "Your order is ready", "Enjoy your order"][at];
-    return `<div class="narrow"><div><h1>${title}</h1><p class="lede">Here's your bill.</p></div>
+      ${canOrderHere() ? '<div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div>' : ""}</div>`;
+    // placed is the last step the customer sees: their token (the order number) and the bill; staff bring it over
+    return `<div class="narrow"><div class="placed">
+        <span class="placed__tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
+        <h1>Order placed</h1>
+        <p class="placed__token">Your token <b>#${o.number}</b></p>
+        <p class="lede">We've got it, table ${o.table}. We'll bring it to your table. Here's your bill.</p></div>
       ${earnedNote(o)}
       ${billSlip(o)}
       ${spinCard(o)}
-      <section class="card"><h2>Track your order</h2><ol class="track-list">${flow.map(([, l, d], i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}"><i></i><div><b>${l}</b><small>${i <= at ? d : ""}</small></div></li>`).join("")}</ol></section>
-      ${at === 3 ? "" : alertsHint()}
       ${reviewCard()}
-      <div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div></div>`;
+      ${canOrderHere() ? '<div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div>' : ""}</div>`;
   },
 };
 
 function render() {
-  app.innerHTML = (["login", "cart", "profile"].includes(state.view) ? "" : steps()) + views[state.view]();
+  app.innerHTML = (["login", "cart", "profile"].includes(state.view) || !canOrderHere() ? "" : steps()) + views[state.view]();
   paintCart(state.cart); paintProfile(state.user);
   if (state.view === "login") $("#code")?.focus();
   if (state.view === "login" && state.login) countdown();
@@ -448,11 +473,15 @@ function findItems(text) {
 }
 document.addEventListener("input", (e) => { if (e.target.id === "find") findItems(e.target.value); });
 function go(view, push = true) {
-  if (!["login", "cart"].includes(view) && !state.user) { state.next = ["profile", "tables", "status"].includes(view) ? view : ""; view = "login"; }
-  if (view === "login" && state.user) view = "tables";
-  if (view === "menu" && !state.table) view = "tables";
-  if (!views[view]) view = "tables";
-  if (view === "status" && !state.order) view = "tables";
+  // website ordering off: no choosing a table (the QR sets it), and without a QR in this tab, no cart either
+  const viewOnly = !canOrderHere(), firstView = viewOnly || !WEB_ORDERING ? "menu" : "tables";
+  if (view === "tables" && !WEB_ORDERING) view = "menu";
+  if (view === "cart" && viewOnly) view = "menu";
+  if (!["login", "cart"].includes(view) && !state.user && !(viewOnly && view === "menu")) { state.next = ["profile", "tables", "status"].includes(view) ? view : ""; view = "login"; }
+  if (view === "login" && state.user) view = firstView;
+  if (view === "menu" && !state.table && !viewOnly) view = "tables";
+  if (!views[view]) view = firstView;
+  if (view === "status" && !state.order) view = firstView;
   if (!["tables", "login"].includes(view)) state.fromCart = false;
   state.view = view; state.spinning = false; state.sure = false; state.allPast = false;
   if (state.table) remember(state.table);
@@ -462,7 +491,7 @@ function go(view, push = true) {
   smooth.scrollTo(0, { immediate: true, force: true }); // a new page starts at the top, with no glide left over
   if (view !== "login") app.focus({ preventScroll: true });
   if (view === "menu" && state.cat) { const cat = document.getElementById("cat-" + state.cat); if (cat) smooth.scrollTo(cat, { immediate: true, force: true }); state.cat = ""; }
-  if (view === "status" || NOW[state.order?.status]) poll = setInterval(refresh, 6000); // keeps watching an open order from any page, so a customer who leaves can be told
+  if (view === "status" || isFresh(state.order)) poll = setInterval(refresh, 6000); // keeps watching a fresh order, in case the café has to cancel it
 }
 
 /* ================= Basket ================= */
@@ -476,6 +505,7 @@ function earnLine(t) {
   return [earn, waiting].filter(Boolean).join(". ");
 }
 function renderBill() {
+  if (!canOrderHere()) { $("#bill").innerHTML = "<h2>Ordering</h2><p>To order, please scan the QR code on your table.</p>"; return; }
   const t = totals();
   $("#bill").innerHTML = `<h2>Your order</h2>${t.count
     ? `${itemRows(t.items)}<hr />${billRows(t)}
@@ -553,15 +583,11 @@ document.addEventListener("submit", (e) => {
 
 /* ================= Placing the order and following it ================= */
 let orderKey = ""; // stays the same if a tap has to be sent again, so it can't become two orders
-/* a chime and a system notification when the order moves on while the customer is away from the page */
+/* a chime if the café cancels a fresh order while the customer is away from the page. With no order tracking,
+   placing an order no longer asks for notifications; a browser that already allows them still hears about a cancellation. */
 let sound;
-function readyAlerts() { // runs inside the "Place order" tap, which browsers require for sound and for asking
+function readyAlerts() { // runs inside the "Place order" tap, which browsers require before a page may play sound
   try { sound ||= new (window.AudioContext || window.webkitAudioContext)(); sound.resume(); } catch {}
-  try {
-    if (!("Notification" in window)) return;
-    const asked = Notification.permission === "default" ? Notification.requestPermission() : Promise.resolve(Notification.permission);
-    asked.then((p) => { if (p !== "granted") return; if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); listenForPush(); }).catch(() => {});
-  } catch {}
 }
 /* web push: the server can reach this browser even after the site is closed */
 async function pushSub() {
@@ -607,8 +633,7 @@ function chime() { // a bright two-note bell, "ding-dong"
     });
   });
 }
-/* a system notification (and chime) the moment the customer leaves the site with an order on its way */
-const OPEN_FOR = 20 * 60 * 1000; // an order counts as on its way for 20 minutes after it's placed
+/* a system notification (and chime) if the café has to cancel a fresh order while the customer is away from the site */
 async function notify(title, body, tag, step, image) {
   const opts = { body, image, icon: "/images/logo-192.png", badge: "/images/logo-192.png", tag, renotify: true, vibrate: [90, 50, 90, 50, 200], data: { url: "/orders.html#order", step } };
   try { // phones only allow notifications through the service worker
@@ -617,9 +642,9 @@ async function notify(title, body, tag, step, image) {
   } catch {}
   try { const n = new Notification(title, opts); n.onclick = () => { window.focus(); n.close(); }; } catch {}
 }
-function tellAway() { // once per step of each open order, while the customer is away from the page
+function tellAway() { // only a cancellation is news now (there's no order tracking), while the customer is away from the page
   const o = state.order;
-  if (!document.hidden || !o || !ORDER_NEWS[o.status] || Date.now() - new Date(o.placedAt) > OPEN_FOR) return;
+  if (!document.hidden || !o || o.status !== "cancelled" || !ORDER_NEWS[o.status] || Date.now() - new Date(o.placedAt) > OPEN_FOR) return;
   const key = "told-" + o.id;
   if (localStorage.getItem(key) === o.status) return;
   localStorage.setItem(key, o.status);
@@ -632,12 +657,21 @@ function tellAway() { // once per step of each open order, while the customer is
 const photoFor = (o) => { const m = o.items.map((i) => findItem(i.id)).find((m) => m && !m.dish); return m ? (/^https:\/\//.test(m.img) ? m.img : "/images/" + m.img) : undefined; };
 document.addEventListener("visibilitychange", tellAway);
 addEventListener("pagehide", tellAway);
+/* the menu and its stock as they are now (kept as they were if it can't be read) */
+const freshStock = () => api("menu").then((answer) => applyMenu(answer.menu)).catch(() => {});
 async function place() {
   readyAlerts();
   orderKey ||= crypto.getRandomValues(new Uint32Array(4)).join("-");
   let done;
-  try { done = await call("orders", { table: state.table, items: lines().map(({ id, qty }) => ({ id, qty })), key: orderKey }); }
+  const pass = tablePass(), tableKey = pass?.table === state.table ? pass.key : undefined; // the code from the table's QR
+  try { done = await call("orders", { table: state.table, tableKey, items: lines().map(({ id, qty }) => ({ id, qty })), key: orderKey }); }
   catch (e) {
+    if (e.status === 403) { // website ordering was just switched off, or this QR code has changed: the menu becomes look-only
+      orderKey = "";
+      if (tableKey) saveTablePass(null);
+      await api("menu").then((answer) => applyMenu(answer.menu)).catch(() => {});
+      readTable(); go("menu");
+    }
     if (e.status === 409) { // not enough stock (someone ordered it first): show the stock as it is now, then the message
       orderKey = "";
       await api("menu").then((answer) => applyMenu(answer.menu)).catch(() => {});
@@ -648,13 +682,14 @@ async function place() {
   orderKey = "";
   state.order = done.order; state.user = done.user;
   state.cart = {}; saveCart(state.cart);
+  if (state.order.spin) await freshStock(); // this order may have used up a treat on the wheel
   go("status");
 }
 async function loadOrders() {
   const r = await call("orders");
   state.user = r.user; state.orders = r.orders;
   const id = state.order?.id;
-  state.order = r.orders.find((o) => o.id === id) || r.orders.find((o) => ["placed", "preparing", "ready"].includes(o.status) || (o.spin && !o.prize)) || null;
+  state.order = r.orders.find((o) => o.id === id) || r.orders.find(isFresh) || null;
 }
 async function refresh() {
   if (state.spinning) return;
@@ -667,7 +702,7 @@ async function refresh() {
   if (state.view === "menu") {
     const bar = $(".track");
     if (bar) bar.outerHTML = trackBar();
-    toast(`Order #${state.order.number}: ${(NOW[state.order.status] || "Served").toLowerCase()}`);
+    if (state.order.status === "cancelled") toast(`Order #${state.order.number} was cancelled by the café. You won't be charged for it.`);
   }
 }
 
@@ -677,6 +712,10 @@ async function spin() {
   state.spinning = true;
   let won;
   try { won = (await call("spin", { orderId: id })).order; } catch (e) { state.spinning = false; return toast(e.message); }
+  if ($(".wheel") && !JSON.parse($(".wheel").dataset.prizes).includes(won.prize)) { // a treat ran out while this page was open: draw the wheel as it is now
+    await freshStock();
+    if ($(".wheel")) $(".wheel").outerHTML = wheel();
+  }
   const shown = JSON.parse($(".wheel")?.dataset.prizes || "[]"), SLICE = 360 / (shown.length || 1); // the treats on the wheel on screen
   const turn = $("#wheelTurn"), i = shown.indexOf(won.prize), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (turn && i >= 0 && !calm) {
@@ -777,7 +816,21 @@ addEventListener("pageshow", (e) => { if (e.persisted) { state.cart = getCart();
 /* ================= Start ================= */
 function readTable() {
   const n = Number(new URLSearchParams(location.search).get("table"));
-  state.table = isTable(n) ? n : remembered(); // a removed table's old link falls back to choosing a table
+  // website ordering off: only the table whose QR was scanned in this tab
+  state.table = !WEB_ORDERING ? tablePass()?.table || 0 : isTable(n) ? n : remembered(); // a removed table's old link falls back to choosing a table
+}
+/* A table's QR sticker opens orders.html?table=10&key=…: the table and its code are kept until this tab is closed,
+   and the code leaves the address bar. With website ordering off, the server checks the code first. */
+async function readTableQr() {
+  const url = new URL(location.href), table = Number(url.searchParams.get("table")), key = (url.searchParams.get("key") || "").slice(0, 40);
+  if (!url.searchParams.has("key")) return;
+  url.searchParams.delete("key");
+  history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+  if (!isTable(table) || !key) return;
+  saveTablePass({ table, key });
+  if (WEB_ORDERING) return;
+  try { await call("table-pass", { table, tableKey: key }); }
+  catch (e) { if (e.status === 400 || e.status === 403) { saveTablePass(null); toast(e.message); } } // the server can't be reached: it checks again on the order
 }
 /* the table picked earlier in this tab, so the cart still knows it after a visit to the home page */
 function remember(n) { try { sessionStorage.setItem("kaapi-table", n); } catch {} }
@@ -788,6 +841,7 @@ let retrying;
 async function start() {
   await loadMenu();        // the menu, prices and table count from Supabase
   state.cart = getCart();  // drops anything that is no longer on the menu
+  await readTableQr();
   readTable();
   state.cat = new URLSearchParams(location.search).get("cat") || "";
   try {
@@ -802,7 +856,7 @@ async function start() {
     retrying = setTimeout(start, 4000);
     return;
   }
-  go(fromHash() || (!state.user ? "login" : state.table ? "menu" : "tables"), false);
+  go(fromHash() || (!canOrderHere() ? "menu" : !state.user ? "login" : state.table ? "menu" : "tables"), false);
   history.replaceState({ view: state.view }, "");
 }
 start();

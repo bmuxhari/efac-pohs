@@ -47,4 +47,25 @@ const { error: cancelError } = await supabase.rpc("cancel_order", { p_order_id: 
 const { error: cancelColumnsError } = await supabase.from("orders").select("cancel_reason, cancelled_by_name").limit(1);
 if (/not_allowed|permission denied for function cancel_order/.test(cancelError?.message || "") && !cancelColumnsError) console.log("  ✓ cancel_order: ready (owner and managers only)");
 else fail(`Cancelling orders isn't set up yet (${cancelError?.message || cancelColumnsError?.message || "no answer"}). Run supabase/migrations/014_order-cancel.sql in the Supabase SQL Editor.`);
+// Staff, roles, settings and refunds (024_staff-settings-refunds.sql): read one row of each; nothing changes
+const checks015 = await Promise.all([
+  supabase.from("role_page_access").select("role, page, can_see").limit(1),
+  supabase.from("order_complaints").select("id, status, refunded_amount").limit(1),
+  supabase.from("kitchen_pin").select("id").limit(1),
+  supabase.from("cafe_settings").select("cafe_name, cafe_phone, cafe_address, maps_link").limit(1),
+  supabase.from("staff_members").select("phone").limit(1),
+]);
+const error024 = checks015.find((result) => result.error)?.error;
+if (!error024) console.log("  ✓ staff, roles, café details, kitchen PIN and refunds: ready");
+else fail(`Staff, roles, settings and refunds aren't set up yet (${error024.message}). Run supabase/migrations/024_staff-settings-refunds.sql in the Supabase SQL Editor.`);
+// New / seen orders (025_order-seen.sql): the server isn't staff, so mark_order_seen refuses it; nothing changes
+const { error: seenError } = await supabase.rpc("mark_order_seen", { p_order_id: "00000000-0000-0000-0000-000000000000" });
+const { error: seenColumnsError } = await supabase.from("orders").select("seen_at, seen_by_name").limit(1);
+if (/not_allowed|permission denied for function mark_order_seen/.test(seenError?.message || "") && !seenColumnsError) console.log("  ✓ new-order marks (seen): ready");
+else fail(`New-order marks aren't set up yet (${seenError?.message || seenColumnsError?.message || "no answer"}). Run supabase/migrations/025_order-seen.sql in the Supabase SQL Editor.`);
+// QR sticker text (026_qr-sticker-note.sql): the server isn't the owner, so save_sticker_note refuses it; nothing changes
+const { error: noteError } = await supabase.rpc("save_sticker_note", { p_note: "check only" });
+const { error: noteColumnError } = await supabase.from("cafe_settings").select("sticker_note").limit(1);
+if (/not_allowed|permission denied for function save_sticker_note/.test(noteError?.message || "") && !noteColumnError) console.log("  ✓ QR sticker text: ready");
+else fail(`The QR sticker text isn't set up yet (${noteError?.message || noteColumnError?.message || "no answer"}). Run supabase/migrations/026_qr-sticker-note.sql in the Supabase SQL Editor.`);
 console.log("\n  All good.\n");

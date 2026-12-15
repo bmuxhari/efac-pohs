@@ -304,19 +304,14 @@
 .who { display: flex; align-items: center; gap: 1.1rem; }
 .who > span { width: 64px; height: 64px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--green); color: #fff; font-size: 1.6rem; font-weight: 800; }
 .who div { min-width: 0; overflow-wrap: anywhere; }
-.card h2 + .track-list { margin-top: 1rem; }
-.track-list { list-style: none; display: grid; }
-.track-list li { display: grid; grid-template-columns: 22px 1fr; gap: 1rem; position: relative; min-height: 62px; color: #686c61; }
-.track-list li:last-child { min-height: 0; }
-.track-list i { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--sage); background: var(--cream-2); z-index: 1; }
-.track-list li:not(:last-child)::after { content: ""; position: absolute; left: 10px; top: 22px; bottom: 0; width: 2px; background: var(--sage-2); }
-.track-list .done i { background: var(--green); border-color: var(--green); }
-.track-list li.done:not(:last-child)::after { background: var(--green); }
-.track-list .now i { border-color: var(--orange); background: var(--orange); animation: nowPulse 2s ease-out infinite; }
-.track-list .now b, .track-list .done b { color: var(--ink); }
-.track-list b, .track-list small { display: block; }
-.track-list small { font-size: .88rem; }
-@keyframes nowPulse { 0% { box-shadow: 0 0 0 0 rgba(226, 118, 58, .5); } 70%, 100% { box-shadow: 0 0 0 12px rgba(226, 118, 58, 0); } }
+/* "Order placed": a green tick, the token (order number) and the bill below. No tracking after this. */
+.placed { display: grid; justify-items: center; text-align: center; gap: .35rem; }
+.placed__tick { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--green); color: #fff; animation: placedPop .45s cubic-bezier(.2, 1.4, .4, 1) both; }
+.placed__tick svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.placed__token { padding: .3rem 1rem; border-radius: 99px; background: var(--sage-2); color: var(--ink); font-size: 1.05rem; }
+.placed__token b { font-size: 1.25rem; }
+@keyframes placedPop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .placed__tick { animation: none; } }
 
 /* order status */
 .won { text-align: center; font-weight: 700; color: var(--ink); font-size: 1.1rem; }
@@ -533,8 +528,6 @@
 .past__sum { display: grid; justify-items: end; gap: .2rem; flex: none; }
 .past__sum b { color: var(--ink); font-size: .95rem; line-height: 1.3; font-variant-numeric: tabular-nums; }
 .past__tag { padding: .12rem .55rem; border-radius: 99px; background: #dfe8da; color: #2f4a35; font-size: .7rem; font-weight: 700; white-space: nowrap; }
-.past__tag--preparing { background: #fbe0cb; color: #8f3d15; }
-.past__tag--ready { background: var(--green); color: #fff; }
 .past__tag--off { background: #f3dcd5; color: #94371f; }
 .past--off .past__img { opacity: .5; }
 .past--off .past__sum b { font-weight: 500; text-decoration: line-through; color: #666b60; }
@@ -609,6 +602,10 @@
 .mhead h1 { color: #fff; font-size: clamp(1.6rem, 2.6vw, 1.9rem); line-height: 1; letter-spacing: -.035em; }
 .mhead__top p { margin-top: .3rem; font-size: .84rem; opacity: .85; }
 .mhead__change { flex: none; display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .95rem .45rem .75rem; border: 1px solid rgba(233, 192, 143, .45); border-radius: 999px; background: rgba(255, 255, 255, .06); color: #f3dcc0; font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer; transition: background .25s, border-color .25s, transform .3s var(--ease); }
+/* website ordering off, no table QR scanned: says how to order (orders.js) */
+.mhead__top .menu-scan-qr-note { margin-top: .6rem; font-weight: 700; color: #fff; opacity: 1; }
+.mhead .mhead__grid--solo { grid-template-columns: 1fr; }
+@media (min-width: 601px) { .mhead__grid--solo .deals { flex-direction: row; } .mhead__grid--solo .deals li { padding: 0 0 0 1rem; border-top: 0; border-left: 1px solid rgba(255, 255, 255, .07); } .mhead__grid--solo .deals li:first-child { padding-left: 0; border-left: 0; } }
 .mhead__change svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .mhead__grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: .8rem; }
 

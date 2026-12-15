@@ -3,6 +3,8 @@
 import { AdminRequestError, adminRead, adminSave, explainSupabaseError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import { startOfDay } from "../sample-data/sampleCafeHistory";
 import { readOrders, type LiveOrder } from "../live-orders/useLiveOrders";
+import { setTableQrKeys } from "./tableQrCodes";
+import { DEFAULT_STICKER_NOTE } from "./tableStickerNote";
 
 export type TablesData = {
   orders: LiveOrder[];                      // today's orders, oldest first
@@ -10,22 +12,24 @@ export type TablesData = {
   removedTables: number[];                  // numbers taken out (010_removed-tables.sql); the rest of 1 to tableCount are in use
   canRemoveAnyTable: boolean;               // false until 010_removed-tables.sql has been run: then only the last table can go
   clearedAt: Record<number, number>;        // table number → when it was last cleared
+  stickerNote: string;                      // the offers printed on the QR stickers (Settings; 026_qr-sticker-note.sql), "" for none
 };
 
-export type TableState = "free" | "ordering" | "eating";
+export type TableState = "free" | "in-use";
 export type TableSummary = { number: number; state: TableState; orders: LiveOrder[]; guests: string; total: number; seatedAt: number | null };
 
 /* the tables in use: 1 to tableCount, less the removed ones */
 export const tableNumbersInUse = ({ tableCount, removedTables }: Pick<TablesData, "tableCount" | "removedTables">) =>
   Array.from({ length: tableCount }, (_, index) => index + 1).filter((number) => !removedTables.includes(number));
 
-/* Every table in use: its orders since it was last cleared, and whether it's free,
-   waiting for food (an order not served yet) or eating (all served) */
-export function summariseTables(data: TablesData): TableSummary[] {
+/* Every table in use: its orders since it was last cleared, and whether it's free or in use.
+   Orders have no served step any more, so a table is in use from its first order until everyone there has paid
+   (Supabase clears it then) or staff clear it. */
+export function summariseTables(data: Pick<TablesData, "orders" | "clearedAt" | "tableCount" | "removedTables">): TableSummary[] {
   const { orders, clearedAt } = data;
   return tableNumbersInUse(data).map((number) => {
     const tableOrders = orders.filter((order) => order.table === number && order.placedAt > (clearedAt[number] ?? 0));
-    const state: TableState = tableOrders.length === 0 ? "free" : tableOrders.some((order) => order.status !== "served") ? "ordering" : "eating";
+    const state: TableState = tableOrders.length === 0 ? "free" : "in-use";
     return {
       number, state, orders: tableOrders,
       guests: [...new Set(tableOrders.map((order) => order.customerName))].join(", "),
@@ -40,18 +44,22 @@ type ClearingRow ={ table_number: number; cleared_at: string };
 export async function readTables(): Promise<TablesData> {
   const supabase = needAdminSupabase();
   const todayStart = new Date(startOfDay(Date.now())).toISOString();
-  const [orders, clearings, settings] = await Promise.all([
+  const [orders, clearings, settings, qrKeys] = await Promise.all([
     readOrders((query) => query.gte("placed_at", todayStart)),
     readClearings(),
     adminRead(supabase.from("cafe_settings").select("*").maybeSingle()), // every column: removed_tables may not exist yet
+    readTableQrKeys(),
   ]);
-  const row = settings as { table_count: number; removed_tables?: number[] } | null;
+  setTableQrKeys(qrKeys); // the QR links and stickers carry each table's code
+  const row = settings as { table_count: number; removed_tables?: number[]; sticker_note?: string | null } | null;
   return {
     orders,
     tableCount: row?.table_count ?? 0,
     removedTables: row?.removed_tables ?? [],
     canRemoveAnyTable: Array.isArray(row?.removed_tables),
     clearedAt: Object.fromEntries(clearings.map((row) => [row.table_number, Date.parse(row.cleared_at)])),
+    // before 026 is run the column isn't there: print the agreed wording; once it is, what the owner saved ("" for none)
+    stickerNote: row && "sticker_note" in row ? row.sticker_note ?? "" : DEFAULT_STICKER_NOTE,
   };
 }
 
@@ -65,6 +73,16 @@ async function readClearings(): Promise<ClearingRow[]> {
       : explainSupabaseError(error));
   }
   return data as ClearingRow[];
+}
+
+/* each table's secret code for its QR link (027_qr-ordering.sql); none until that migration has been run */
+async function readTableQrKeys(): Promise<Record<number, string>> {
+  const { data, error } = await needAdminSupabase().from("table_qr_keys").select("table_number, qr_key");
+  if (error) {
+    if (error.code === "PGRST205" || error.code === "42P01") return {};
+    throw new AdminRequestError(explainSupabaseError(error));
+  }
+  return Object.fromEntries((data as { table_number: number; qr_key: string }[]).map((row) => [row.table_number, row.qr_key]));
 }
 
 /* Adding or removing tables. Each table's ordering link and QR code come from its number, so a new table gets them

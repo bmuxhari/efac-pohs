@@ -2,7 +2,7 @@
    guests leave, and each table's ordering link (orders.html?table=N), which goes on the QR sticker.
    Fetched again every 10 seconds, so a new order or another device clearing a table shows up by itself. */
 import { useEffect, useState } from "react";
-import { Armchair, Copy, ExternalLink, Hourglass, Link2, Plus, Printer, QrCode, ReceiptIndianRupee, Trash2, Utensils, type LucideIcon } from "lucide-react";
+import { Armchair, Copy, ExternalLink, Link2, Plus, Printer, QrCode, ReceiptIndianRupee, ReceiptText, Trash2, type LucideIcon } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
@@ -11,6 +11,7 @@ import { AdminButton } from "../components/AdminButton";
 import { AdminModal, FormField, formInputClass } from "../components/AdminModal";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { DataTable } from "../components/DataTable";
+import { CustomerNameList } from "../components/CustomerName";
 import { useAdminToast } from "../components/useAdminToast";
 import { PageHeaderActions } from "../layout/PageHeaderActions";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
@@ -27,10 +28,9 @@ type TableFilterKey = "all" | "in-use" | "free";
 
 const TABLE_STATE_TEXT: Record<TableState, { label: string; tone: "grey" | "orange" | "sage" }> = {
   free: { label: "Free", tone: "grey" },
-  ordering: { label: "Waiting for food", tone: "orange" },
-  eating: { label: "Eating", tone: "sage" },
+  "in-use": { label: "In use", tone: "orange" },
 };
-const STEP_TEXT = { placed: "New", preparing: "Preparing", ready: "Ready", served: "Served" };
+const clockTime = (time: number) => new Date(time).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 
 /* the buttons in one cell of the ordering-links table (QR, Download, Link or Remove) */
 type LinkAction = { label: string; title: string; Icon: LucideIcon; onClick: () => void; isRemove?: boolean };
@@ -157,7 +157,7 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
   }
   // QR codes open in a new tab: "print" is the A4 sticker sheet (Save as PDF), "view" is one large QR to test with a phone
   function showQr(tableNumbers: number[], mode: "print" | "view") {
-    if (!openTableQr(tableNumbers, mode)) showToast("Your browser blocked the new tab. Allow pop-ups for this site and try again.");
+    if (!openTableQr(tableNumbers, mode, data.stickerNote)) showToast("Your browser blocked the new tab. Allow pop-ups for this site and try again.");
   }
 
   return (
@@ -169,11 +169,8 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
 
       <StatCardRow>
         <StatCard label="Tables in use" value={`${tablesInUse.length} of ${TABLES}`} Icon={Armchair} note={`${TABLES - tablesInUse.length} free right now`} />
-        <StatCard
-          label="Waiting for food" value={tables.filter((table) => table.state === "ordering").length} Icon={Hourglass}
-          isHighlighted={tables.some((table) => table.state === "ordering")} note="Orders not served yet"
-        />
-        <StatCard label="Eating" value={tables.filter((table) => table.state === "eating").length} Icon={Utensils} note="All their orders are served" />
+        <StatCard label="Free tables" value={TABLES - tablesInUse.length} Icon={Armchair} note="Ready for the next guests" />
+        <StatCard label="Orders at tables now" value={tablesInUse.reduce((sum, table) => sum + table.orders.length, 0)} Icon={ReceiptText} note="Since each table was last cleared" />
         <StatCard label="Ordered at tables now" value={rupees(tablesInUse.reduce((sum, table) => sum + table.total, 0))} Icon={ReceiptIndianRupee} note="Since each table was last cleared" />
       </StatCardRow>
 
@@ -181,7 +178,7 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
 
       <SectionCard
         title="Tables right now"
-        subtitle="A table is in use from its first order of the day until you clear it."
+        subtitle="A table is in use from its first order until everyone there has paid, or until you clear it."
         tools={
           <FilterPills
             groupLabel="Show tables"
@@ -218,12 +215,12 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
                   <p className={styles["table-card-free-text"]}>Ready for the next guests.</p>
                 ) : (
                   <>
-                    <p className={styles["table-card-guests"]}>{table.guests}</p>
+                    <p className={styles["table-card-guests"]}><CustomerNameList people={table.orders} /></p>
                     <ul className={styles["table-card-order-list"]}>
                       {table.orders.map((order) => (
                         <li key={order.id}>
                           <span>#{order.number}</span>
-                          <span className={styles["table-card-order-step"]}>{STEP_TEXT[order.status]}</span>
+                          <span className={styles["table-card-order-step"]}>{clockTime(order.placedAt)}</span>
                           <span className={styles["table-card-order-total"]}>{rupees(order.total)}</span>
                         </li>
                       ))}
@@ -289,14 +286,10 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
             </>
           }
         >
-          {tableToClear.state === "ordering" ? (
-            <p className={styles["clear-table-warning"]}>
-              {tableToClear.orders.filter((order) => order.status !== "served").length} of this table's orders are not served yet.
-              They stay on Live orders, but the table will show as free.
-            </p>
-          ) : (
-            <p>All {tableToClear.orders.length} orders at this table are served.</p>
-          )}
+          <p>
+            This table has {tableToClear.orders.length} {tableToClear.orders.length === 1 ? "order" : "orders"} ({rupees(tableToClear.total)}).
+            They stay on Live orders and Payments; only the table shows as free.
+          </p>
         </AdminModal>
       )}
       {isAddingTables && (

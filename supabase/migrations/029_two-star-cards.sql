@@ -1,6 +1,6 @@
 -- Kaapi: separate loyalty stars for desserts and beverages, and all of today's offer amounts.
--- Run in Supabase > SQL Editor, after 020_dessert-stars.sql. It takes the place of 022, 023 and 024: there is no need to
--- run those (it is fine if you did). Put the new website live first. Running this again is safe, but it sets the amounts back to these.
+-- Run in Supabase > SQL Editor, after 028_wheel-treat-stock.sql. It takes the place of 022 and 023: there is no need to
+-- run those two (it is fine if you did). Put the new website live first. Running this again is safe, but it sets the amounts back to these.
 --
 --   One star per order:  ₹499 or more earns a dessert star; ₹999 or more earns a beverage star instead.
 --   Five of a kind in a month, on the next order:

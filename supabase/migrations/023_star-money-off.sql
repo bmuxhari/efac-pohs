@@ -5,8 +5,8 @@
 --   Free treat: 5 stars in a month = a free treat waiting (customers.rewards). On the next order of ₹499 or more:
 --               a bill under ₹999 gets a brownie, cookie or croissant free; ₹999 or more gets any one beverage free.
 --               (cafe_settings.drink_min_order now holds that ₹999.)
---   Money off:  from ₹1,999 that order gets 25% off, from ₹3,999 50% off, and a spin of the wheel, instead of a
---               free item and the normal 5% / 10%. The free item, or the money off, uses the treat up.
+--   Money off:  that order also gets 25% off from ₹1,999, 50% off from ₹3,999, in place of the normal
+--               5% (from ₹1,000) / 10% (from ₹2,000). The free item, or the money off, uses the treat up.
 --   Free drinks already waiting become free treats.
 
 begin;
