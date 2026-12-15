@@ -1,0 +1,18 @@
+/* What the top of Live orders shows, read every few seconds: how many orders are new (nobody has opened them yet),
+   today's orders and sales, and how many tables are in use: from a table's first order until everyone there has paid
+   or staff clear it (Tables page). */
+import { readTables, summariseTables } from "../tables/useTablesData";
+import { readNewOrderCount, readTodayLiveOrders, type LiveOrder } from "./useLiveOrders";
+
+export type LiveToday = { newCount: number; orders: LiveOrder[]; tablesInUse: number; tables: number[] };
+
+export async function readLiveToday(): Promise<LiveToday> {
+  const newCount = await readNewOrderCount(); // first, so a missing 024_order-seen.sql is told plainly
+  const [orders, tableData] = await Promise.all([readTodayLiveOrders(), readTables()]);
+  const summaries = summariseTables({ ...tableData, orders });
+  return {
+    newCount, orders,
+    tablesInUse: summaries.filter((table) => table.state !== "free").length,
+    tables: summaries.map((table) => table.number),
+  };
+}

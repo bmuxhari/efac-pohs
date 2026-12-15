@@ -14,6 +14,7 @@ export type HistoryOrder = {
   table: number;
   customerPhone: string;
   customerName: string;
+  isInactiveCustomer?: boolean; // real bills: the customer has since deleted their account (the name stays)
   items: HistoryOrderItem[];
   subtotal: number;
   freeDrinkName?: string | null; // real bills: the drink that came off with drink stars

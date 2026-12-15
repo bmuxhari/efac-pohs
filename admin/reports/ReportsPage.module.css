@@ -6,24 +6,20 @@
 /* The connection dropped: what's on screen may be old */
 .reports-stale-note { margin-bottom: var(--space-16); padding: var(--space-12) var(--space-16); border-radius: 14px; background: var(--admin-orange-pale); color: #6b3c12; font-size: var(--text-body-size); }
 
-/* Sales by order and Top customers */
+/* Top customers */
 .customer-cell { display: grid; }
 .customer-cell small { font-size: var(--text-small-size); color: var(--admin-text-muted); font-variant-numeric: tabular-nums; }
-.phone-text { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.items-text { color: var(--admin-text-body); }
-.deleted-customer { color: var(--admin-text-muted); font-style: italic; }
-.not-paid-text { color: var(--admin-text-muted); white-space: nowrap; }
-.row-icon-button { padding-inline: var(--space-8); }
-.cancelled-total { color: var(--admin-text-muted); }
-.cancelled-cell { display: inline-grid; justify-items: center; gap: var(--space-4); max-width: 220px; color: var(--admin-red); }
-.cancelled-cell small { font-size: var(--text-small-size); color: var(--admin-text-muted); text-align: center; line-height: 1.3; }
+.refunds-summary { display: grid; grid-template-columns: minmax(180px, 1fr) 2fr; gap: var(--space-24); align-items: start; }
+.refunds-total { display: grid; gap: var(--space-4); }
+.refunds-total b { font-family: var(--font-heading); font-size: var(--text-card-number-size); color: var(--admin-text-dark); font-variant-numeric: tabular-nums; }
+.refunds-total span, .refunds-none { color: var(--admin-text-muted); font-size: var(--text-body-size); }
+@media (max-width: 720px) { .refunds-summary { grid-template-columns: 1fr; gap: var(--space-12); } }
 
 /* the dates being shown, and the From / To calendar for Custom dates */
 .report-period-label { font-size: var(--text-body-size); color: var(--admin-text-muted); }
 .report-period-label b { color: var(--admin-text-dark); }
 /* new dates are loading: the old numbers fade until the new ones arrive */
 .reports-loading { opacity: .45; pointer-events: none; transition: opacity .2s; }
-.show-more-row { display: flex; justify-content: center; margin-top: var(--space-20); }
 
 @media (max-width: 1100px) { .report-chart-grid { grid-template-columns: 1fr; } }
 @media (max-width: 720px) { .customer-cell { gap: var(--space-4); } }

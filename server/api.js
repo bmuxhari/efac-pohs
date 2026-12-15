@@ -14,6 +14,9 @@ const MIN = 60_000, DAY = 24 * 60 * MIN;
 const MENU_LIFE = 30_000; // a menu change in Supabase reaches the site within 30 seconds
 const OTP_LIFE = 5 * MIN, RESEND_WAIT = 30_000, SESSION_LIFE = 30 * DAY;
 const FLOW = ["placed", "preparing", "ready", "served"];
+/* midnight at the café (India, UTC+5:30), whatever time zone the server runs in (Vercel runs in UTC) */
+const IST = 330 * 60_000;
+const cafeDayStart = (now = Date.now()) => new Date(Math.floor((now + IST) / 86_400_000) * 86_400_000 - IST);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
@@ -147,8 +150,8 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     }
   }
 
-  /* Open orders move on only when staff move them, in the admin panel or on the kitchen screen; nothing moves by the clock.
-     The customer gets a notification for "being prepared" and for "ready" each time staff make that step.
+  /* Orders no longer move through steps: once placed they stay "placed" (the admin marks them seen, see 024_order-seen.sql).
+     The only news a customer still gets is a cancellation by the café; the "preparing"/"ready" lines below stay for old rows.
      notified_status (012_order-news.sql) remembers which step the customer last heard about, so each step is told once,
      however many copies of the server look at the same moment.
      Vercel keeps no server running between requests, so this runs whenever something asks: a customer's page checking their
@@ -283,11 +286,48 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     if (!row || !same(row.qr_key, key)) throw new Fail(403, "This QR code isn't working any more. Please scan the QR code on your table, or ask our staff.");
   }
 
-  function needPin(req) {
-    if (!pin) throw new Fail(503, "Set KITCHEN_PIN on the server first.");
+  /* The admin's own Supabase login (sent as "Authorization: Bearer …"), checked here: only an active owner may
+     manage staff. Returns the owner's Supabase user. */
+  async function needOwner(req) {
+    const token = /^Bearer (\S+)$/.exec(req.headers.authorization || "")?.[1];
+    if (!token) throw new Fail(401, "Please log in again.");
+    const { data, error } = await db().auth.getUser(token);
+    if (error || !data?.user) throw new Fail(401, "Please log in again.");
+    const me = must(await db().from("staff_members").select("role, is_active").eq("user_id", data.user.id).maybeSingle(), "read staff");
+    if (me?.role !== "owner" || !me.is_active) throw new Fail(403, "Only the owner can do this.");
+    return data.user;
+  }
+  // every Supabase login, by id (a café has a handful, so one page of 1000 is plenty)
+  async function allLogins() {
+    const { data, error } = await db().auth.admin.listUsers({ page: 1, perPage: 1000 });
+    if (error) { console.error("[kaapi] Supabase (list logins):", error.message); throw new Fail(503, "We can't reach the café's system right now. Please try again in a minute."); }
+    return new Map(data.users.map((u) => [u.id, u]));
+  }
+  // where the invite and password emails send people: the admin page of the site the owner is using
+  function adminAddress(req) {
+    const origin = String(req.headers.origin || "");
+    const base = /^https?:\/\/[\w.-]+(:\d+)?$/.test(origin) ? origin : env.SITE_URL || "https://efac-pohs.vercel.app";
+    return `${base.replace(/\/$/, "")}/admin.html`;
+  }
+
+  /* The kitchen PIN: the one the owner saved in Settings (kitchen_pin, 023_staff-settings-refunds.sql, a salted hash
+     only this server can read), or until then KITCHEN_PIN from the server settings. Read again every 30 seconds. */
+  let savedPin = { at: 0, row: null };
+  async function readSavedPin() {
+    if (Date.now() - savedPin.at < 30_000) return savedPin.row;
+    const { data, error } = await db().from("kitchen_pin").select("salt, pin_hash").maybeSingle();
+    if (error && !/kitchen_pin/.test(error.message)) console.error("[kaapi] Supabase (read kitchen PIN):", error.message);
+    savedPin = { at: Date.now(), row: error ? null : data };
+    return savedPin.row;
+  }
+  async function needPin(req) {
+    const saved = hasSupabase() ? await readSavedPin() : null;
+    if (!saved && !pin) throw new Fail(503, "Set KITCHEN_PIN on the server first.");
     const key = "pin" + clientIp(req);
     if ((hits.get(key) || []).filter((t) => Date.now() - t < 10 * MIN).length >= 10) throw new Fail(429, "Too many wrong PINs. Wait 10 minutes.");
-    if (!same(req.headers["x-kitchen-pin"] || "", pin)) {
+    const typed = String(req.headers["x-kitchen-pin"] || "");
+    const right = saved ? same(sha(saved.salt + typed), saved.pin_hash) : same(typed, pin);
+    if (!right) {
       limit(key, 10, 10 * MIN, "Too many wrong PINs. Wait 10 minutes.");
       throw new Fail(401, "Wrong PIN.");
     }
@@ -316,23 +356,91 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       return { ok: true };
     },
 
-    /* removes the account and its logins; past orders stay for the café's records as "Guest", with no customer attached.
-       Only once nothing is still open: every order served, paid and its wheel treat given (or cancelled by the café). */
+    /* removes the account and its logins; past orders stay for the café's records under the same name, with no customer attached.
+       Only once every order is paid (or cancelled by the café). Orders have no served step any more, so that isn't asked for. */
     "POST /api/account-delete": async (req, body, res) => {
       const u = await needUser(req);
-      const mine = must(await db().from("orders").select("order_number, status, paid_at, prize, prize_given")
+      const mine = must(await db().from("orders").select("order_number, paid_at")
         .eq("customer_id", u.id).not("placed_at", "is", null).neq("status", "cancelled")
         .order("placed_at", { ascending: false }), "read orders");
-      const open = mine.find((o) => o.status !== "served");
-      if (open) throw new Fail(409, `Your order #${open.order_number} hasn't been served yet. You can delete your account once it's served and paid.`);
       const unpaid = mine.find((o) => !o.paid_at);
       if (unpaid) throw new Fail(409, `Your order #${unpaid.order_number} hasn't been paid yet. Please pay at the counter, then you can delete your account.`);
-      const treat = mine.find((o) => o.prize && !o.prize_given);
-      if (treat) throw new Fail(409, `Your free ${treat.prize} from order #${treat.order_number} is still on its way. You can delete your account once it's served.`);
-      must(await db().from("orders").update({ customer_id: null, customer_name: "Guest" }).eq("customer_id", u.id), "unlink orders");
+      // the orders keep the name they were placed under; with no customer attached the admin shows it as "Inactive"
+      must(await db().from("orders").update({ customer_id: null }).eq("customer_id", u.id), "unlink orders");
       must(await db().from("customers").delete().eq("id", u.id), "delete customer"); // logins and alerts go with it (on delete cascade)
       must(await db().from("login_codes").delete().eq("phone", u.phone), "delete login code"); // their name and phone from the last login code
       res.setHeader("Set-Cookie", "kaapi=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
+      return { ok: true };
+    },
+
+    /* ---------- Staff (admin > Staff): the owner only. Logins are made and removed here because that needs the
+       secret key; the admin sends its own Supabase login so the server can check that it really is the owner. ---------- */
+    "GET /api/staff": async (req) => {
+      await needOwner(req);
+      const people = must(await db().from("staff_members").select("*").order("created_at"), "read staff");
+      const logins = await allLogins();
+      return {
+        staff: people.map((p) => {
+          const login = logins.get(p.user_id);
+          return {
+            userId: p.user_id, fullName: p.full_name, role: p.role, isActive: p.is_active, phone: p.phone ?? "",
+            email: login?.email ?? "", lastLogin: login?.last_sign_in_at ?? null,
+            invitePending: Boolean(login && !login.last_sign_in_at && !login.email_confirmed_at),
+          };
+        }),
+      };
+    },
+    "POST /api/staff-invite": async (req, body) => {
+      await needOwner(req);
+      const fullName = String(body.fullName || "").trim().slice(0, 80), email = String(body.email || "").trim().toLowerCase();
+      const role = String(body.role || ""), phone = String(body.phone || "").replace(/\D/g, "");
+      if (!fullName) throw new Fail(400, "Enter their name.");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Fail(400, "That email doesn't look right. Please check it.");
+      if (!["owner", "manager", "cashier", "kitchen"].includes(role)) throw new Fail(400, "Pick a role.");
+      if (phone && !/^[6-9]\d{9}$/.test(phone)) throw new Fail(400, "Enter a 10-digit mobile number, or leave it empty.");
+      limit("invite" + clientIp(req), 20, 60 * MIN, "Too many invites. Please wait a while.");
+      const invited = await db().auth.admin.inviteUserByEmail(email, { redirectTo: adminAddress(req), data: { full_name: fullName } });
+      let userId = invited.data?.user?.id;
+      if (invited.error) {
+        // a login with this email exists already (e.g. someone removed from the staff list before): add it back
+        if (!/already been registered|already exists/i.test(invited.error.message)) {
+          console.error("[kaapi] Supabase (invite staff):", invited.error.message);
+          throw new Fail(502, /rate limit/i.test(invited.error.message)
+            ? "Supabase has sent too many emails for now. Please try again in an hour, or set up your own email sender in Supabase."
+            : "We couldn't send the invite email. Check that email is set up in Supabase, then try again.");
+        }
+        userId = [...(await allLogins()).values()].find((login) => login.email?.toLowerCase() === email)?.id;
+        if (!userId) throw new Fail(409, "Someone already uses this email.");
+        const onStaff = must(await db().from("staff_members").select("user_id").eq("user_id", userId).maybeSingle(), "read staff");
+        if (onStaff) throw new Fail(409, "This person is already on the staff list.");
+      }
+      must(await db().from("staff_members").insert({ user_id: userId, full_name: fullName, role, phone: phone || null }), "add staff");
+      return { ok: true, invited: !invited.error };
+    },
+    // sends them an email to set a new password (also how an invite that ran out is sent again)
+    "POST /api/staff-password-email": async (req, body) => {
+      await needOwner(req);
+      const login = (await allLogins()).get(String(body.userId || ""));
+      if (!login?.email) throw new Fail(404, "That person isn't there any more.");
+      limit("invite" + clientIp(req), 20, 60 * MIN, "Too many emails. Please wait a while.");
+      const { error } = await db().auth.resetPasswordForEmail(login.email, { redirectTo: adminAddress(req) });
+      if (error) {
+        console.error("[kaapi] Supabase (password email):", error.message);
+        throw new Fail(502, "We couldn't send the email. Check that email is set up in Supabase, then try again.");
+      }
+      return { ok: true };
+    },
+    "POST /api/staff-remove": async (req, body) => {
+      const owner = await needOwner(req);
+      const userId = String(body.userId || "");
+      if (!UUID.test(userId)) throw new Fail(400, "That person isn't there any more.");
+      if (userId === owner.id) throw new Fail(400, "You can't remove yourself.");
+      const { error } = await db().auth.admin.deleteUser(userId); // their staff row and alerts go with it
+      if (error) {
+        if (/last_owner/.test(error.message)) throw new Fail(400, "The café needs at least one owner who can log in.");
+        console.error("[kaapi] Supabase (remove staff):", error.message);
+        throw new Fail(502, "We couldn't remove them. Please try again.");
+      }
       return { ok: true };
     },
 
@@ -451,14 +559,16 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       return { order: publicOrder(order) };
     },
 
+    /* the kitchen screen: today's orders (café time, India), newest first. Orders aren't moved through steps any more:
+       once placed, the kitchen makes it and staff bring it over; the screen only lists them and reprints KOTs. */
     "GET /api/kitchen": async (req) => {
-      needPin(req);
+      await needPin(req);
       await advanceOrders();
       // with KOT printing, each order also says whether its ticket has printed (007_kot-printing.sql, 008_live-server.sql)
       const orders = must(await db().from("orders").select(ORDER_COLUMNS + (kotOn ? ", kot_printed_at, kot_requested_at" : ""))
         .not("placed_at", "is", null).neq("status", "cancelled") // a cancelled order leaves the kitchen (014_order-cancel.sql)
-        .or("status.neq.served,and(prize.not.is.null,prize_given.is.false)")
-        .order("created_at", { ascending: true }), "read kitchen orders");
+        .gte("placed_at", cafeDayStart().toISOString())
+        .order("placed_at", { ascending: false }), "read kitchen orders");
       // a ticket asked for over a minute ago and still not printed: the printer (or the print helper) isn't working
       const stuck = orders.some((o) => !o.kot_printed_at && Date.now() - Date.parse(o.kot_requested_at) > MIN);
       return {
@@ -467,7 +577,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       };
     },
     "POST /api/kitchen-kot": async (req, body) => { // "Reprint KOT" on the kitchen screen: back in the print queue
-      needPin(req);
+      await needPin(req);
       const id = String(body.id || "");
       if (!kotOn) throw new Fail(400, "KOT printing isn't set up on the server.");
       const again = UUID.test(id) ? must(await db().from("orders")
@@ -475,22 +585,6 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
         .eq("id", id).not("placed_at", "is", null).neq("status", "cancelled").select("id"), "reprint KOT") : [];
       if (!again.length) throw new Fail(400, "That order isn't there any more.");
       kot.nudge();
-      return { ok: true };
-    },
-    "POST /api/kitchen": async (req, body) => {
-      needPin(req);
-      const id = String(body.id || "");
-      const o = UUID.test(id) ? must(await db().from("orders").select("status, prize, prize_given").eq("id", id).maybeSingle(), "read order") : null;
-      const i = o ? FLOW.indexOf(o.status) : -1;
-      if (o?.status === "served" && o.prize && !o.prize_given) { // they spun after the food was served
-        must(await db().from("orders").update({ prize_given: true }).eq("id", id), "give prize");
-      } else if (i < 0 || i === FLOW.length - 1) throw new Fail(400, "That order can't be moved on.");
-      else if (o.status === body.from) { // a double tap won't skip a step
-        const change = { status: FLOW[i + 1] };
-        if (change.status === "served" && o.prize) change.prize_given = body.prize === o.prize;
-        const moved = must(await db().from("orders").update(change).eq("id", id).eq("status", o.status).select(ORDER_COLUMNS + ", customer_id"), "move order on");
-        if (moved[0]) await (tracksNews ? advanceOrders(true) : pushOrder(moved[0]).catch(() => {})); // the customer hears about it straight away
-      }
       return { ok: true };
     },
   };

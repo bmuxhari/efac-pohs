@@ -1,6 +1,6 @@
 /* Dashboard, from Supabase: today at a glance — sales, orders, average bill, customers — what is happening right now,
    sales for the last 14 days, best sellers this week and today's busy hours. Fetched again every 30 seconds. */
-import { ArrowRight, BellRing, ChefHat, ConciergeBell, IndianRupee, Armchair, ReceiptText, UsersRound, Wallet } from "lucide-react";
+import { ArrowRight, BellRing, IndianRupee, Armchair, ReceiptText, UsersRound, Wallet } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { AdminButton } from "../components/AdminButton";
@@ -43,10 +43,8 @@ function DashboardView({ data, isStale }: { data: DashboardData; isStale: boolea
   const todayCustomerIds = [...new Set(todayOrders.map((order) => order.customerId).filter((id): id is string => Boolean(id)))]; // a deleted account's orders have none
   const firstTimers = todayCustomerIds.filter((id) => !returningCustomerIds.has(id));
 
-  // Right now (any day: an order left open yesterday still counts)
-  const countLive = (status: string) => orders.filter((order) => order.status === status).length;
-  const stillBeingMade = todayOrders.filter((order) => order.status !== "served").length;
-  const tablesInUse = new Set(orders.filter((order) => order.status !== "served").map((order) => order.table)).size;
+  // Right now: orders nobody has opened yet (any day), today's orders and sales, tables with guests
+  const { newCount, tablesInUse } = data;
 
   // Sales per day, last 14 days
   const dailySales = Array.from({ length: 14 }, (_, index) => {
@@ -85,7 +83,7 @@ function DashboardView({ data, isStale }: { data: DashboardData; isStale: boolea
           label="Sales today" value={rupees(todaySales)} Icon={IndianRupee}
           note={lastWeekSales ? `${salesChange >= 0 ? "▲" : "▼"} ${Math.abs(salesChange)}% vs last ${weekdayName(todayStart - 7 * DAY)} by now` : "No sales last week to compare"}
         />
-        <StatCard label="Orders today" value={todayOrders.length} Icon={ReceiptText} note={stillBeingMade ? `${stillBeingMade} still being made` : todayOrders.length ? "All served" : "No orders yet today"} />
+        <StatCard label="Orders today" value={todayOrders.length} Icon={ReceiptText} note={newCount ? `${newCount} new, not opened yet` : todayOrders.length ? "All opened" : "No orders yet today"} />
         <StatCard label="Average bill" value={rupees(todayOrders.length ? todaySales / todayOrders.length : 0)} Icon={Wallet} note="After offers and rewards" />
         <StatCard label="Customers today" value={todayCustomerIds.length} Icon={UsersRound} note={`${firstTimers.length} came for the first time`} />
       </StatCardRow>
@@ -97,12 +95,12 @@ function DashboardView({ data, isStale }: { data: DashboardData; isStale: boolea
 
         <SectionCard title="Right now">
           <ul className={styles["right-now-list"]}>
-            <li className={countLive("placed") ? styles["right-now-row-urgent"] : ""}>
-              <BellRing aria-hidden="true" strokeWidth={1.8} /><span>New orders</span><b>{countLive("placed")}</b>
+            <li className={newCount ? styles["right-now-row-urgent"] : ""}>
+              <BellRing aria-hidden="true" strokeWidth={1.8} /><span>New orders</span><b>{newCount ?? "–"}</b>
             </li>
-            <li><ChefHat aria-hidden="true" strokeWidth={1.8} /><span>Preparing</span><b>{countLive("preparing")}</b></li>
-            <li><ConciergeBell aria-hidden="true" strokeWidth={1.8} /><span>Ready to serve</span><b>{countLive("ready")}</b></li>
-            <li><Armchair aria-hidden="true" strokeWidth={1.8} /><span>Tables with an open order</span><b>{tablesInUse} of {tableCount}</b></li>
+            <li><ReceiptText aria-hidden="true" strokeWidth={1.8} /><span>Orders today</span><b>{todayOrders.length}</b></li>
+            <li><IndianRupee aria-hidden="true" strokeWidth={1.8} /><span>Sales today</span><b>{rupees(todaySales)}</b></li>
+            <li><Armchair aria-hidden="true" strokeWidth={1.8} /><span>Tables in use</span><b>{tablesInUse} of {tableCount}</b></li>
           </ul>
           <a href="#/live-orders" className={styles["right-now-link"]}>Open live orders <ArrowRight aria-hidden="true" strokeWidth={1.8} /></a>
         </SectionCard>

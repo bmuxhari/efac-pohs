@@ -5,7 +5,8 @@ import { useEffect, useState, type ComponentType } from "react";
 import { AdminLayout } from "./layout/AdminLayout";
 import { ADMIN_PAGES, type AdminPageKey } from "./layout/AdminSidebar";
 import { AdminLoginChecking, AdminLoginPage } from "./login/AdminLoginPage";
-import { StaffMemberContext, useAdminSession } from "./supabase/useAdminSession";
+import { AdminSetPasswordPage } from "./login/AdminSetPasswordPage";
+import { StaffMemberContext, canOpenPage, useAdminSession } from "./supabase/useAdminSession";
 import { DashboardPage } from "./dashboard/DashboardPage";
 import { LiveOrdersPage } from "./live-orders/LiveOrdersPage";
 import { TablesPage } from "./tables/TablesPage";
@@ -41,9 +42,13 @@ function readPageFromAddress(): AdminPageKey {
 }
 
 export function App() {
-  const { session, logIn, logOut } = useAdminSession();
+  const { session, logIn, logOut, setPassword, sendPasswordEmail } = useAdminSession();
   const isLoggedIn = session.status === "logged-in";
-  const [activePageKey, setActivePageKey] = useState<AdminPageKey>(readPageFromAddress);
+  const [askedPageKey, setActivePageKey] = useState<AdminPageKey>(readPageFromAddress);
+  // a page this person can't open (Roles & permissions) shows their first allowed page instead
+  const activePageKey = session.status === "logged-in" && !canOpenPage(session.staffMember, askedPageKey)
+    ? ADMIN_PAGES.find((page) => canOpenPage(session.staffMember, page.key))?.key ?? "live-orders"
+    : askedPageKey;
   const [searchText, setSearchText] = useState(""); // cleared when you change page
 
   useEffect(() => {
@@ -60,7 +65,8 @@ export function App() {
   }, [activePage, isLoggedIn]);
 
   if (session.status === "checking") return <AdminLoginChecking />;
-  if (session.status === "logged-out") return <AdminLoginPage onLogIn={logIn} notice={session.notice} />;
+  if (session.status === "logged-out") return <AdminLoginPage onLogIn={logIn} onForgotPassword={sendPasswordEmail} notice={session.notice} />;
+  if (session.status === "set-password") return <AdminSetPasswordPage email={session.email} onSetPassword={setPassword} onCancel={() => void logOut()} />;
   const { Page, searchPlaceholder } = PAGE_CONTENT[activePage.key];
 
   return (

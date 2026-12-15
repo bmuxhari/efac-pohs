@@ -1,22 +1,28 @@
-/* Refunds & complaints: when something goes wrong with an order (item ran out, wrong item, cold food),
-   staff write it down here, and the owner gives money back or closes it without a refund. */
+/* Refunds & complaints, from Supabase: when something goes wrong with a paid order (item ran out, wrong item,
+   cold food), the owner, a manager or a cashier writes it down here, and the owner gives money back or closes it
+   without a refund. Sales stay as billed; Reports shows the money given back on its own. */
 import { useState } from "react";
 import { CircleArrowLeft, CircleCheck, MessageSquareWarning, Plus, ReceiptText, Undo2, XCircle } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
-import { SampleDataBadge, StatusPill } from "../components/StatusPill";
+import { StatusPill } from "../components/StatusPill";
 import { DataTable } from "../components/DataTable";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { AdminButton } from "../components/AdminButton";
 import { AdminModal, FormField, ModalSection, formInputClass, formTwoColumnClass } from "../components/AdminModal";
+import { CustomerName } from "../components/CustomerName";
 import { useAdminToast } from "../components/useAdminToast";
 import { PageHeaderActions } from "../layout/PageHeaderActions";
 import { OrderBillModal } from "../payments/OrderBillModal";
+import { dayAndTime, rupees, type HistoryOrder, type PaymentMethod } from "../sample-data/sampleCafeHistory";
+import { problemMessage } from "../supabase/adminSupabaseRequests";
+import { canWriteComplaints, isOwner, useStaffMember } from "../supabase/useAdminSession";
+import { useSupabaseData } from "../supabase/useSupabaseData";
 import {
-  dayAndTime, rupees, sampleHistoryStore,
-  type ComplaintReason, type ComplaintStatus, type HistoryOrder, type PaymentMethod, type SampleComplaint,
-} from "../sample-data/sampleCafeHistory";
+  COMPLAINT_REASONS, addComplaint, closeComplaint, findOrder, readComplaints, refundComplaint, refundableLeft,
+  type Complaint, type ComplaintReason, type ComplaintStatus,
+} from "./useRefundsData";
 import styles from "./RefundsPage.module.css";
 
 type FilterKey = "all" | ComplaintStatus;
@@ -25,72 +31,74 @@ const STATUS_PILL: Record<ComplaintStatus, { label: string; tone: "orange" | "gr
   refunded: { label: "Refunded", tone: "sage" },
   closed: { label: "Closed, no refund", tone: "grey" },
 };
-const REASONS: ComplaintReason[] = ["Item ran out", "Wrong item", "Food quality", "Waited too long", "Charged twice", "Other"];
 
 export function RefundsPage({ searchText }: { searchText: string }) {
-  const { orders, complaints } = sampleHistoryStore.useValue();
+  const { state, reload } = useSupabaseData(readComplaints, 30_000);
+  if (state.status === "loading") return <p className={styles["refunds-status-message"]} role="status">Loading complaints…</p>;
+  if (state.status === "problem") {
+    return (
+      <div className={styles["refunds-status-message"]} role="alert">
+        <p>We couldn't load the complaints. {state.message}</p>
+        <AdminButton variant="secondary" onClick={() => void reload()}>Try again</AdminButton>
+      </div>
+    );
+  }
+  return <RefundsBoard complaints={state.data} reload={reload} searchText={searchText} />;
+}
+
+function RefundsBoard({ complaints, reload, searchText }: { complaints: Complaint[]; reload: () => Promise<void>; searchText: string }) {
+  const me = useStaffMember();
+  const canRefund = isOwner(me), canWrite = canWriteComplaints(me);
   const [activeFilter, setActiveFilter] = useState<FilterKey>("open");
   const [isNewComplaintOpen, setIsNewComplaintOpen] = useState(false);
-  const [complaintToRefund, setComplaintToRefund] = useState<SampleComplaint | null>(null);
-  const [complaintToClose, setComplaintToClose] = useState<SampleComplaint | null>(null);
+  const [complaintToRefund, setComplaintToRefund] = useState<Complaint | null>(null);
+  const [complaintToClose, setComplaintToClose] = useState<Complaint | null>(null);
   const [billToShow, setBillToShow] = useState<HistoryOrder | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const { toast, showToast } = useAdminToast();
 
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
   const thisMonth = complaints.filter((complaint) => complaint.createdAt >= monthStart);
-  const orderOf = (complaint: SampleComplaint) => orders.find((order) => order.number === complaint.orderNumber)!;
+  const refundedThisMonth = complaints.filter((complaint) => complaint.status === "refunded" && (complaint.resolvedAt ?? 0) >= monthStart);
   const words = searchText.trim().toLowerCase().replace(/^#/, "");
   const visibleComplaints = complaints
     .filter((complaint) => activeFilter === "all" || complaint.status === activeFilter)
-    .filter((complaint) => !words || String(complaint.orderNumber).includes(words) || complaint.customerName.toLowerCase().includes(words) || complaint.reason.toLowerCase().includes(words))
+    .filter((complaint) => !words || String(complaint.order.number).includes(words) || complaint.order.customerName.toLowerCase().includes(words) || complaint.reason.toLowerCase().includes(words))
     .sort((a, b) => b.createdAt - a.createdAt);
   const countOf = (status: ComplaintStatus) => complaints.filter((complaint) => complaint.status === status).length;
 
-  function addComplaint(complaint: SampleComplaint) {
-    sampleHistoryStore.change((history) => ({ ...history, complaints: [complaint, ...history.complaints] }));
-    setIsNewComplaintOpen(false);
-    setActiveFilter("open");
-    showToast(`Complaint for order #${complaint.orderNumber} saved`);
-  }
-  function refund(complaint: SampleComplaint, amount: number, method: PaymentMethod) {
-    sampleHistoryStore.change((history) => ({
-      ...history,
-      complaints: history.complaints.map((candidate) => (candidate.id === complaint.id ? { ...candidate, status: "refunded", refundedAmount: amount, refundMethod: method } : candidate)),
-      orders: history.orders.map((order) => {
-        if (order.number !== complaint.orderNumber) return order;
-        const refundedAmount = order.refundedAmount + amount;
-        return { ...order, refundedAmount, paymentStatus: refundedAmount >= order.total ? "refunded" : order.paymentStatus };
-      }),
-    }));
-    setComplaintToRefund(null);
-    showToast(`${rupees(amount)} refunded to ${complaint.customerName} by ${method}`);
-  }
-  function close(complaint: SampleComplaint, closeNote: string) {
-    sampleHistoryStore.change((history) => ({
-      ...history,
-      complaints: history.complaints.map((candidate) => (candidate.id === complaint.id ? { ...candidate, status: "closed", closeNote } : candidate)),
-    }));
-    setComplaintToClose(null);
-    showToast(`Complaint for order #${complaint.orderNumber} closed`);
+  // every change: save, say how it went, then read the list again
+  async function run(work: () => Promise<string>, after: () => void) {
+    setIsSaving(true);
+    try {
+      showToast(await work());
+      after();
+    } catch (problem) {
+      showToast(problemMessage(problem), "error");
+    } finally {
+      setIsSaving(false);
+      await reload();
+    }
   }
 
   return (
     <>
-      <PageHeaderActions>
-        <AdminButton Icon={Plus} onClick={() => setIsNewComplaintOpen(true)}>New complaint</AdminButton>
-      </PageHeaderActions>
+      {canWrite && (
+        <PageHeaderActions>
+          <AdminButton Icon={Plus} onClick={() => setIsNewComplaintOpen(true)}>New complaint</AdminButton>
+        </PageHeaderActions>
+      )}
 
       <StatCardRow>
         <StatCard label="Open complaints" value={countOf("open")} Icon={MessageSquareWarning} isHighlighted={countOf("open") > 0} note={countOf("open") ? "Waiting for the owner" : "Nothing waiting"} />
-        <StatCard label="Refunded this month" value={rupees(thisMonth.reduce((sum, complaint) => sum + complaint.refundedAmount, 0))} Icon={CircleArrowLeft} note={`${thisMonth.filter((complaint) => complaint.status === "refunded").length} refunds`} />
-        <StatCard label="Closed, no refund" value={thisMonth.filter((complaint) => complaint.status === "closed").length} Icon={CircleCheck} note="This month" />
+        <StatCard label="Refunded this month" value={rupees(refundedThisMonth.reduce((sum, complaint) => sum + complaint.refundedAmount, 0))} Icon={CircleArrowLeft} note={`${refundedThisMonth.length} ${refundedThisMonth.length === 1 ? "refund" : "refunds"}`} />
+        <StatCard label="Closed, no refund" value={complaints.filter((complaint) => complaint.status === "closed" && (complaint.resolvedAt ?? 0) >= monthStart).length} Icon={CircleCheck} note="This month" />
         <StatCard label="Complaints this month" value={thisMonth.length} Icon={Undo2} note={`Most common: ${mostCommonReason(thisMonth) ?? "none"}`} />
       </StatCardRow>
 
       <SectionCard
         title="Complaints"
-        subtitle="Only the owner can give a refund."
-        badge={<SampleDataBadge />}
+        subtitle="Only the owner can give a refund or close a complaint."
         tools={
           <FilterPills
             groupLabel="Show complaints"
@@ -118,11 +126,14 @@ export function RefundsPage({ searchText }: { searchText: string }) {
                   <b>{complaint.reason}</b>
                   <small>{complaint.note}</small>
                   {complaint.closeNote && <small>Closed: {complaint.closeNote}</small>}
+                  <small className={styles["who-note"]}>
+                    Written by {complaint.createdBy ?? "staff"}{complaint.resolvedBy ? ` · ${complaint.status === "refunded" ? "refunded" : "closed"} by ${complaint.resolvedBy}` : ""}
+                  </small>
                 </span>
               ),
             },
-            { key: "order", header: "Order", render: (complaint) => <span className={styles["order-cell"]}>#{complaint.orderNumber} · Table {complaint.table}<small>{dayAndTime(complaint.createdAt)}</small></span> },
-            { key: "customer", header: "Customer", render: (complaint) => complaint.customerName },
+            { key: "order", header: "Order", render: (complaint) => <span className={styles["order-cell"]}>#{complaint.order.number} · Table {complaint.order.table}<small>{dayAndTime(complaint.createdAt)}</small></span> },
+            { key: "customer", header: "Customer", render: (complaint) => <CustomerName name={complaint.order.customerName} isInactive={complaint.order.isInactiveCustomer} /> },
             {
               key: "amount", header: "Money back", render: (complaint) => (
                 complaint.status === "refunded"
@@ -134,11 +145,11 @@ export function RefundsPage({ searchText }: { searchText: string }) {
             {
               key: "actions", header: "", render: (complaint) => (
                 <RowActionsMenu
-                  menuLabel={`Complaint for order #${complaint.orderNumber} actions`}
+                  menuLabel={`Complaint for order #${complaint.order.number} actions`}
                   actions={[
-                    { label: "Refund…", Icon: CircleArrowLeft, isHidden: complaint.status !== "open", onSelect: () => setComplaintToRefund(complaint) },
-                    { label: "Close without refund…", Icon: XCircle, isHidden: complaint.status !== "open", onSelect: () => setComplaintToClose(complaint) },
-                    { label: "View order", Icon: ReceiptText, onSelect: () => setBillToShow(orderOf(complaint)) },
+                    { label: "Refund…", Icon: CircleArrowLeft, isHidden: complaint.status !== "open" || !canRefund, onSelect: () => setComplaintToRefund(complaint) },
+                    { label: "Close without refund…", Icon: XCircle, isHidden: complaint.status !== "open" || !canRefund, onSelect: () => setComplaintToClose(complaint) },
+                    { label: "View order", Icon: ReceiptText, onSelect: () => setBillToShow(complaint.order) },
                   ]}
                 />
               ),
@@ -147,45 +158,88 @@ export function RefundsPage({ searchText }: { searchText: string }) {
         />
       </SectionCard>
 
-      {isNewComplaintOpen && <NewComplaintModal orders={orders} onSave={addComplaint} onClose={() => setIsNewComplaintOpen(false)} />}
-      {complaintToRefund && <RefundModal complaint={complaintToRefund} order={orderOf(complaintToRefund)} onRefund={refund} onClose={() => setComplaintToRefund(null)} />}
-      {complaintToClose && <CloseComplaintModal complaint={complaintToClose} onCloseComplaint={close} onClose={() => setComplaintToClose(null)} />}
+      {isNewComplaintOpen && (
+        <NewComplaintModal
+          complaints={complaints} isSaving={isSaving} onClose={() => setIsNewComplaintOpen(false)}
+          onSave={(order, reason, note, amount) => void run(async () => {
+            await addComplaint(order.id, reason, note, amount);
+            return `Complaint for order #${order.number} saved`;
+          }, () => { setIsNewComplaintOpen(false); setActiveFilter("open"); })}
+        />
+      )}
+      {complaintToRefund && (
+        <RefundModal
+          complaint={complaintToRefund} left={refundableLeft(complaintToRefund.order, complaints)} isSaving={isSaving} onClose={() => setComplaintToRefund(null)}
+          onRefund={(amount, method) => void run(async () => {
+            await refundComplaint(complaintToRefund.id, amount, method);
+            return `${rupees(amount)} refunded to ${complaintToRefund.order.customerName} by ${method}`;
+          }, () => setComplaintToRefund(null))}
+        />
+      )}
+      {complaintToClose && (
+        <CloseComplaintModal
+          complaint={complaintToClose} isSaving={isSaving} onClose={() => setComplaintToClose(null)}
+          onCloseComplaint={(note) => void run(async () => {
+            await closeComplaint(complaintToClose.id, note);
+            return `Complaint for order #${complaintToClose.order.number} closed`;
+          }, () => setComplaintToClose(null))}
+        />
+      )}
       {billToShow && <OrderBillModal order={billToShow} onClose={() => setBillToShow(null)} />}
       {toast}
     </>
   );
 }
 
-function mostCommonReason(complaints: SampleComplaint[]) {
+function mostCommonReason(complaints: Complaint[]) {
   const counts = new Map<string, number>();
   for (const complaint of complaints) counts.set(complaint.reason, (counts.get(complaint.reason) ?? 0) + 1);
   return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
 }
 
-function NewComplaintModal({ orders, onSave, onClose }: { orders: HistoryOrder[]; onSave: (complaint: SampleComplaint) => void; onClose: () => void }) {
+function NewComplaintModal({ complaints, isSaving, onSave, onClose }: {
+  complaints: Complaint[]; isSaving: boolean;
+  onSave: (order: HistoryOrder, reason: ComplaintReason, note: string, amount: number) => void; onClose: () => void;
+}) {
   const [orderNumberText, setOrderNumberText] = useState("");
+  const [order, setOrder] = useState<HistoryOrder | null>(null);
+  const [isLooking, setIsLooking] = useState(false);
   const [reason, setReason] = useState<ComplaintReason>("Item ran out");
   const [note, setNote] = useState("");
   const [amountText, setAmountText] = useState("");
   const [errors, setErrors] = useState<Partial<Record<"order" | "note" | "amount", string>>>({});
-  const order = orders.find((candidate) => String(candidate.number) === orderNumberText.trim());
-  const refundableLeft = order ? order.total - order.refundedAmount : 0;
+  const left = order ? refundableLeft(order, complaints) : 0;
+
+  // looks the order up as soon as the number is typed
+  async function lookUp(text: string) {
+    setOrderNumberText(text);
+    setOrder(null);
+    if (!text) return;
+    setIsLooking(true);
+    try {
+      const found = await findOrder(Number(text));
+      setOrder((current) => (current === null ? found : current));
+      setErrors((current) => ({ ...current, order: found ? undefined : "No order with this number." }));
+    } catch (problem) {
+      setErrors((current) => ({ ...current, order: problemMessage(problem) }));
+    } finally {
+      setIsLooking(false);
+    }
+  }
 
   function save() {
     const amount = Number(amountText || 0);
     const nextErrors: typeof errors = {};
     if (!orderNumberText.trim()) nextErrors.order = "Enter the order number from the bill.";
-    else if (!order) nextErrors.order = "No order with this number.";
+    else if (!order) nextErrors.order = isLooking ? "Still looking for this order…" : "No order with this number.";
+    else if (order.paymentStatus === "cancelled") nextErrors.order = "This order was cancelled, so there's nothing to refund.";
     else if (order.paymentStatus === "waiting") nextErrors.order = "This order isn't paid yet. Fix the bill instead of refunding.";
     if (!note.trim()) nextErrors.note = "Write what happened, in a few words.";
-    if (order && (!Number.isInteger(amount) || amount < 0 || amount > refundableLeft)) nextErrors.amount = `Enter up to ${rupees(refundableLeft)}, or 0 for no money back.`;
+    if (order && (!Number.isInteger(amount) || amount < 0 || amount > left)) nextErrors.amount = `Enter up to ${rupees(left)}, or 0 for no money back.`;
     setErrors(nextErrors);
     const firstError = (["order", "note", "amount"] as const).find((field) => nextErrors[field]);
     if (firstError) { document.getElementById(`new-complaint-${firstError}`)?.focus(); return; }
-    onSave({
-      id: `complaint-${Date.now()}`, orderNumber: order!.number, table: order!.table, customerName: order!.customerName,
-      createdAt: Date.now(), reason, note: note.trim(), amountAsked: amount, status: "open", refundedAmount: 0,
-    });
+    onSave(order!, reason, note.trim(), amount);
   }
 
   return (
@@ -194,17 +248,20 @@ function NewComplaintModal({ orders, onSave, onClose }: { orders: HistoryOrder[]
       subtitle="Write it down now. The owner decides on the refund."
       onClose={onClose}
       onSubmit={save}
-      footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit">Save complaint</AdminButton></>}
+      footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" disabled={isSaving}>{isSaving ? "Saving…" : "Save complaint"}</AdminButton></>}
     >
       <ModalSection number={1} title="Which order">
-        <FormField label="Order number" htmlFor="new-complaint-order" error={errors.order} hint={order ? `${order.customerName} · Table ${order.table} · ${rupees(order.total)} · ${dayAndTime(order.placedAt)}` : "On the bill and on Live orders, e.g. 1043."}>
-          <input id="new-complaint-order" className={formInputClass} inputMode="numeric" value={orderNumberText} onChange={(event) => setOrderNumberText(event.target.value.replace(/[^\d]/g, ""))} aria-invalid={Boolean(errors.order)} autoComplete="off" />
+        <FormField
+          label="Order number" htmlFor="new-complaint-order" error={errors.order}
+          hint={isLooking ? "Looking it up…" : order ? `${order.customerName} · Table ${order.table} · ${rupees(order.total)} · ${dayAndTime(order.placedAt)}` : "On the bill and on Live orders, e.g. 1043."}
+        >
+          <input id="new-complaint-order" className={formInputClass} inputMode="numeric" value={orderNumberText} onChange={(event) => void lookUp(event.target.value.replace(/[^\d]/g, ""))} aria-invalid={Boolean(errors.order)} autoComplete="off" />
         </FormField>
       </ModalSection>
       <ModalSection number={2} title="What went wrong">
         <FormField label="Problem" htmlFor="new-complaint-reason">
           <select id="new-complaint-reason" className={formInputClass} value={reason} onChange={(event) => setReason(event.target.value as ComplaintReason)}>
-            {REASONS.map((option) => <option key={option}>{option}</option>)}
+            {COMPLAINT_REASONS.map((option) => <option key={option}>{option}</option>)}
           </select>
         </FormField>
         <FormField label="What happened" htmlFor="new-complaint-note" error={errors.note}>
@@ -212,7 +269,7 @@ function NewComplaintModal({ orders, onSave, onClose }: { orders: HistoryOrder[]
         </FormField>
       </ModalSection>
       <ModalSection number={3} title="Money back">
-        <FormField label="Amount the customer asks for" htmlFor="new-complaint-amount" error={errors.amount} hint={order ? `Up to ${rupees(refundableLeft)}. Leave empty for none.` : "Leave empty for none."}>
+        <FormField label="Amount the customer asks for" htmlFor="new-complaint-amount" error={errors.amount} hint={order ? `Up to ${rupees(left)}. Leave empty for none.` : "Leave empty for none."}>
           <input id="new-complaint-amount" className={formInputClass} inputMode="numeric" value={amountText} onChange={(event) => setAmountText(event.target.value.replace(/[^\d]/g, ""))} aria-invalid={Boolean(errors.amount)} autoComplete="off" />
         </FormField>
       </ModalSection>
@@ -220,20 +277,22 @@ function NewComplaintModal({ orders, onSave, onClose }: { orders: HistoryOrder[]
   );
 }
 
-function RefundModal({ complaint, order, onRefund, onClose }: { complaint: SampleComplaint; order: HistoryOrder; onRefund: (complaint: SampleComplaint, amount: number, method: PaymentMethod) => void; onClose: () => void }) {
-  const refundableLeft = order.total - order.refundedAmount;
-  const [amountText, setAmountText] = useState(String(Math.min(complaint.amountAsked, refundableLeft) || ""));
+function RefundModal({ complaint, left, isSaving, onRefund, onClose }: {
+  complaint: Complaint; left: number; isSaving: boolean; onRefund: (amount: number, method: PaymentMethod) => void; onClose: () => void;
+}) {
+  const order = complaint.order;
+  const [amountText, setAmountText] = useState(String(Math.min(complaint.amountAsked, left) || ""));
   const [method, setMethod] = useState<PaymentMethod>(order.paymentMethod ?? "UPI");
   const [error, setError] = useState("");
 
   function confirm() {
     const amount = Number(amountText);
-    if (!Number.isInteger(amount) || amount < 1 || amount > refundableLeft) {
-      setError(`Enter an amount from ₹1 to ${rupees(refundableLeft)}.`);
+    if (!Number.isInteger(amount) || amount < 1 || amount > left) {
+      setError(left > 0 ? `Enter an amount from ₹1 to ${rupees(left)}.` : "This bill has been refunded in full already.");
       document.getElementById("refund-amount")?.focus();
       return;
     }
-    onRefund(complaint, amount, method);
+    onRefund(amount, method);
   }
 
   return (
@@ -242,11 +301,11 @@ function RefundModal({ complaint, order, onRefund, onClose }: { complaint: Sampl
       subtitle={`${order.customerName} · paid ${rupees(order.total)} by ${order.paymentMethod}`}
       onClose={onClose}
       onSubmit={confirm}
-      footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" variant="danger">Refund {amountText ? rupees(Number(amountText)) : ""}</AdminButton></>}
+      footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" variant="danger" disabled={isSaving}>{isSaving ? "Saving…" : `Refund ${amountText ? rupees(Number(amountText)) : ""}`}</AdminButton></>}
     >
-      <p className={styles["owner-only-note"]}>Only the owner can do this. Send the money back first, then confirm here.</p>
+      <p className={styles["owner-only-note"]}>Send the money back first, then confirm here. Sales stay as billed; Reports shows this refund on its own.</p>
       <div className={formTwoColumnClass}>
-        <FormField label="Amount" htmlFor="refund-amount" error={error} hint={`Up to ${rupees(refundableLeft)}`}>
+        <FormField label="Amount" htmlFor="refund-amount" error={error} hint={`Up to ${rupees(left)}`}>
           <input id="refund-amount" className={formInputClass} inputMode="numeric" value={amountText} onChange={(event) => setAmountText(event.target.value.replace(/[^\d]/g, ""))} aria-invalid={Boolean(error)} autoComplete="off" />
         </FormField>
         <FormField label="Paid back by" htmlFor="refund-method">
@@ -259,20 +318,20 @@ function RefundModal({ complaint, order, onRefund, onClose }: { complaint: Sampl
   );
 }
 
-function CloseComplaintModal({ complaint, onCloseComplaint, onClose }: { complaint: SampleComplaint; onCloseComplaint: (complaint: SampleComplaint, note: string) => void; onClose: () => void }) {
+function CloseComplaintModal({ complaint, isSaving, onCloseComplaint, onClose }: { complaint: Complaint; isSaving: boolean; onCloseComplaint: (note: string) => void; onClose: () => void }) {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   function confirm() {
     if (!note.trim()) { setError("Write how it was sorted out."); document.getElementById("close-complaint-note")?.focus(); return; }
-    onCloseComplaint(complaint, note.trim());
+    onCloseComplaint(note.trim());
   }
   return (
     <AdminModal
       title="Close without refund?"
-      subtitle={`Order #${complaint.orderNumber} · ${complaint.reason}`}
+      subtitle={`Order #${complaint.order.number} · ${complaint.reason}`}
       onClose={onClose}
       onSubmit={confirm}
-      footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit">Close complaint</AdminButton></>}
+      footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" disabled={isSaving}>{isSaving ? "Saving…" : "Close complaint"}</AdminButton></>}
     >
       <FormField label="How was it sorted out?" htmlFor="close-complaint-note" error={error} hint="For example: remade the dish, customer happy.">
         <textarea id="close-complaint-note" className={formInputClass} value={note} onChange={(event) => setNote(event.target.value)} maxLength={200} aria-invalid={Boolean(error)} />

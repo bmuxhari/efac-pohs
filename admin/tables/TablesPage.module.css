@@ -13,8 +13,7 @@
   background: var(--admin-warm-white); border: 1px solid var(--admin-line);
   border-top: 4px solid #d5d1c6;
 }
-.table-card-ordering { border-top-color: var(--admin-orange); }
-.table-card-eating { border-top-color: var(--admin-green); }
+.table-card-in-use { border-top-color: var(--admin-orange); }
 .table-card-header { display: flex; align-items: center; justify-content: space-between; width: 100%; margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0 0; }
 .table-card-number { font-size: var(--text-section-title-size); font-weight: var(--weight-bold); }
 .table-card-free-text { font-size: var(--text-body-size); color: var(--admin-text-muted); }

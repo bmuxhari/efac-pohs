@@ -242,6 +242,8 @@ export let POPULAR = ["spanish-latte", "social-crust-ice-latte", "classic-matcha
 
 /* Café rules (starting values: the live ones are in Supabase, cafe_settings / order_offers / wheel_prizes) */
 export let TABLES = 10; // the highest table number
+// the café's name, phone, address and map link from the admin's Settings; null until the menu comes from Supabase
+export let CAFE = null;
 /* the tables in use: 1 to TABLES, less any the admin has removed (cafe_settings.removed_tables, 010_removed-tables.sql).
    Removed tables keep their number free, so every other table keeps its number and QR sticker. */
 export let TABLE_NUMBERS = Array.from({ length: TABLES }, (_, i) => i + 1);
@@ -359,6 +361,7 @@ export function applyMenu(menu) {
   OFFERS = menu.offers || [];
   PRIZES = menu.prizes || [];
   PRIZE_PHOTOS = menu.prizePhotos || {};
+  CAFE = menu.cafe || null;
   return true;
 }
 

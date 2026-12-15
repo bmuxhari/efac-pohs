@@ -1,4 +1,4 @@
-import { MENU, CATEGORIES, POPULAR, getCart, saveCart, isOutOfStock, mostYouCanOrder, stockNote, findItem, SPECIALS, specialsOn, specialItems, priceNow, canOrderHere } from "./menu-data.js";
+import { MENU, CATEGORIES, POPULAR, CAFE, getCart, saveCart, isOutOfStock, mostYouCanOrder, stockNote, findItem, SPECIALS, specialsOn, specialItems, priceNow, canOrderHere } from "./menu-data.js";
 import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
@@ -59,9 +59,21 @@ function paintSpecials() {
 let specialsShown = specialsOn();
 setInterval(() => { if (specialsOn() !== specialsShown) { specialsShown = !specialsShown; paintSpecials(); } }, 30_000); // appears at 11am, goes at 4pm
 
+/* The café's name, phone, address and map link, as the owner saved them in the admin's Settings */
+function paintCafe() {
+  if (!CAFE) return;
+  const phone = CAFE.phone ? `+91 ${CAFE.phone.slice(0, 5)} ${CAFE.phone.slice(5)}` : "";
+  for (const el of $$("[data-cafe-phone]")) { el.href = `tel:+91${CAFE.phone}`; el.textContent = phone; }
+  for (const el of $$("[data-cafe-call]")) el.href = `tel:+91${CAFE.phone}`;
+  for (const el of $$("[data-cafe-address]")) el.textContent = CAFE.address;
+  for (const el of $$("[data-cafe-maps]")) { if (CAFE.mapsLink) el.href = CAFE.mapsLink; }
+  const footerName = $(".footer__brand .wordmark");
+  if (footerName && CAFE.name) footerName.textContent = CAFE.name;
+}
+
 paintMenu(); // the starting menu straight away, then the Supabase one when it arrives
 paintSpecials();
-loadMenu().then((swapped) => { if (swapped) { paintMenu(); paintSpecials(); paintCart(getCart()); } }); // the cart icon follows website ordering too
+loadMenu().then((swapped) => { if (swapped) { paintMenu(); paintSpecials(); paintCafe(); paintCart(getCart()); } }); // the cart icon follows website ordering too
 
 /* ================= Cart & likes ================= */
 const toastEl = $("#toast");

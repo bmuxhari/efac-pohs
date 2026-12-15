@@ -66,6 +66,10 @@
 .login-submit-button:disabled { opacity: .75; cursor: progress; transform: none; }
 
 .login-help-text { font-size: var(--text-body-size); color: var(--admin-text-muted); text-align: center; }
+/* "Forgot your password?" */
+.login-link-button { padding: 0; border: 0; background: none; font: inherit; font-weight: var(--weight-semibold); color: var(--admin-green); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.login-link-button:disabled { opacity: .6; cursor: progress; }
+.login-password-rules { font-size: var(--text-small-size); color: var(--admin-text-muted); }
 
 .login-photo-side { position: relative; min-height: 560px; background: var(--admin-sage-light); }
 .login-photo-side img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 55% 50%; }

@@ -1,11 +1,12 @@
-/* Staff: who can log in to this admin, with which role. Add people, change their role,
-   turn their access off (e.g. when they leave) or remove them. */
+/* Staff: who can log in to this admin, with which role (real logins in Supabase).
+   Only the owner manages staff: add someone (Supabase emails them a link to set their password), change their
+   role, turn their access off when they leave, send a new password email, or remove them. */
 import { useState } from "react";
-import { ChefHat, Crown, KeyRound, Pencil, Plus, ShieldOff, Trash2, UserRoundCheck, UsersRound } from "lucide-react";
+import { ChefHat, Crown, KeyRound, MailCheck, Pencil, Plus, ShieldOff, Trash2, UserRoundCheck, UsersRound } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
-import { SampleDataBadge, StatusPill } from "../components/StatusPill";
+import { StatusPill } from "../components/StatusPill";
 import { DataTable } from "../components/DataTable";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { AdminButton } from "../components/AdminButton";
@@ -13,41 +14,78 @@ import { AdminModal, FormField, ModalSection, formInputClass, formTwoColumnClass
 import { useAdminToast } from "../components/useAdminToast";
 import { PageHeaderActions } from "../layout/PageHeaderActions";
 import { dayAndTime } from "../sample-data/sampleCafeHistory";
-import { STAFF_ROLES, roleLabel, sampleStaffStore, type StaffMember, type StaffRole } from "./sampleStaffStore";
+import { problemMessage } from "../supabase/adminSupabaseRequests";
+import { useStaffMember } from "../supabase/useAdminSession";
+import { useSupabaseData } from "../supabase/useSupabaseData";
+import { STAFF_ROLES, inviteStaff, readStaff, removeStaff, roleLabel, sendPasswordEmail, updateStaff, type StaffPerson, type StaffRole } from "./useStaffData";
 import styles from "./StaffPage.module.css";
 
 type FilterKey = "all" | StaffRole | "off";
-const ROLE_TONE: Record<StaffRole, "green" | "sage" | "orange"> = { owner: "green", cashier: "sage", kitchen: "orange" };
+const ROLE_TONE: Record<StaffRole, "green" | "sage" | "orange" | "grey"> = { owner: "green", manager: "green", cashier: "sage", kitchen: "orange" };
 const formatPhone = (phone: string) => `+91 ${phone.slice(0, 5)} ${phone.slice(5)}`;
 
 export function StaffPage({ searchText }: { searchText: string }) {
-  const { staff } = sampleStaffStore.useValue();
+  const { state, reload } = useSupabaseData(readStaff, 60_000);
+  if (state.status === "loading") return <p className={styles["staff-status-message"]} role="status">Loading staff…</p>;
+  if (state.status === "problem") {
+    return (
+      <div className={styles["staff-status-message"]} role="alert">
+        <p>We couldn't load the staff. {state.message}</p>
+        <AdminButton variant="secondary" onClick={() => void reload()}>Try again</AdminButton>
+      </div>
+    );
+  }
+  return <StaffBoard staff={state.data} reload={reload} searchText={searchText} />;
+}
+
+function StaffBoard({ staff, reload, searchText }: { staff: StaffPerson[]; reload: () => Promise<void>; searchText: string }) {
+  const me = useStaffMember();
   const [activeFilter, setActiveFilter] = useState<FilterKey>("all");
-  const [personBeingEdited, setPersonBeingEdited] = useState<StaffMember | "new" | null>(null);
-  const [personToRemove, setPersonToRemove] = useState<StaffMember | null>(null);
+  const [personBeingEdited, setPersonBeingEdited] = useState<StaffPerson | "new" | null>(null);
+  const [personToRemove, setPersonToRemove] = useState<StaffPerson | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const { toast, showToast } = useAdminToast();
+  const isMe = (person: StaffPerson) => person.userId === me?.userId;
 
   const words = searchText.trim().toLowerCase();
-  const matchesFilter = (person: StaffMember) => (activeFilter === "all" ? true : activeFilter === "off" ? !person.hasAccess : person.role === activeFilter && person.hasAccess);
+  const matchesFilter = (person: StaffPerson) => (activeFilter === "all" ? true : activeFilter === "off" ? !person.isActive : person.role === activeFilter && person.isActive);
   const visibleStaff = staff
     .filter(matchesFilter)
-    .filter((person) => !words || person.name.toLowerCase().includes(words) || person.email.toLowerCase().includes(words) || person.phone.includes(words))
-    .sort((a, b) => Number(b.hasAccess) - Number(a.hasAccess) || STAFF_ROLES.findIndex((role) => role.key === a.role) - STAFF_ROLES.findIndex((role) => role.key === b.role));
-  const countRole = (role: StaffRole) => staff.filter((person) => person.role === role && person.hasAccess).length;
+    .filter((person) => !words || person.fullName.toLowerCase().includes(words) || person.email.toLowerCase().includes(words) || person.phone.includes(words))
+    .sort((a, b) => Number(b.isActive) - Number(a.isActive) || STAFF_ROLES.findIndex((role) => role.key === a.role) - STAFF_ROLES.findIndex((role) => role.key === b.role) || a.fullName.localeCompare(b.fullName));
+  const countRole = (role: StaffRole) => staff.filter((person) => person.role === role && person.isActive).length;
 
-  function changeStaff(update: (people: StaffMember[]) => StaffMember[]) {
-    sampleStaffStore.change((current) => ({ ...current, staff: update(current.staff) }));
+  // every change: save, say how it went, then read the list again
+  async function run(work: () => Promise<string>) {
+    setIsSaving(true);
+    try {
+      showToast(await work());
+      setPersonBeingEdited(null);
+      setPersonToRemove(null);
+    } catch (problem) {
+      showToast(problemMessage(problem), "error");
+    } finally {
+      setIsSaving(false);
+      await reload();
+    }
   }
-  function savePerson(person: StaffMember) {
-    const isNew = personBeingEdited === "new";
-    changeStaff((people) => (isNew ? [...people, person] : people.map((candidate) => (candidate.id === person.id ? person : candidate))));
-    setPersonBeingEdited(null);
-    showToast(isNew ? `${person.name} added as ${roleLabel(person.role)}` : `${person.name} saved`);
-  }
-  function setAccess(person: StaffMember, hasAccess: boolean) {
-    changeStaff((people) => people.map((candidate) => (candidate.id === person.id ? { ...candidate, hasAccess } : candidate)));
-    showToast(hasAccess ? `${person.name} can log in again` : `${person.name} can't log in any more`);
-  }
+  const savePerson = (person: { fullName: string; email: string; phone: string; role: StaffRole }) => run(async () => {
+    if (personBeingEdited === "new") {
+      const { invited } = await inviteStaff(person);
+      return invited ? `${person.fullName} added. Supabase emailed ${person.email} a link to set their password.` : `${person.fullName} added back. They log in with their old password.`;
+    }
+    const current = personBeingEdited as StaffPerson;
+    await updateStaff(current.userId, { fullName: person.fullName, phone: person.phone, role: isMe(current) ? undefined : person.role });
+    return `${person.fullName} saved`;
+  });
+  const setAccess = (person: StaffPerson, isActive: boolean) => run(async () => {
+    await updateStaff(person.userId, { isActive });
+    return isActive ? `${person.fullName} can log in again` : `${person.fullName} can't log in any more`;
+  });
+  const emailPassword = (person: StaffPerson) => run(async () => {
+    await sendPasswordEmail(person.userId);
+    return `Supabase emailed ${person.email} a link to set a new password`;
+  });
 
   return (
     <>
@@ -56,16 +94,15 @@ export function StaffPage({ searchText }: { searchText: string }) {
       </PageHeaderActions>
 
       <StatCardRow>
-        <StatCard label="Staff with access" value={staff.filter((person) => person.hasAccess).length} Icon={UsersRound} note={`${staff.filter((person) => !person.hasAccess).length} turned off`} />
-        <StatCard label="Owners" value={countRole("owner")} Icon={Crown} note="Full access" />
+        <StatCard label="Staff with access" value={staff.filter((person) => person.isActive).length} Icon={UsersRound} note={`${staff.filter((person) => !person.isActive).length} turned off`} />
+        <StatCard label="Owners & managers" value={countRole("owner") + countRole("manager")} Icon={Crown} note={`${countRole("owner")} owner${countRole("owner") === 1 ? "" : "s"}, ${countRole("manager")} manager${countRole("manager") === 1 ? "" : "s"}`} />
         <StatCard label="Cashiers & waiters" value={countRole("cashier")} Icon={UserRoundCheck} note="Orders, tables, bills" />
-        <StatCard label="Kitchen" value={countRole("kitchen")} Icon={ChefHat} note="Live orders only" />
+        <StatCard label="Kitchen" value={countRole("kitchen")} Icon={ChefHat} note="Orders to prepare" />
       </StatCardRow>
 
       <SectionCard
         title="Everyone who can log in"
-        subtitle="Each person logs in with their own email. Roles & permissions decides what each role sees."
-        badge={<SampleDataBadge />}
+        subtitle="Each person logs in with their own email. Roles & permissions decides which pages each role sees."
         tools={
           <FilterPills
             groupLabel="Show staff"
@@ -74,9 +111,10 @@ export function StaffPage({ searchText }: { searchText: string }) {
             options={[
               { key: "all", label: "All", count: staff.length },
               { key: "owner", label: "Owner", count: countRole("owner") },
+              { key: "manager", label: "Manager", count: countRole("manager") },
               { key: "cashier", label: "Cashier / Waiter", count: countRole("cashier") },
               { key: "kitchen", label: "Kitchen", count: countRole("kitchen") },
-              { key: "off", label: "Access off", count: staff.filter((person) => !person.hasAccess).length },
+              { key: "off", label: "Access off", count: staff.filter((person) => !person.isActive).length },
             ]}
           />
         }
@@ -84,33 +122,40 @@ export function StaffPage({ searchText }: { searchText: string }) {
         <DataTable
           caption="Staff"
           rows={visibleStaff}
-          rowKey={(person) => person.id}
+          rowKey={(person) => person.userId}
           emptyMessage={words ? `No staff match "${searchText.trim()}".` : "No staff here."}
           columns={[
             {
               key: "name", header: "Name", isMainColumn: true, render: (person) => (
                 <span className={styles["person-cell"]}>
-                  <span className={styles["person-initial"]} aria-hidden="true">{person.name[0]}</span>
+                  <span className={styles["person-initial"]} aria-hidden="true">{person.fullName.trim().charAt(0).toUpperCase() || "?"}</span>
                   <span className={styles["person-text"]}>
-                    <b>{person.name}{person.isYou ? " (you)" : ""}</b>
-                    <small>{person.email}</small>
+                    <b>{person.fullName}{isMe(person) ? " (you)" : ""}</b>
+                    <small>{person.email || "No email"}</small>
                     {person.phone && <small>{formatPhone(person.phone)}</small>}
                   </span>
                 </span>
               ),
             },
             { key: "role", header: "Role", render: (person) => <StatusPill tone={ROLE_TONE[person.role]}>{roleLabel(person.role)}</StatusPill> },
-            { key: "access", header: "Access", render: (person) => (person.hasAccess ? <StatusPill tone="sage">Can log in</StatusPill> : <StatusPill tone="grey">Off</StatusPill>) },
+            {
+              key: "access", header: "Access", render: (person) => (
+                !person.isActive ? <StatusPill tone="grey">Off</StatusPill>
+                  : person.invitePending ? <StatusPill tone="orange">Invite sent</StatusPill>
+                  : <StatusPill tone="sage">Can log in</StatusPill>
+              ),
+            },
             { key: "last", header: "Last login", render: (person) => (person.lastLogin ? dayAndTime(person.lastLogin) : "Never") },
             {
               key: "actions", header: "", render: (person) => (
                 <RowActionsMenu
-                  menuLabel={`${person.name} actions`}
+                  menuLabel={`${person.fullName} actions`}
                   actions={[
                     { label: "Edit", Icon: Pencil, onSelect: () => setPersonBeingEdited(person) },
-                    { label: "Turn access off", Icon: ShieldOff, isHidden: !person.hasAccess || person.isYou, onSelect: () => setAccess(person, false) },
-                    { label: "Turn access on", Icon: KeyRound, isHidden: person.hasAccess, onSelect: () => setAccess(person, true) },
-                    { label: "Remove", Icon: Trash2, isDanger: true, isHidden: person.isYou, onSelect: () => setPersonToRemove(person) },
+                    { label: person.invitePending ? "Send the invite again" : "Email a new password link", Icon: MailCheck, isHidden: !person.isActive || !person.email, onSelect: () => void emailPassword(person) },
+                    { label: "Turn access off", Icon: ShieldOff, isHidden: !person.isActive || isMe(person), onSelect: () => void setAccess(person, false) },
+                    { label: "Turn access on", Icon: KeyRound, isHidden: person.isActive, onSelect: () => void setAccess(person, true) },
+                    { label: "Remove", Icon: Trash2, isDanger: true, isHidden: isMe(person), onSelect: () => setPersonToRemove(person) },
                   ]}
                 />
               ),
@@ -122,20 +167,22 @@ export function StaffPage({ searchText }: { searchText: string }) {
       {personBeingEdited && (
         <StaffModal
           person={personBeingEdited === "new" ? null : personBeingEdited}
-          otherEmails={staff.filter((person) => personBeingEdited === "new" || person.id !== personBeingEdited.id).map((person) => person.email.toLowerCase())}
-          onSave={savePerson}
+          isYou={personBeingEdited !== "new" && isMe(personBeingEdited)}
+          isSaving={isSaving}
+          otherEmails={staff.filter((person) => personBeingEdited === "new" || person.userId !== personBeingEdited.userId).map((person) => person.email.toLowerCase())}
+          onSave={(person) => void savePerson(person)}
           onClose={() => setPersonBeingEdited(null)}
         />
       )}
       {personToRemove && (
         <AdminModal
-          title={`Remove ${personToRemove.name}?`}
-          subtitle="They can't log in any more and leave this list."
+          title={`Remove ${personToRemove.fullName}?`}
+          subtitle="Their login is deleted: they can't log in any more and leave this list."
           onClose={() => setPersonToRemove(null)}
           footer={
             <>
               <AdminButton variant="secondary" onClick={() => setPersonToRemove(null)}>Cancel</AdminButton>
-              <AdminButton variant="danger" onClick={() => { changeStaff((people) => people.filter((person) => person.id !== personToRemove.id)); showToast(`${personToRemove.name} removed`); setPersonToRemove(null); }}>Remove</AdminButton>
+              <AdminButton variant="danger" disabled={isSaving} onClick={() => void run(async () => { await removeStaff(personToRemove.userId); return `${personToRemove.fullName} removed`; })}>Remove</AdminButton>
             </>
           }
         >
@@ -147,8 +194,11 @@ export function StaffPage({ searchText }: { searchText: string }) {
   );
 }
 
-function StaffModal({ person, otherEmails, onSave, onClose }: { person: StaffMember | null; otherEmails: string[]; onSave: (person: StaffMember) => void; onClose: () => void }) {
-  const [name, setName] = useState(person?.name ?? "");
+function StaffModal({ person, isYou, isSaving, otherEmails, onSave, onClose }: {
+  person: StaffPerson | null; isYou: boolean; isSaving: boolean; otherEmails: string[];
+  onSave: (person: { fullName: string; email: string; phone: string; role: StaffRole }) => void; onClose: () => void;
+}) {
+  const [name, setName] = useState(person?.fullName ?? "");
   const [email, setEmail] = useState(person?.email ?? "");
   const [phone, setPhone] = useState(person?.phone ?? "");
   const [role, setRole] = useState<StaffRole>(person?.role ?? "cashier");
@@ -157,33 +207,32 @@ function StaffModal({ person, otherEmails, onSave, onClose }: { person: StaffMem
   function save() {
     const nextErrors: typeof errors = {};
     if (!name.trim()) nextErrors.name = "Enter their name.";
-    if (!email.trim()) nextErrors.email = "Enter their email. They log in with it.";
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) nextErrors.email = "That email doesn't look right. Please check it.";
-    else if (otherEmails.includes(email.trim().toLowerCase())) nextErrors.email = "Someone already uses this email.";
+    if (!person) {
+      if (!email.trim()) nextErrors.email = "Enter their email. They log in with it.";
+      else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) nextErrors.email = "That email doesn't look right. Please check it.";
+      else if (otherEmails.includes(email.trim().toLowerCase())) nextErrors.email = "Someone on the staff list already uses this email.";
+    }
     if (phone && !/^[6-9]\d{9}$/.test(phone)) nextErrors.phone = "Enter a 10-digit mobile number, or leave it empty.";
     setErrors(nextErrors);
     const firstError = (["name", "email", "phone"] as const).find((field) => nextErrors[field]);
     if (firstError) { document.getElementById(`staff-${firstError}`)?.focus(); return; }
-    onSave({
-      id: person?.id ?? `staff-${Date.now()}`, name: name.trim(), email: email.trim(), phone, role: person?.isYou ? "owner" : role,
-      hasAccess: person?.hasAccess ?? true, lastLogin: person?.lastLogin ?? null, isYou: person?.isYou,
-    });
+    onSave({ fullName: name.trim(), email: email.trim(), phone, role });
   }
 
   return (
     <AdminModal
-      title={person ? `Edit ${person.name}` : "Add staff"}
+      title={person ? `Edit ${person.fullName}` : "Add staff"}
       onClose={onClose}
       onSubmit={save}
-      footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit">{person ? "Save changes" : "Add staff"}</AdminButton></>}
+      footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" disabled={isSaving}>{isSaving ? "Saving…" : person ? "Save changes" : "Add and send invite"}</AdminButton></>}
     >
       <ModalSection number={1} title="Their details">
         <FormField label="Name" htmlFor="staff-name" error={errors.name}>
           <input id="staff-name" className={formInputClass} value={name} onChange={(event) => setName(event.target.value)} aria-invalid={Boolean(errors.name)} autoComplete="off" maxLength={60} />
         </FormField>
         <div className={formTwoColumnClass}>
-          <FormField label="Email" htmlFor="staff-email" error={errors.email} hint="They log in with this.">
-            <input id="staff-email" type="email" className={formInputClass} value={email} onChange={(event) => setEmail(event.target.value)} aria-invalid={Boolean(errors.email)} autoComplete="off" />
+          <FormField label="Email" htmlFor="staff-email" error={errors.email} hint={person ? "Their login email can't be changed here." : "They log in with this."}>
+            <input id="staff-email" type="email" className={formInputClass} value={email} onChange={(event) => setEmail(event.target.value)} aria-invalid={Boolean(errors.email)} autoComplete="off" disabled={Boolean(person)} />
           </FormField>
           <FormField label="Mobile (optional)" htmlFor="staff-phone" error={errors.phone}>
             <input id="staff-phone" className={formInputClass} inputMode="numeric" value={phone} onChange={(event) => setPhone(event.target.value.replace(/[^\d]/g, "").slice(-10))} aria-invalid={Boolean(errors.phone)} autoComplete="off" />
@@ -191,11 +240,11 @@ function StaffModal({ person, otherEmails, onSave, onClose }: { person: StaffMem
         </div>
       </ModalSection>
 
-      <ModalSection number={2} title="Role" note={person?.isYou ? "You are the owner. Another owner can change your role." : undefined}>
+      <ModalSection number={2} title="Role" note={isYou ? "This is you. Another owner can change your role." : undefined}>
         <div className={styles["role-choice-list"]} role="radiogroup" aria-label="Role">
           {STAFF_ROLES.map((option) => (
             <label key={option.key} className={`${styles["role-choice"]} ${role === option.key ? styles["role-choice-selected"] : ""}`}>
-              <input type="radio" name="staff-role" value={option.key} checked={role === option.key} disabled={person?.isYou} onChange={() => setRole(option.key)} />
+              <input type="radio" name="staff-role" value={option.key} checked={role === option.key} disabled={isYou} onChange={() => setRole(option.key)} />
               <span><b>{option.label}</b><small>{option.description}</small></span>
             </label>
           ))}
@@ -203,7 +252,7 @@ function StaffModal({ person, otherEmails, onSave, onClose }: { person: StaffMem
       </ModalSection>
 
       {!person && (
-        <ModalSection number={3} title="Login" note="When Supabase is connected, they get an email to set their own password. Until then this is a sample." />
+        <ModalSection number={3} title="Login" note="Supabase emails them a link. They open it, set their own password, and the admin opens with the pages for their role." />
       )}
     </AdminModal>
   );

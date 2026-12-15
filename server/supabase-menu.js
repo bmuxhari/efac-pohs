@@ -68,6 +68,8 @@ export async function readMenuFromSupabase(supabase) {
       spinMinOrder: settings.spin_min_order, wheelIsOn: settings.wheel_is_on,
       webOrdering: settings.web_ordering !== false, // off: orders only from a table's QR (022_qr-ordering.sql)
     },
+    // the café's contact details for the customer site (Settings in the admin, 023_staff-settings-refunds.sql); null before 023
+    cafe: settings.cafe_name ? { name: settings.cafe_name, phone: settings.cafe_phone, address: settings.cafe_address, mapsLink: settings.maps_link } : null,
     offers: offerRows.map((o) => [o.min_subtotal, o.percent_off]),
     prizes: prizeRows.filter((p) => p.is_active).map((p) => p.name),
     prizePhotos: Object.fromEntries(prizeRows.filter((p) => p.photo_item_id).map((p) => [p.name, p.photo_item_id])), // old prizes too, for old orders

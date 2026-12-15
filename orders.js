@@ -28,7 +28,7 @@ function toast(msg) {
 }
 
 /* ================= Pieces ================= */
-const STEPS = [["login", "Log in"], ["tables", "Table"], ["menu", "Menu"], ["status", "Bill and tracking"]];
+const STEPS = [["login", "Log in"], ["tables", "Table"], ["menu", "Menu"], ["status", "Order placed"]];
 function steps() {
   const at = STEPS.findIndex(([v]) => v === state.view);
   return `<ol class="steps" aria-label="Order steps">${STEPS.map(([, l], i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}" ${i === at ? 'aria-current="step"' : ""}><span>${i < at ? '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' : i + 1}</span>${l}</li>`).join("")}</ol>`;
@@ -165,8 +165,11 @@ function earnedNote(o) {
   const got = [o.starEarned && "a dessert star", o.drinkStarEarned && "a drink star"].filter(Boolean);
   return got.length ? `<p class="won won--one">${STAR} You earned ${got.join(" and ")} with this order.</p>` : "";
 }
-const NOW = { placed: "Order placed", preparing: "Being prepared", ready: "Ready" };
-const trackBar = (o = state.order) => o?.spin && !o.prize ? `<button class="track" data-act="track"><span>Order #${o.number}: <b>you have a spin waiting</b></span><b>Spin now</b></button>` : o && NOW[o.status] ? `<button class="track" data-act="track"><span>Order #${o.number}: <b>${NOW[o.status]}</b></span><b>Track it</b></button>` : "";
+/* the order just placed (the last 20 minutes), or one with a spin still waiting: the bar on the menu leads back to its bill.
+   There's no tracking: once placed, staff bring it over. */
+const OPEN_FOR = 20 * 60 * 1000;
+const isFresh = (o) => Boolean(o) && o.status !== "cancelled" && (Date.now() - new Date(o.placedAt) < OPEN_FOR || (o.spin && !o.prize));
+const trackBar = (o = state.order) => o?.spin && !o.prize ? `<button class="track" data-act="track"><span>Order #${o.number}: <b>you have a spin waiting</b></span><b>Spin now</b></button>` : isFresh(o) ? `<button class="track" data-act="track"><span>Token #${o.number}: <b>order placed ✓</b></span><b>View bill</b></button>` : "";
 
 /* suggestions on the cart page: one from each kind of food, with real photos */
 const PAIRS = ["strawberry-cheesecake", "mediterranean-croissant", "peri-peri-paneer-panini", "cajun-broccoli-crispy", "classic-matcha", "social-crust-ice-latte"];
@@ -189,11 +192,6 @@ function wheel() {
     <circle class="wheel__hub" r="19" /><image href="images/logo-sm.webp" x="-16" y="-16" width="32" height="32" />
   </svg><i class="wheel__pin"></i></div>`;
 }
-/* iPhones only allow order alerts for sites added to the Home Screen */
-const onIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-const installed = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
-const alertsHint = () => onIphone() && !installed() ? `<section class="card hint"><h2>Want order alerts on iPhone?</h2>
-    <p>iPhone only shows website alerts for sites on your Home Screen. Tap <b>Share</b>, then <b>Add to Home Screen</b>. Open Social Crust from there, log in, and allow notifications.</p></section>` : "";
 /* after the bill: a link straight to the café's "write a review" box on Google */
 const GOOGLE_G = '<svg class="g" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.6 12.2c0-.8-.1-1.5-.2-2.2H12v4.2h5.9a5 5 0 0 1-2.2 3.3v2.7h3.6c2.1-1.9 3.3-4.8 3.3-8z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.8c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.8A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.1a6.6 6.6 0 0 1 0-4.2V7.1H2.1a11 11 0 0 0 0 9.8z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.1 7.1l3.7 2.8C6.7 7.3 9.1 5.4 12 5.4z"/></svg>';
 const reviewCard = () => `<section class="card review" id="review">
@@ -332,7 +330,7 @@ const views = {
       ${canOrderHere() ? `<button class="btn btn--green me__order" data-act="browse">Order now<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>` : '<p class="me__fine">To order, please scan the QR code on your table.</p>'}
       ${state.sure ? `<section class="bye" role="alertdialog" aria-labelledby="byeTitle" aria-describedby="byeText">
         <h2 id="byeTitle">Delete your account?</h2>
-        <p id="byeText">Your stars and rewards will be gone for good, and you'll be logged out. Past orders stay in the café's records without your name or number. You can delete it once all your orders are served and paid.</p>
+        <p id="byeText">Your stars and rewards will be gone for good, and you'll be logged out. Past orders stay in the café's records without your name or number. You can delete it once all your orders are paid.</p>
         <div class="bye__btns"><button class="btn btn--cream btn--sm" data-act="keep">Keep my account</button><button class="btn btn--sm bye__yes" data-act="erase">Delete account</button></div>
       </section>` : `<button class="me__delete" data-act="sure">Delete account</button>`}</div>`;
   },
@@ -343,15 +341,15 @@ const views = {
     if (o.status === "cancelled") return `<div class="narrow"><div><h1>This order was cancelled</h1>
       <p class="lede">The café cancelled order #${o.number}, so you won't be charged for it. Any reward you used on it is back in your account. Please ask our staff if you have a question.</p></div>
       ${canOrderHere() ? '<div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div>' : ""}</div>`;
-    const flow = [["placed", "Order placed", "We've got it. Our baristas start in a moment."], ["preparing", "Being prepared", "Made fresh for you, about 10 mins to go."], ["ready", "Ready", `On its way to table ${o.table}.`]];
-    const at = o.status === "served" ? 3 : flow.findIndex(([s]) => s === o.status);
-    const title = ["Thank you, your order is placed", "We're making it now", "Your order is ready", "Enjoy your order"][at];
-    return `<div class="narrow"><div><h1>${title}</h1><p class="lede">Here's your bill.</p></div>
+    // placed is the last step the customer sees: their token (the order number) and the bill; staff bring it over
+    return `<div class="narrow"><div class="placed">
+        <span class="placed__tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
+        <h1>Order placed</h1>
+        <p class="placed__token">Your token <b>#${o.number}</b></p>
+        <p class="lede">We've got it, table ${o.table}. We'll bring it to your table. Here's your bill.</p></div>
       ${earnedNote(o)}
       ${billSlip(o)}
       ${spinCard(o)}
-      <section class="card"><h2>Track your order</h2><ol class="track-list">${flow.map(([, l, d], i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}"><i></i><div><b>${l}</b><small>${i <= at ? d : ""}</small></div></li>`).join("")}</ol></section>
-      ${at === 3 ? "" : alertsHint()}
       ${reviewCard()}
       ${canOrderHere() ? '<div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div>' : ""}</div>`;
   },
@@ -429,7 +427,7 @@ function go(view, push = true) {
   smooth.scrollTo(0, { immediate: true, force: true }); // a new page starts at the top, with no glide left over
   if (view !== "login") app.focus({ preventScroll: true });
   if (view === "menu" && state.cat) { const cat = document.getElementById("cat-" + state.cat); if (cat) smooth.scrollTo(cat, { immediate: true, force: true }); state.cat = ""; }
-  if (view === "status" || NOW[state.order?.status]) poll = setInterval(refresh, 6000); // keeps watching an open order from any page, so a customer who leaves can be told
+  if (view === "status" || isFresh(state.order)) poll = setInterval(refresh, 6000); // keeps watching a fresh order, in case the café has to cancel it
 }
 
 /* ================= Basket ================= */
@@ -524,15 +522,11 @@ document.addEventListener("submit", (e) => {
 
 /* ================= Placing the order and following it ================= */
 let orderKey = ""; // stays the same if a tap has to be sent again, so it can't become two orders
-/* a chime and a system notification when the order moves on while the customer is away from the page */
+/* a chime if the café cancels a fresh order while the customer is away from the page. With no order tracking,
+   placing an order no longer asks for notifications; a browser that already allows them still hears about a cancellation. */
 let sound;
-function readyAlerts() { // runs inside the "Place order" tap, which browsers require for sound and for asking
+function readyAlerts() { // runs inside the "Place order" tap, which browsers require before a page may play sound
   try { sound ||= new (window.AudioContext || window.webkitAudioContext)(); sound.resume(); } catch {}
-  try {
-    if (!("Notification" in window)) return;
-    const asked = Notification.permission === "default" ? Notification.requestPermission() : Promise.resolve(Notification.permission);
-    asked.then((p) => { if (p !== "granted") return; if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); listenForPush(); }).catch(() => {});
-  } catch {}
 }
 /* web push: the server can reach this browser even after the site is closed */
 async function pushSub() {
@@ -578,8 +572,7 @@ function chime() { // a bright two-note bell, "ding-dong"
     });
   });
 }
-/* a system notification (and chime) the moment the customer leaves the site with an order on its way */
-const OPEN_FOR = 20 * 60 * 1000; // an order counts as on its way for 20 minutes after it's placed
+/* a system notification (and chime) if the café has to cancel a fresh order while the customer is away from the site */
 async function notify(title, body, tag, step, image) {
   const opts = { body, image, icon: "/images/logo-192.png", badge: "/images/logo-192.png", tag, renotify: true, vibrate: [90, 50, 90, 50, 200], data: { url: "/orders.html#order", step } };
   try { // phones only allow notifications through the service worker
@@ -588,9 +581,9 @@ async function notify(title, body, tag, step, image) {
   } catch {}
   try { const n = new Notification(title, opts); n.onclick = () => { window.focus(); n.close(); }; } catch {}
 }
-function tellAway() { // once per step of each open order, while the customer is away from the page
+function tellAway() { // only a cancellation is news now (there's no order tracking), while the customer is away from the page
   const o = state.order;
-  if (!document.hidden || !o || !ORDER_NEWS[o.status] || Date.now() - new Date(o.placedAt) > OPEN_FOR) return;
+  if (!document.hidden || !o || o.status !== "cancelled" || !ORDER_NEWS[o.status] || Date.now() - new Date(o.placedAt) > OPEN_FOR) return;
   const key = "told-" + o.id;
   if (localStorage.getItem(key) === o.status) return;
   localStorage.setItem(key, o.status);
@@ -632,7 +625,7 @@ async function loadOrders() {
   const r = await call("orders");
   state.user = r.user; state.orders = r.orders;
   const id = state.order?.id;
-  state.order = r.orders.find((o) => o.id === id) || r.orders.find((o) => ["placed", "preparing", "ready"].includes(o.status) || (o.spin && !o.prize)) || null;
+  state.order = r.orders.find((o) => o.id === id) || r.orders.find(isFresh) || null;
 }
 async function refresh() {
   if (state.spinning) return;
@@ -645,7 +638,7 @@ async function refresh() {
   if (state.view === "menu") {
     const bar = $(".track");
     if (bar) bar.outerHTML = trackBar();
-    toast(`Order #${state.order.number}: ${(NOW[state.order.status] || "Served").toLowerCase()}`);
+    if (state.order.status === "cancelled") toast(`Order #${state.order.number} was cancelled by the café. You won't be charged for it.`);
   }
 }
 

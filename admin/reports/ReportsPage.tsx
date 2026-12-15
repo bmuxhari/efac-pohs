@@ -1,7 +1,7 @@
 /* Reports, from Supabase: sales for today, this week, this month, this year or any dates picked on the calendar —
-   over time, by category, by payment method, the best-selling items, the top customers and every order with its
-   customer — with a CSV download for the accountant. Owners and managers also see each customer's phone number.
-   Cancelled orders are listed with their reason but never counted as sales. Fetched again every minute. */
+   over time, by category, by payment method, the best-selling items and the top customers — with a CSV download of
+   every order for the accountant. Owners and managers also see each customer's phone number.
+   Cancelled orders are never counted as sales (the CSV lists them with their reason). Fetched again every minute. */
 import { useEffect, useState } from "react";
 import { Download, IndianRupee, ReceiptText, TicketPercent, Wallet } from "lucide-react";
 import { DateRangePicker, dateFromText, dateText, shortDay, type DateRange } from "../components/DateRangePicker";
@@ -13,9 +13,7 @@ import { DataTable } from "../components/DataTable";
 import { AdminButton } from "../components/AdminButton";
 import { useAdminToast } from "../components/useAdminToast";
 import { PageHeaderActions } from "../layout/PageHeaderActions";
-import { categoryLabel } from "../menu/sampleMenuStore";
-import { OrderBillModal } from "../payments/OrderBillModal";
-import { DAY, dayAndTime, rupees, startOfDay } from "../sample-data/sampleCafeHistory";
+import { DAY, rupees, startOfDay } from "../sample-data/sampleCafeHistory";
 import { canSeeCustomers, useStaffMember } from "../supabase/useAdminSession";
 import { useSupabaseData } from "../supabase/useSupabaseData";
 import { readReports, type ReportOrder, type ReportRange, type ReportsData } from "./useReportsData";
@@ -25,12 +23,11 @@ export type PeriodKey = "today" | "week" | "month" | "year" | "custom";
 const PERIOD_LABELS: Record<PeriodKey, string> = { today: "Today", week: "This week", month: "This month", year: "This year", custom: "Custom dates" };
 export type CustomDates = DateRange; // "YYYY-MM-DD", both days included
 const REFRESH_EVERY_MS = 60_000;
-const PAGE_SIZE = 30;
 
 const hourLabel = (hour: number) => (hour === 12 ? "12 pm" : hour > 12 ? `${hour - 12} pm` : `${hour} am`);
 const formatPhone = (phone: string) => (phone ? `+91 ${phone.slice(0, 5)} ${phone.slice(5)}` : "");
-const itemsText = (order: ReportOrder) => order.items.map((item) => `${item.qty} ${item.name}`).join(", ");
-const reportCategoryLabel = (categoryId: string) => (categoryId === "other" ? "No longer on the menu" : categoryLabel(categoryId));
+/* a category's name from the database; an item since taken off the menu, or a category since removed: "No longer on the menu" */
+const reportCategoryLabel = (categoryId: string, names: Record<string, string>) => names[categoryId] ?? "No longer on the menu";
 
 /* What a period choice means: the dates shown (start up to end), and the same stretch just before, to compare.
    "This week" starts on Monday. The current week, month and year are compared with the last one up to the same point. */
@@ -113,7 +110,7 @@ function downloadCsv(orders: ReportOrder[], fileLabel: string, showsPhones: bool
     const placed = new Date(order.placedAt);
     return [
       order.number, placed.toLocaleDateString("en-CA"), placed.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
-      order.table, order.customerName, ...(showsPhones ? [order.customerPhone ? `+91 ${order.customerPhone}` : ""] : []),
+      order.table, order.isDeletedCustomer ? `${order.customerName} (inactive)` : order.customerName, ...(showsPhones ? [order.customerPhone ? `+91 ${order.customerPhone}` : ""] : []),
       order.items.map((item) => `${item.qty} x ${item.name}`).join("; "),
       order.subtotal, order.drinkOff ?? 0, order.dessertOff ?? 0, order.discount, order.total, order.paymentMethod ?? "",
       order.isCancelled ? "Cancelled" : order.paymentStatus === "waiting" ? "Not paid yet" : "Paid",
@@ -158,15 +155,13 @@ export function ReportsPage({ searchText }: { searchText: string }) {
   );
 }
 
-export function ReportsBoard({ data, isStale, searchText, choice, onChoose, custom, onCustom, period, isLoadingNewDates = false }: {
+export function ReportsBoard({ data, isStale, choice, onChoose, custom, onCustom, period, isLoadingNewDates = false }: {
   data: ReportsData; isStale: boolean; searchText: string;
   choice: PeriodKey; onChoose: (choice: PeriodKey) => void; custom: CustomDates; onCustom: (dates: CustomDates) => void;
   period: Period; isLoadingNewDates?: boolean;
 }) {
-  const { orders, showsPhones } = data;
-  const [shownCount, setShownCount] = useState(PAGE_SIZE);
-  const [listFilter, setListFilter] = useState<"all" | "cancelled">("all");
-  const [billToShow, setBillToShow] = useState<ReportOrder | null>(null);
+  const { orders, showsPhones, categoryNames } = data;
+
   const { toast, showToast } = useAdminToast();
 
   const inPeriod = orders.filter((order) => order.placedAt >= period.start && order.placedAt < period.end);
@@ -178,6 +173,13 @@ export function ReportsBoard({ data, isStale, searchText, choice, onChoose, cust
   const discounts = periodOrders.reduce((sum, order) => sum + order.discount + (order.drinkOff ?? 0) + (order.dessertOff ?? 0), 0);
   const customerCount = new Set(periodOrders.map((order) => order.customerId).filter(Boolean)).size;
   const deletedOrderCount = periodOrders.filter((order) => order.isDeletedCustomer).length;
+  // Money given back in the period, on its own: the sales above stay as billed
+  const periodRefunds = data.refunds?.filter((refund) => refund.at >= period.start && refund.at < period.end) ?? null;
+  const refundedTotal = periodRefunds?.reduce((sum, refund) => sum + refund.amount, 0) ?? 0;
+  const refundPoints = (["UPI", "Cash", "Card"] as const).map((method) => {
+    const byMethod = periodRefunds?.filter((refund) => refund.method === method) ?? [];
+    return { label: method, value: byMethod.reduce((sum, refund) => sum + refund.amount, 0), detail: `${byMethod.length} ${byMethod.length === 1 ? "refund" : "refunds"}` };
+  }).filter((point) => point.value > 0).sort((a, b) => b.value - a.value);
 
   const previousSales = orders
     .filter((order) => !order.isCancelled && order.placedAt >= period.previousStart && order.placedAt < period.previousEnd)
@@ -199,7 +201,7 @@ export function ReportsBoard({ data, isStale, searchText, choice, onChoose, cust
       itemTotals.set(item.id, totals);
     }
   }
-  const categoryPoints = [...categorySales.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([category, value]) => ({ label: reportCategoryLabel(category), value }));
+  const categoryPoints = [...categorySales.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([category, value]) => ({ label: reportCategoryLabel(category, categoryNames), value }));
   const topItems = [...itemTotals.values()].sort((a, b) => b.sold - a.sold || b.sales - a.sales).slice(0, 10);
   const methodPoints = [
     ...(["UPI", "Cash", "Card"] as const).map((method) => {
@@ -221,19 +223,7 @@ export function ReportsBoard({ data, isStale, searchText, choice, onChoose, cust
   }
   const topCustomers = [...byCustomer.values()].sort((a, b) => b.spent - a.spent || b.orders - a.orders).slice(0, 10);
 
-  // Sales by order: newest first, narrowed by the search box (customer, phone, order no., table or item); cancelled ones marked
-  const words = searchText.trim().toLowerCase().replace(/^#/, "");
-  const digits = words.replace(/\D/g, "");
-  const listedOrders = (listFilter === "cancelled" ? cancelledOrders : inPeriod)
-    .filter((order) => !words
-      || String(order.number) === words
-      || order.customerName.toLowerCase().includes(words)
-      || (digits.length >= 3 && order.customerPhone.includes(digits.replace(/^91(?=\d{10}$)/, "")))
-      || `table ${order.table}` === words
-      || order.items.some((item) => item.name.toLowerCase().includes(words)))
-    .sort((a, b) => b.placedAt - a.placedAt);
-
-  function choose(next: PeriodKey) { onChoose(next); setShownCount(PAGE_SIZE); }
+  function choose(next: PeriodKey) { onChoose(next); }
 
   return (
     <>
@@ -260,14 +250,14 @@ export function ReportsBoard({ data, isStale, searchText, choice, onChoose, cust
           {isLoadingNewDates ? "Loading…" : <><b>{period.label}</b>{choice !== "today" && choice !== "custom" ? ` · up to today` : ""}</>}
         </p>
       </div>
-      {choice === "custom" && <DateRangePicker key={`${custom.from}:${custom.to}`} label="Custom dates" value={custom} onApply={(dates) => { onCustom(dates); setShownCount(PAGE_SIZE); }} />}
+      {choice === "custom" && <DateRangePicker key={`${custom.from}:${custom.to}`} label="Custom dates" value={custom} onApply={onCustom} />}
 
       <div className={isLoadingNewDates ? styles["reports-loading"] : undefined} aria-busy={isLoadingNewDates}>
         <StatCardRow>
           <StatCard label="Sales" value={rupees(sales)} Icon={IndianRupee} note={change === null ? "Nothing to compare yet" : `${change >= 0 ? "▲" : "▼"} ${Math.abs(change)}% vs ${period.compareLabel}`} />
           <StatCard
             label="Orders" value={periodOrders.length} Icon={ReceiptText}
-            note={`${customerCount} different ${customerCount === 1 ? "customer" : "customers"}${deletedOrderCount ? `, ${deletedOrderCount} from deleted accounts` : ""}${cancelledOrders.length ? ` · ${cancelledOrders.length} cancelled (not counted)` : ""}`}
+            note={`${customerCount} different ${customerCount === 1 ? "customer" : "customers"}${deletedOrderCount ? `, ${deletedOrderCount} from inactive accounts` : ""}${cancelledOrders.length ? ` · ${cancelledOrders.length} cancelled (not counted)` : ""}`}
           />
           <StatCard label="Average bill" value={rupees(periodOrders.length ? sales / periodOrders.length : 0)} Icon={Wallet} note={waitingToPay ? `${rupees(waitingToPay)} not marked paid yet` : "After offers and rewards"} />
           <StatCard label="Discounts given" value={rupees(discounts)} Icon={TicketPercent} note={`${sales + discounts ? Math.round((discounts / (sales + discounts)) * 100) : 0}% of the menu price, free drinks included`} />
@@ -292,6 +282,20 @@ export function ReportsBoard({ data, isStale, searchText, choice, onChoose, cust
           </SectionCard>
         </div>
 
+        {periodRefunds && (
+          <SectionCard title="Money given back" subtitle="Refunds from Refunds & complaints, by the day they were given. Sales above stay as billed.">
+            <div className={styles["refunds-summary"]}>
+              <p className={styles["refunds-total"]}>
+                <b>{rupees(refundedTotal)}</b>
+                <span>{periodRefunds.length} {periodRefunds.length === 1 ? "refund" : "refunds"}{sales ? ` · ${((refundedTotal / sales) * 100).toFixed(1)}% of sales` : ""}</span>
+              </p>
+              {refundPoints.length > 0
+                ? <RankedBars chartLabel="Refunds by how they were paid back" valueHeader="Amount" points={refundPoints} formatValue={rupees} />
+                : <p className={styles["refunds-none"]}>No refunds in these dates.</p>}
+            </div>
+          </SectionCard>
+        )}
+
         <div className={styles["report-chart-grid"]}>
           <SectionCard title="Best-selling items" subtitle="Top 10 by number sold">
             <DataTable
@@ -302,7 +306,7 @@ export function ReportsBoard({ data, isStale, searchText, choice, onChoose, cust
               columns={[
                 { key: "rank", header: "#", render: (item) => topItems.indexOf(item) + 1 },
                 { key: "item", header: "Item", isMainColumn: true, render: (item) => <b>{item.name}</b> },
-                { key: "category", header: "Category", isHiddenOnSmallTablet: true, render: (item) => reportCategoryLabel(item.category) },
+                { key: "category", header: "Category", isHiddenOnSmallTablet: true, render: (item) => reportCategoryLabel(item.category, categoryNames) },
                 { key: "sold", header: "Sold", render: (item) => item.sold },
                 { key: "sales", header: "Sales", render: (item) => rupees(item.sales) },
               ]}
@@ -327,65 +331,8 @@ export function ReportsBoard({ data, isStale, searchText, choice, onChoose, cust
           </SectionCard>
         </div>
 
-        <SectionCard
-          title="Sales by order"
-          subtitle={showsPhones
-            ? "Every order in these dates with its customer, newest first. Use the search box for a name, phone, order no. or item."
-            : "Every order in these dates, newest first. Phone numbers are only shown to the owner and managers."}
-          tools={cancelledOrders.length ? (
-            <FilterPills
-              groupLabel="Show orders"
-              activeKey={listFilter}
-              onChange={(key) => { setListFilter(key); setShownCount(PAGE_SIZE); }}
-              options={[{ key: "all", label: "All", count: inPeriod.length }, { key: "cancelled", label: "Cancelled", count: cancelledOrders.length }]}
-            />
-          ) : undefined}
-        >
-          <DataTable
-            caption="Sales by order"
-            rows={listedOrders.slice(0, shownCount)}
-            rowKey={(order) => order.id}
-            emptyMessage={words ? `No orders match "${searchText.trim()}".` : "No orders in these dates."}
-            columns={[
-              { key: "order", header: "Order", isMainColumn: true, render: (order) => <span className={styles["customer-cell"]}><b>#{order.number}</b><small>{dayAndTime(order.placedAt)}</small></span> },
-              { key: "table", header: "Table", render: (order) => `Table ${order.table}` },
-              {
-                key: "customer", header: "Customer", render: (order) => (
-                  <span className={order.isDeletedCustomer ? styles["deleted-customer"] : undefined}>{order.customerName}</span>
-                ),
-              },
-              ...(showsPhones ? [{ key: "phone", header: "Phone", render: (order: ReportOrder) => (order.customerPhone ? <span className={styles["phone-text"]}>{formatPhone(order.customerPhone)}</span> : "—") }] : []),
-              { key: "items", header: "Items", isHiddenOnSmallTablet: true, render: (order) => <span className={styles["items-text"]}>{itemsText(order)}</span> },
-              { key: "total", header: "Total", render: (order) => (order.isCancelled ? <s className={styles["cancelled-total"]}>{rupees(order.total)}</s> : <b>{rupees(order.total)}</b>) },
-              {
-                key: "paid", header: "Paid by", render: (order) => (
-                  order.isCancelled
-                    ? <span className={styles["cancelled-cell"]} title={order.cancelReason ?? undefined}><b>Cancelled</b>{order.cancelReason && <small>{order.cancelReason}</small>}</span>
-                    : order.paymentStatus === "waiting" ? <span className={styles["not-paid-text"]}>Not paid yet</span> : order.paymentMethod
-                ),
-              },
-              {
-                key: "bill", header: "Bill", render: (order) => (
-                  <AdminButton
-                    variant="secondary" isSmall Icon={ReceiptText} className={styles["row-icon-button"]}
-                    title={`View bill (order #${order.number})`} aria-label={`View bill, order #${order.number}`}
-                    onClick={() => setBillToShow(order)}
-                  />
-                ),
-              },
-            ]}
-          />
-          {listedOrders.length > shownCount && (
-            <div className={styles["show-more-row"]}>
-              <AdminButton variant="secondary" onClick={() => setShownCount(shownCount + PAGE_SIZE)}>
-                Show more ({listedOrders.length - shownCount} left)
-              </AdminButton>
-            </div>
-          )}
-        </SectionCard>
       </div>
 
-      {billToShow && <OrderBillModal order={billToShow} onClose={() => setBillToShow(null)} />}
       {toast}
     </>
   );

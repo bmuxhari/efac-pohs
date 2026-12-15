@@ -8,6 +8,7 @@ import styles from "./AdminLoginPage.module.css";
 
 type AdminLoginPageProps = {
   onLogIn: (email: string, password: string) => Promise<string | null>; // the problem, or null when logged in
+  onForgotPassword?: (email: string) => Promise<string | null>;         // emails a link to set a new password
   notice?: string; // why the last login was turned away, e.g. not on the staff list
 };
 
@@ -22,7 +23,20 @@ export function AdminLoginChecking() {
   );
 }
 
-export function AdminLoginPage({ onLogIn, notice = "" }: AdminLoginPageProps) {
+export function AdminLoginPage({ onLogIn, onForgotPassword, notice = "" }: AdminLoginPageProps) {
+  const [sentTo, setSentTo] = useState("");
+  const [isSending, setIsSending] = useState(false);
+
+  async function sendPasswordEmail() {
+    const trimmedEmail = email.trim();
+    if (!EMAIL_PATTERN.test(trimmedEmail)) return showError("email", "Type your email above, then tap Forgot password again.");
+    showError("", "");
+    setIsSending(true);
+    const problem = await onForgotPassword!(trimmedEmail);
+    setIsSending(false);
+    if (problem) showError("", problem);
+    else setSentTo(trimmedEmail);
+  }
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
@@ -117,7 +131,17 @@ export function AdminLoginPage({ onLogIn, notice = "" }: AdminLoginPageProps) {
             </button>
           </form>
 
-          <p className={styles["login-help-text"]}>Forgot your password? Ask the cafe owner to reset it.</p>
+          {sentTo ? (
+            <p className={styles["login-help-text"]} role="status">If {sentTo} is a staff login, an email to set a new password is on its way. Open the link in it on this device.</p>
+          ) : onForgotPassword ? (
+            <p className={styles["login-help-text"]}>
+              <button type="button" className={styles["login-link-button"]} onClick={() => void sendPasswordEmail()} disabled={isSending}>
+                {isSending ? "Sending…" : "Forgot your password?"}
+              </button>
+            </p>
+          ) : (
+            <p className={styles["login-help-text"]}>Forgot your password? Ask the cafe owner to reset it.</p>
+          )}
         </section>
 
         <div className={styles["login-photo-side"]} aria-hidden="true">
