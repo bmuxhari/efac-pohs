@@ -17,6 +17,7 @@ let otp;
 export function demoApi(path, body, headers) {
   const db = load(), u = db.users[db.session];
   if (u && u.month !== month()) { u.month = month(); u.stars = 0; u.drinkStars = 0; }
+  if (u?.drinks) { u.rewards = (u.rewards || 0) + u.drinks; u.drinks = 0; } // free drinks from the old drink stars become free treats
   const me = () => ({ name: u.name, phone: u.phone, stars: u.stars, rewards: u.rewards, drinkStars: u.drinkStars || 0, drinks: u.drinks || 0 });
   const needUser = () => u || fail(401, "Please log in again.");
 
@@ -56,12 +57,7 @@ export function demoApi(path, body, headers) {
       if (!items.length) fail(400, "Your order is empty.");
       const o = { id: crypto.getRandomValues(new Uint32Array(2)).join("-"), number: db.next++, phone: u.phone, name: u.name, table, items, ...priceOrder(items, u), status: "placed", createdAt: Date.now(), placedAt: Date.now() };
       if (o.usedReward) u.rewards--;
-      if (o.freeDrink) u.drinks--;
       o.spin = o.subtotal >= SPIN_MIN_ORDER;
-      if (o.subtotal >= DRINK_MIN_ORDER) {
-        o.drinkStarEarned = true;
-        if ((u.drinkStars = (u.drinkStars || 0) + 1) >= STARS_NEEDED) { u.drinkStars = 0; u.drinks = (u.drinks || 0) + 1; o.drinkRewardEarned = true; }
-      }
       if (o.subtotal >= STAR_MIN_ORDER) {
         o.starEarned = true;
         if (++u.stars >= STARS_NEEDED) { u.stars = 0; u.rewards++; o.rewardEarned = true; }

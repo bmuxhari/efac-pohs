@@ -1,6 +1,6 @@
 /* The red number on "Live orders" in the sidebar: how many orders nobody on the staff has opened yet.
    Asked every 10 seconds while the admin is on screen, and straight away when an order is opened or cancelled.
-   Before 024_order-seen.sql has been run, or if the server can't be reached, it shows nothing. */
+   Before 025_order-seen.sql has been run, or if the server can't be reached, it shows nothing. */
 import { useEffect, useState } from "react";
 import { ORDERS_SEEN_EVENT, readNewOrderCount } from "../live-orders/useLiveOrders";
 

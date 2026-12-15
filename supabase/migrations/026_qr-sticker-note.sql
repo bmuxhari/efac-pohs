@@ -1,7 +1,7 @@
 -- Kaapi: the offers printed on every table's QR sticker (loyalty rewards, big order offers, the weekly special).
 -- The owner edits the text in Settings; the Tables page prints it beside each QR. Plain text:
 --   a blank line starts a new block, the first line of a block is its heading, a line starting with "- " is a bullet.
--- Run once in Supabase > SQL Editor, after 024_order-seen.sql.
+-- Run once in Supabase > SQL Editor, after 025_order-seen.sql.
 
 begin;
 
@@ -12,10 +12,7 @@ alter table public.cafe_settings
 update public.cafe_settings set sticker_note = $note$Loyalty rewards
 - Spend ₹499 or more on an order five times, and your sixth visit earns you a free brownie, croissant or cookie. The visits don't have to be in a row.
 - Spend ₹999 or more on an order five times, and your sixth visit earns you a free beverage. The visits don't have to be in a row.
-- On your sixth order, get a flat 25% off on a bill of ₹2,000 or more, or a flat 50% off on a bill of ₹4,000 or more.
-
-Monday & Wednesday special, 11 AM to 4 PM
-Chaat Pizza · Basil Pasta · Melanzane alla Parmigiana (eggplant)$note$
+- On your sixth order, get a flat 25% off on a bill of ₹2,000 or more, or a flat 50% off on a bill of ₹4,000 or more.$note$
 where id and sticker_note is null;
 
 -- only the owner saves it, like the café's other details (an empty text means no offers on the sticker)

@@ -1,7 +1,7 @@
 import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton, smooth } from "./header.js";
-import { MENU, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, GOOGLE_REVIEW_URL, OFFERS, SPIN_MIN_ORDER, WHEEL_IS_ON, wheelPrizes, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, specialsOn, specialItems, priceNow, WEB_ORDERING, tablePass, saveTablePass, canOrderHere } from "./menu-data.js";
+import { MENU, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, GOOGLE_REVIEW_URL, OFFERS, REWARD_TIERS, SPIN_MIN_ORDER, WHEEL_IS_ON, wheelPrizes, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, specialsOn, specialItems, priceNow } from "./menu-data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,50 +34,66 @@ function steps() {
   return `<ol class="steps" aria-label="Order steps">${STEPS.map(([, l], i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}" ${i === at ? 'aria-current="step"' : ""}><span>${i < at ? '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' : i + 1}</span>${l}</li>`).join("")}</ol>`;
 }
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
-const COOKIE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 12A8.5 8.5 0 1 1 12 3.5a3 3 0 0 0 3.5 3.5 3 3 0 0 0 5 5z"/><path class="cookie__chips" d="M8.5 9.5h.01M8 14.5h.01M12.5 16h.01M12 11.5h.01M16 15h.01"/></svg>';
 const CUP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9h12v4.5a5.5 5.5 0 0 1-5.5 5.5h-1a5.5 5.5 0 0 1-5.5-5.5z"/><path class="cup__handle" d="M16.5 10.5h1.2a2.6 2.6 0 0 1 0 5.2h-1.6M8 3.5c-.6.8.6 1.6 0 2.6M11.5 3.5c-.6.8.6 1.6 0 2.6"/></svg>';
-/* the two loyalty cards: dessert stars (orders of ₹499 or more) and drink stars (₹599 or more).
-   Six in a month: the 7th order of that size gets a dessert, or a drink, free */
+/* the loyalty stars: each order of ₹499 or more earns one. Five in a month: the next order gets a treat free,
+   a brownie, cookie or croissant on a bill under ₹1,000, any one beverage on a bigger one.
+   (One track; kept as a list so the tables page and the profile can show it the same way.) */
+const DESSERT_PICKS = ["Brownie", "Cookies", "Croissant"], DRINK_PICKS = ["Any one beverage"];
 function starTracks() {
   const u = state.user;
   return [
-    { kind: "dessert", icon: COOKIE, have: u.stars || 0, ready: u.rewards || 0, min: STAR_MIN_ORDER, title: "Free dessert", picks: ["Desserts", "Brownie", "Cookies", "Croissant"], goal: "a free dessert", done: "Your free dessert is ready",
-      note: `Add a dessert, cookie or croissant to an order of ${rs(STAR_MIN_ORDER)} or more. The dearest one comes off by itself.` },
-    { kind: "drink", icon: CUP, have: u.drinkStars || 0, ready: u.drinks || 0, min: DRINK_MIN_ORDER, title: "Free drink", picks: ["Any coffee", "Any drink"], goal: "a free drink", done: "Your free drink is ready",
-      note: `Add any coffee or drink to an order of ${rs(DRINK_MIN_ORDER)} or more. The dearest one comes off by itself.` },
+    { kind: "treat", icon: STAR, have: u.stars || 0, ready: u.rewards || 0, min: STAR_MIN_ORDER, title: "Free treat", prize: "gets a treat free", picks: [...DESSERT_PICKS, "or a beverage"], goal: "a free treat", done: "Your free treat is ready",
+      note: `Under ${rs(DRINK_MIN_ORDER)}, add a brownie, cookie or croissant; from ${rs(DRINK_MIN_ORDER)}, any beverage. It comes off by itself.` },
   ];
 }
 function starCard() {
   return `<section class="stars"><div class="stars__intro"><h2>Loyalty points</h2><p>Points start fresh each month.</p></div>
     ${starTracks().map((t) => { const left = STARS_NEEDED - t.have; return `<div class="reward reward--${t.kind}${t.ready ? " reward--ready" : ""}">
-      <div class="reward__text"><b>${t.ready ? t.done : `${left} more ${left === 1 ? "order" : "orders"} to ${t.goal}`}</b><small>${t.ready ? t.note : `Each order of ${rs(t.min)} or more, before taxes and service charge, earns one.`}</small></div>
-      <div class="stars__row" style="--n:${t.have}" role="img" aria-label="${t.have} of ${STARS_NEEDED} ${t.kind} stars this month">${Array.from({ length: STARS_NEEDED }, (_, i) => `<span class="${i < t.have ? "on" : i === t.have ? "next" : ""}" style="--i:${i}">${t.icon}</span>`).join("")}</div></div>`; }).join("")}
+      <div class="reward__text"><b>${t.ready ? t.done : `${left} more ${left === 1 ? "order" : "orders"} to ${t.goal}`}</b><small>${t.ready ? t.note : `Each order of ${rs(t.min)} or more counts. After ${STARS_NEEDED}, your next order of ${rs(t.min)} or more ${t.prize}.`}</small></div>
+      <ul class="reward__picks" aria-label="Pick one">${t.picks.map((p) => `<li>${p}</li>`).join("")}</ul>
+      <div class="stars__row" style="--n:${t.have}" role="img" aria-label="${t.have} of ${STARS_NEEDED} ${t.kind} points this month">${Array.from({ length: STARS_NEEDED }, (_, i) => `<span class="${i < t.have ? "on" : i === t.have ? "next" : ""}" style="--i:${i}">${t.icon}</span>`).join("")}</div></div>`; }).join("")}
   </section>`;
 }
-/* the two rewards as cards in the menu's green header */
-const LEAF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z"/><path d="M5 19c3-4 6-7 10-10"/></svg>';
-const BREAD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V11a4 4 0 0 1-1.5-7.5C6.5 2.5 9 3 12 3s5.5-.5 7.5.5A4 4 0 0 1 18 11v9z"/><path d="M10 9.5l1.5 2M13.5 8.5l1.5 2"/></svg>';
-function rewardTiles() {
-  return `<section class="perks" aria-label="Loyalty points"><div class="perks__head"><h2>Loyalty points</h2><p>Points start fresh each month</p></div>
-    <div class="perks__grid">${starTracks().map((t) => { const left = STARS_NEEDED - t.have; return `<article class="perk perk--${t.kind}${t.ready ? " perk--ready" : ""}">
-      <div class="perk__top"><span class="perk__icon">${t.icon}</span><div><b>${t.ready ? t.done : t.title}</b><small>${t.ready ? `Comes off your next order of ${rs(t.min)} or more` : `${left} more ${left === 1 ? "order" : "orders"} to go`}</small></div><span class="perk__count">${t.have}<span>/${STARS_NEEDED}</span></span></div>
-      <ul class="perk__picks" aria-label="Pick one">${t.picks.map((p) => `<li>${p}</li>`).join("")}</ul>
-      <div class="perk__bar" role="img" aria-label="${t.have} of ${STARS_NEEDED} ${t.kind} points this month">${Array.from({ length: STARS_NEEDED }, (_, i) => `<span class="${i < t.have ? "on" : i === t.have ? "next" : ""}" style="--i:${i}"></span>`).join("")}</div>
-      <p>${t.ready ? t.note : `1 point with each order of ${rs(t.min)} or more, before taxes and service charge. After ${STARS_NEEDED} points, your next order of ${rs(t.min)} or more gets one free.`}</p>
-    </article>`; }).join("")}</div></section>`;
+/* the menu header's loyalty card: the stars on the left, the free treat to choose on the right, then the money off */
+const CAKE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M5 20v-6.5a1.5 1.5 0 0 1 1.5-1.5h11a1.5 1.5 0 0 1 1.5 1.5V20M5 15.5c1.2 1 2.4 1 3.5 0s2.3-1 3.5 0 2.3 1 3.5 0 2.3-1 3.5 0M12 12V8.5M12 6.2c-.7-.6-.7-1.6 0-2.4.7.8.7 1.8 0 2.4z"/></svg>';
+function loyaltyCards() {
+  const t = starTracks()[0], left = STARS_NEEDED - t.have;
+  const money = REWARD_TIERS.map(([min, off]) => `<li><b>${off}%<small> off</small></b><span>from ${rs(min)}</span></li>`).join("");
+  const opt = (icon, when, picks) => `<li><span class="lp__mini">${icon}</span><div><b>${when}</b><ul class="lp__picks">${picks.map((p) => `<li>${p}</li>`).join("")}</ul></div></li>`;
+  return `<section class="lp lp--loyal" style="--n:0" aria-labelledby="loyalTitle">
+    <div class="lp__head"><span class="lp__icon">${STAR}</span><div><h2 id="loyalTitle">Loyalty points</h2><p>${STARS_NEEDED} stars, then the next order gets a treat free. Stars start fresh each month.</p></div></div>
+    <div class="lp__tracks">
+      <article class="lp__track${t.ready ? " lp--ready" : ""}">
+        <div class="lp__row"><span class="lp__mini">${STAR}</span><div><h3>${t.ready ? t.done : "Your stars"}</h3><p>${t.ready ? `On your next order of ${rs(t.min)} or more` : `${left} more ${left === 1 ? "order" : "orders"} to go`}</p></div><b class="lp__count">${t.have}<small>/${STARS_NEEDED}</small></b></div>
+        <div class="lp__stars" role="img" aria-label="${t.have} of ${STARS_NEEDED} stars this month">${Array.from({ length: STARS_NEEDED }, (_, i) => `<span class="${i < t.have || t.ready ? "on" : i === t.have ? "next" : ""}" style="--i:${i}">${STAR}</span>`).join("")}</div>
+        <p class="lp__rule">${t.ready ? t.note : `Each order of ${rs(t.min)} or more earns a star. After ${STARS_NEEDED}, your next order of ${rs(t.min)} or more gets a treat free.`}</p>
+      </article>
+      <article class="lp__track lp__choice"><h3>Your free treat</h3><p>Pick one, by the size of your bill</p>
+        <ul class="lp__opts">${opt(CAKE, `Under ${rs(DRINK_MIN_ORDER)}`, DESSERT_PICKS)}${opt(CUP, `${rs(DRINK_MIN_ORDER)} and above`, DRINK_PICKS)}</ul>
+      </article>
+    </div>
+    <div class="lp__money"><div class="lp__money-txt"><span class="lp__money-icon">%</span><p><b>Your 6th order gets money off too</b><span>After ${STARS_NEEDED} stars, on top of the free treat</span></p></div><ul class="lp__tiers">${money}</ul></div>
+  </section>`;
 }
 const lines = () => MENU.filter((m) => state.cart[m.id]).flatMap((m) => [m, ...addOnsFor(m).filter((a) => state.cart[a.id])]).map((m) => ({ ...m, price: priceNow(m), qty: state.cart[m.id] }));
 /* a dish's price; on special, the menu price struck through and the special price */
 const priceTag = (m) => priceNow(m) !== m.price ? `<s>${rs(m.price)}</s> ${rs(priceNow(m))}` : rs(m.price);
 /* "11am to 4pm" */
 const hour = (h) => `${h % 12 || 12}${h < 12 ? "am" : "pm"}`;
-/* Monday and Wednesday specials, at the top of the menu: only from 11am to 4pm on those days */
-function specialsStrip() {
-  const list = specialItems();
-  if (!list.length) return "";
-  const day = new Date().toLocaleDateString("en-IN", { weekday: "long", timeZone: "Asia/Kolkata" });
-  return `<section class="specials" aria-labelledby="specTitle"><div class="specials__head"><span class="specials__tag">${SPECIALS.percent}% off</span><h2 id="specTitle">${day} specials</h2><p>Today only, ${hour(SPECIALS.from)} to ${hour(SPECIALS.to)}</p></div>
-    <div class="specials__grid">${list.map((m, i) => `<article class="special" style="--i:${i}"><div class="special__img"><img src="${photoSrc(m.img)}" alt="" decoding="async" /></div><div class="special__txt"><h3>${esc(m.name)}</h3><p><s>${rs(m.price)}</s><b>${rs(priceNow(m))}</b></p></div>${canOrderHere() ? `<div data-spec-step="${m.id}">${stepper(m)}</div>` : ""}</article>`).join("")}</div></section>`;
+/* the right side of the menu header: today's specials (Mondays and Wednesdays, 11am to 4pm only),
+   then the offers every order gets: money off big orders and the treat wheel */
+const TAG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12.6V4.5a1 1 0 0 1 1-1h8.1l8 8a1.4 1.4 0 0 1 0 2l-7.1 7.1a1.4 1.4 0 0 1-2 0z"/><circle cx="8.2" cy="8.2" r="1.4"/></svg>';
+const GIFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v9H4zM3 7.5h18V11H3zM12 7.5V20"/><path d="M12 7.5C10.5 4 7 4 7 6s3 1.5 5 1.5c2 0 5 .5 5-1.5s-3.5-2-5 1.5"/></svg>';
+function offersPanel() {
+  const list = specialItems(), day = new Date().toLocaleDateString("en-IN", { weekday: "long", timeZone: "Asia/Kolkata" });
+  const specials = list.length ? `<div class="specials"><div class="specials__head"><span class="specials__tag">${SPECIALS.percent}% off</span><h3>${day} specials</h3><p>Today only, ${hour(SPECIALS.from)} to ${hour(SPECIALS.to)}.</p></div>
+    <ul class="specials__list">${list.map((m, i) => `<li class="special" style="--i:${i}"><div class="special__img"><img src="${photoSrc(m.img)}" alt="" decoding="async" /></div><div class="special__txt"><h4>${esc(m.name)}</h4><p><s>${rs(m.price)}</s><b>${rs(priceNow(m))}</b></p></div><div data-spec-step="${m.id}">${stepper(m)}</div></li>`).join("")}</ul></div>` : "";
+  const deals = [
+    ...OFFERS.map(([min, off]) => [TAG, `${off}% off`, `on orders of ${rs(min)} or more`]),
+    ...(WHEEL_IS_ON ? [[GIFT, "A free treat", `spin the wheel on orders of ${rs(SPIN_MIN_ORDER)} or more`]] : []),
+  ];
+  return `<aside class="lp lp--offers" style="--n:1" aria-labelledby="offersTitle"><div class="lp__head"><span class="lp__icon">${TAG}</span><div><h2 id="offersTitle">Offers</h2><p>Taken off your bill by themselves</p></div></div>
+    ${specials}${deals.length ? `<ul class="deals">${deals.map(([icon, what, when]) => `<li><span class="deals__icon">${icon}</span><span class="deals__txt"><b>${what}</b><small>${when}</small></span></li>`).join("")}</ul>` : ""}</aside>`;
 }
 /* the specials appear at 11am and go at 4pm without a reload */
 let specialsShown = specialsOn();
@@ -122,7 +138,7 @@ const billRows = (t) => `
   <div class="bill__row"><span>Subtotal</span><span>${rs(t.subtotal)}</span></div>
   ${t.dessertOff ? `<div class="bill__row bill__row--off"><span>Free dessert (${esc(t.freeDessert.name)})</span><span>−${rs(t.dessertOff)}</span></div>` : ""}
   ${t.drinkOff ? `<div class="bill__row bill__row--off"><span>Free drink (${esc(t.freeDrink.name)})</span><span>−${rs(t.drinkOff)}</span></div>` : ""}
-  ${t.discount ? `<div class="bill__row bill__row--off"><span>${t.percent}% off</span><span>−${rs(t.discount)}</span></div>` : ""}
+  ${t.discount ? `<div class="bill__row bill__row--off"><span>${t.starOff ? `Loyalty reward ${t.percent}% off` : `${t.percent}% off`}</span><span>−${rs(t.discount)}</span></div>` : ""}
   <div class="bill__row bill__row--sum"><span>Total</span><span>${rs(t.total)}</span></div>`;
 
 /* the bill for a placed order, laid out like a printed till receipt; add-ons sit under their dish */
@@ -135,7 +151,7 @@ function billSlip(o) {
     const extra = String(i.id).includes("~");
     return `<div class="till__row${extra ? " till__row--extra" : ""}"><span>${extra ? "+ " + esc(i.name.replace(/ for .*/, "")) : esc(i.name)}</span><span>${i.qty}</span><span>${num(i.price * i.qty)}</span></div>`;
   }).join("");
-  const off = `Offer ${o.percent}% off`;
+  const off = o.usedReward && REWARD_TIERS.some(([, p]) => p === o.percent) ? `Loyalty ${o.percent}% off` : `Offer ${o.percent}% off`;
   const count = o.items.filter((i) => !String(i.id).includes("~")).reduce((s, i) => s + i.qty, 0);
   const print = printed !== o.id; printed = o.id; // it prints out once, not every time the page updates
   return `<section class="slip${print ? " slip--print" : ""}"><div class="slip__paper"><div class="receipt till">
@@ -160,10 +176,8 @@ function billSlip(o) {
 }
 /* what this order did for the customer's stars */
 function earnedNote(o) {
-  const big = [o.rewardEarned && `That's 6 dessert stars. A dessert is free on your next order of ${rs(STAR_MIN_ORDER)} or more.`, o.drinkRewardEarned && `That's 6 drink stars. A drink is free on your next order of ${rs(DRINK_MIN_ORDER)} or more.`].filter(Boolean);
-  if (big.length) return `<p class="won">${big.join(" ")}</p>`;
-  const got = [o.starEarned && "a dessert star", o.drinkStarEarned && "a drink star"].filter(Boolean);
-  return got.length ? `<p class="won won--one">${STAR} You earned ${got.join(" and ")} with this order.</p>` : "";
+  if (o.rewardEarned) return `<p class="won">That's ${STARS_NEEDED} stars. Your next order of ${rs(STAR_MIN_ORDER)} or more gets a treat free: a brownie, cookie or croissant under ${rs(DRINK_MIN_ORDER)}, or any beverage from ${rs(DRINK_MIN_ORDER)}.</p>`;
+  return o.starEarned ? `<p class="won won--one">${STAR} You earned a star with this order.</p>` : "";
 }
 /* the order just placed (the last 20 minutes), or one with a spin still waiting: the bar on the menu leads back to its bill.
    There's no tracking: once placed, staff bring it over. */
@@ -224,7 +238,7 @@ const views = {
           </form>
           <div class="login__links"><button data-act="resend" id="resend">Send a new code</button><button data-act="renumber">Change number</button></div>`
         : `<h1>${state.table ? `Table ${state.table}` : "Log in"}</h1>
-          <p class="lcard__lede">${!canOrderHere() ? "Log in to see your orders and rewards." : totals().count ? "Your cart is saved. Log in to order." : "Order from your table with WhatsApp."}</p>
+          <p class="lcard__lede">${totals().count ? "Your cart is saved. Log in to order." : "Order from your table with WhatsApp."}</p>
           <form id="phoneForm" novalidate>
             <label class="sr-only" for="name">Your name</label>
             <div class="pill"><input id="name" autocomplete="given-name" maxlength="40" placeholder="Your name" value="${esc(state.draft?.name || "")}" /></div>
@@ -249,18 +263,8 @@ const views = {
   },
 
   menu() {
-    // website ordering off and no table QR scanned in this tab: the menu to look at, with no Add buttons
-    const ordering = canOrderHere();
     return `${trackBar()}
-      <section class="mhead" data-table="${ordering ? state.table : ""}">
-        <div class="mhead__table">
-          <h1>${ordering ? `Table ${state.table}` : "Our menu"}</h1>
-          <ul class="mhead__facts"><li>${LEAF}Eggless kitchen</li><li>${BREAD}Breads baked in house</li></ul>
-          ${!ordering ? '<p class="menu-scan-qr-note">To order, please scan the QR code on your table.</p>' : WEB_ORDERING ? `<button class="mhead__change" data-act="tables"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" /></svg>Change table</button>` : ""}
-        </div>
-        ${state.user ? rewardTiles() : ""}
-      </section>
-      ${specialsStrip()}
+      <section class="mhead"><div class="mhead__top"><div><h1>Table ${state.table}</h1><p>Everything is eggless, and our breads are baked in house.</p></div><button class="mhead__change" data-act="tables"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" /></svg>Change table</button></div><div class="mhead__grid" aria-label="Loyalty points and offers">${loyaltyCards()}${offersPanel()}</div></section>
       <div class="menu">
         <button class="catbtn" id="catbtn" data-act="cats" aria-expanded="false" aria-controls="catnav"><span>Categories</span><b id="catNow"></b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg></button>
         <div class="catbox" id="catbox"><nav class="catnav" id="catnav" aria-label="Menu categories">${CATEGORIES.map(([id, l, photo]) => `<a href="#cat-${id}" data-jump="cat-${id}"><img src="images/menu/${photo}.jpg" alt="" /><span>${l}</span></a>`).join("")}</nav></div>
@@ -268,7 +272,7 @@ const views = {
           <label class="find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg><input id="find" type="search" placeholder="Search the menu" aria-label="Search the menu" autocomplete="off" /></label>
           <p class="find__none" id="findNone" role="status"></p>
           ${CATEGORIES.map(([id, l]) => `<section class="cat" id="cat-${id}"><div class="cat__head"><h2>${l}</h2><span>${MENU.filter((m) => m.cat === id).length} items</span></div><div class="items">${MENU.filter((m) => m.cat === id).map((m) => `
-            <article class="item"><div class="item__img"><img src="${photoSrc(m.img)}" alt="" loading="lazy" decoding="async" /></div><div class="item__txt"><h3>${m.name}</h3><p>Eggless${m.desc ? ` · ${m.desc}` : ""}</p>${stockNote(m) ? `<span class="item-stock-note">${stockNote(m)}</span>` : ""}</div><span class="item__price">${priceTag(m)}</span>${ordering ? `<div data-step="${m.id}">${stepper(m)}</div><div class="extras" data-extras="${m.id}">${extras(m)}</div>` : ""}</article>`).join("")}</div></section>`).join("")}
+            <article class="item"><div class="item__img"><img src="${photoSrc(m.img)}" alt="" loading="lazy" decoding="async" /></div><div class="item__txt"><h3>${m.name}</h3><p>Eggless${m.desc ? ` · ${m.desc}` : ""}</p>${stockNote(m) ? `<span class="item-stock-note">${stockNote(m)}</span>` : ""}</div><span class="item__price">${priceTag(m)}</span><div data-step="${m.id}">${stepper(m)}</div><div class="extras" data-extras="${m.id}">${extras(m)}</div></article>`).join("")}</div></section>`).join("")}
         </div>
         <aside class="bill"><div class="receipt" id="bill"></div></aside>
       </div>
@@ -287,7 +291,7 @@ const views = {
     return `<div class="cart">
       <div class="cart__main">
         <header class="cart__head"><div><h1>Your tray</h1><p>${t.count} ${t.count === 1 ? "item" : "items"}, made fresh when you order</p></div>
-          ${state.user && state.table && WEB_ORDERING ? `<button class="cart__table" data-act="cartTable" aria-label="Change table, now table ${state.table}"><span>Table</span><b>${state.table}</b><small>Change</small></button>` : ""}</header>
+          ${state.user && state.table ? `<button class="cart__table" data-act="cartTable" aria-label="Change table, now table ${state.table}"><span>Table</span><b>${state.table}</b><small>Change</small></button>` : ""}</header>
         <div class="tray">${tray.map((i, n) => `<article class="dish" style="--n:${n}">
           <img src="${photoSrc(i.img)}" alt="" />
           <div class="dish__txt"><h3>${esc(i.name)}</h3><span>${rs(i.price)} each</span></div>
@@ -327,7 +331,7 @@ const views = {
       </section>
       ${last ? `<details class="card history"><summary><span>All recent orders</span><b>${state.orders.length}</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg></summary>${state.orders.map((o) => `<div class="past"><b>${what(o)}</b><b>${o.status === "cancelled" ? "Cancelled" : rs(o.total)}</b><small>#${o.number}, ${day(o)}, table ${o.table}</small></div>`).join("")}</details>` : ""}
       ${last ? "" : '<p class="me__empty">No orders yet. Your first one will show up here.</p>'}
-      ${canOrderHere() ? `<button class="btn btn--green me__order" data-act="browse">Order now<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>` : '<p class="me__fine">To order, please scan the QR code on your table.</p>'}
+      <button class="btn btn--green me__order" data-act="browse">Order now<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
       ${state.sure ? `<section class="bye" role="alertdialog" aria-labelledby="byeTitle" aria-describedby="byeText">
         <h2 id="byeTitle">Delete your account?</h2>
         <p id="byeText">Your stars and rewards will be gone for good, and you'll be logged out. Past orders stay in the café's records without your name or number. You can delete it once all your orders are paid.</p>
@@ -340,7 +344,7 @@ const views = {
     // the café cancelled it (an emergency): nothing to pay, and any reward used on it is back
     if (o.status === "cancelled") return `<div class="narrow"><div><h1>This order was cancelled</h1>
       <p class="lede">The café cancelled order #${o.number}, so you won't be charged for it. Any reward you used on it is back in your account. Please ask our staff if you have a question.</p></div>
-      ${canOrderHere() ? '<div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div>' : ""}</div>`;
+      <div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div></div>`;
     // placed is the last step the customer sees: their token (the order number) and the bill; staff bring it over
     return `<div class="narrow"><div class="placed">
         <span class="placed__tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
@@ -351,12 +355,12 @@ const views = {
       ${billSlip(o)}
       ${spinCard(o)}
       ${reviewCard()}
-      ${canOrderHere() ? '<div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div>' : ""}</div>`;
+      <div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div></div>`;
   },
 };
 
 function render() {
-  app.innerHTML = (["login", "cart", "profile"].includes(state.view) || !canOrderHere() ? "" : steps()) + views[state.view]();
+  app.innerHTML = (["login", "cart", "profile"].includes(state.view) ? "" : steps()) + views[state.view]();
   paintCart(state.cart); paintProfile(state.user);
   if (state.view === "login") $("#code")?.focus();
   if (state.view === "login" && state.login) countdown();
@@ -409,15 +413,11 @@ function findItems(text) {
 }
 document.addEventListener("input", (e) => { if (e.target.id === "find") findItems(e.target.value); });
 function go(view, push = true) {
-  // website ordering off: no choosing a table (the QR sets it), and without a QR in this tab, no cart either
-  const viewOnly = !canOrderHere(), firstView = viewOnly || !WEB_ORDERING ? "menu" : "tables";
-  if (view === "tables" && !WEB_ORDERING) view = "menu";
-  if (view === "cart" && viewOnly) view = "menu";
-  if (!["login", "cart"].includes(view) && !state.user && !(viewOnly && view === "menu")) { state.next = ["profile", "tables", "status"].includes(view) ? view : ""; view = "login"; }
-  if (view === "login" && state.user) view = firstView;
-  if (view === "menu" && !state.table && !viewOnly) view = "tables";
-  if (!views[view]) view = firstView;
-  if (view === "status" && !state.order) view = firstView;
+  if (!["login", "cart"].includes(view) && !state.user) { state.next = ["profile", "tables", "status"].includes(view) ? view : ""; view = "login"; }
+  if (view === "login" && state.user) view = "tables";
+  if (view === "menu" && !state.table) view = "tables";
+  if (!views[view]) view = "tables";
+  if (view === "status" && !state.order) view = "tables";
   if (!["tables", "login"].includes(view)) state.fromCart = false;
   state.view = view; state.spinning = false; state.sure = false;
   if (state.table) remember(state.table);
@@ -433,18 +433,14 @@ function go(view, push = true) {
 /* ================= Basket ================= */
 /* the stars this order earns, and a nudge when a free treat is waiting but can't come off yet */
 function earnLine(t) {
-  const lo = Math.min(STAR_MIN_ORDER, DRINK_MIN_ORDER), hi = Math.max(STAR_MIN_ORDER, DRINK_MIN_ORDER), name = (min) => min === STAR_MIN_ORDER ? "a dessert star" : "a drink star";
-  const earn = t.subtotal >= hi ? "You'll earn a dessert star and a drink star"
-    : t.subtotal >= lo ? `You'll earn ${name(lo)}. ${rs(hi - t.subtotal)} more for ${name(hi)}`
-    : `${rs(lo - t.subtotal)} more to earn ${name(lo)}`;
-  const u = state.user || {}, waiting = [
-    u.rewards > 0 && !t.freeDessert && (t.subtotal < STAR_MIN_ORDER ? `Your free dessert comes off orders of ${rs(STAR_MIN_ORDER)} or more` : "Add a dessert, cookie or croissant: your free dessert is waiting"),
-    u.drinks > 0 && !t.freeDrink && (t.subtotal < DRINK_MIN_ORDER ? `Your free drink comes off orders of ${rs(DRINK_MIN_ORDER)} or more` : "Add a coffee or drink: your free drink is waiting"),
-  ].filter(Boolean);
-  return [earn, ...waiting].join(". ");
+  const earn = t.subtotal >= STAR_MIN_ORDER ? "You'll earn a star" : `${rs(STAR_MIN_ORDER - t.subtotal)} more for a star`;
+  const u = state.user || {}, waiting = u.rewards > 0 && !t.freeDessert && !t.freeDrink && (
+    t.subtotal < STAR_MIN_ORDER ? `Your free treat comes off orders of ${rs(STAR_MIN_ORDER)} or more`
+    : t.subtotal < DRINK_MIN_ORDER ? "Add a brownie, cookie or croissant: one comes off free"
+    : "Add any beverage: one comes off free");
+  return [earn, waiting].filter(Boolean).join(". ");
 }
 function renderBill() {
-  if (!canOrderHere()) { $("#bill").innerHTML = "<h2>Ordering</h2><p>To order, please scan the QR code on your table.</p>"; return; }
   const t = totals();
   $("#bill").innerHTML = `<h2>Your order</h2>${t.count
     ? `${itemRows(t.items)}<hr />${billRows(t)}
@@ -600,15 +596,8 @@ async function place() {
   readyAlerts();
   orderKey ||= crypto.getRandomValues(new Uint32Array(4)).join("-");
   let done;
-  const pass = tablePass(), tableKey = pass?.table === state.table ? pass.key : undefined; // the code from the table's QR
-  try { done = await call("orders", { table: state.table, tableKey, items: lines().map(({ id, qty }) => ({ id, qty })), key: orderKey }); }
+  try { done = await call("orders", { table: state.table, items: lines().map(({ id, qty }) => ({ id, qty })), key: orderKey }); }
   catch (e) {
-    if (e.status === 403) { // website ordering was just switched off, or this QR code has changed: the menu becomes look-only
-      orderKey = "";
-      if (tableKey) saveTablePass(null);
-      await api("menu").then((answer) => applyMenu(answer.menu)).catch(() => {});
-      readTable(); go("menu");
-    }
     if (e.status === 409) { // not enough stock (someone ordered it first): show the stock as it is now, then the message
       orderKey = "";
       await api("menu").then((answer) => applyMenu(answer.menu)).catch(() => {});
@@ -742,21 +731,7 @@ addEventListener("pageshow", (e) => { if (e.persisted) { state.cart = getCart();
 /* ================= Start ================= */
 function readTable() {
   const n = Number(new URLSearchParams(location.search).get("table"));
-  // website ordering off: only the table whose QR was scanned in this tab
-  state.table = !WEB_ORDERING ? tablePass()?.table || 0 : isTable(n) ? n : remembered(); // a removed table's old link falls back to choosing a table
-}
-/* A table's QR sticker opens orders.html?table=10&key=…: the table and its code are kept until this tab is closed,
-   and the code leaves the address bar. With website ordering off, the server checks the code first. */
-async function readTableQr() {
-  const url = new URL(location.href), table = Number(url.searchParams.get("table")), key = (url.searchParams.get("key") || "").slice(0, 40);
-  if (!url.searchParams.has("key")) return;
-  url.searchParams.delete("key");
-  history.replaceState(history.state, "", url.pathname + url.search + url.hash);
-  if (!isTable(table) || !key) return;
-  saveTablePass({ table, key });
-  if (WEB_ORDERING) return;
-  try { await call("table-pass", { table, tableKey: key }); }
-  catch (e) { if (e.status === 400 || e.status === 403) { saveTablePass(null); toast(e.message); } } // the server can't be reached: it checks again on the order
+  state.table = isTable(n) ? n : remembered(); // a removed table's old link falls back to choosing a table
 }
 /* the table picked earlier in this tab, so the cart still knows it after a visit to the home page */
 function remember(n) { try { sessionStorage.setItem("kaapi-table", n); } catch {} }
@@ -767,7 +742,6 @@ let retrying;
 async function start() {
   await loadMenu();        // the menu, prices and table count from Supabase
   state.cart = getCart();  // drops anything that is no longer on the menu
-  await readTableQr();
   readTable();
   state.cat = new URLSearchParams(location.search).get("cat") || "";
   try {
@@ -782,7 +756,7 @@ async function start() {
     retrying = setTimeout(start, 4000);
     return;
   }
-  go(fromHash() || (!canOrderHere() ? "menu" : !state.user ? "login" : state.table ? "menu" : "tables"), false);
+  go(fromHash() || (!state.user ? "login" : state.table ? "menu" : "tables"), false);
   history.replaceState({ view: state.view }, "");
 }
 start();

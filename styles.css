@@ -98,7 +98,6 @@ svg { display: block; }
 .icon-btn svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .icon-btn__n { position: absolute; top: -6px; right: -6px; min-width: 21px; height: 21px; padding: 0 5px; border-radius: 99px; display: grid; place-items: center; background: #b54a17; color: #fff; font-size: .74rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .icon-btn__n[hidden] { display: none; }
-.icon-btn[hidden] { display: none; } /* the cart, while website ordering is off */
 .icon-btn b { display: none; }
 .icon-btn.in { background: var(--green); color: #fff; }
 .icon-btn.in svg { display: none; }

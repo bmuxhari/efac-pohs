@@ -2,7 +2,7 @@
    just before them (to compare), with its items, how it was paid, each item's menu category and, for owners and
    managers, the customer's phone number. Orders from deleted accounts stay in the sales under the name on the order,
    marked inactive. Cancelled orders (014_order-cancel.sql) come too, marked, so the page can list them; they are never
-   counted as sales. Refunds (023_staff-settings-refunds.sql) come on their own: sales stay as billed. */
+   counted as sales. Refunds (024_staff-settings-refunds.sql) come on their own: sales stay as billed. */
 import { adminReadAll, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import { ORDER_COLUMNS, toLiveOrder, type OrderRow } from "../live-orders/useLiveOrders";
 import { readRefundsBetween, type RefundGiven } from "../refunds/useRefundsData";

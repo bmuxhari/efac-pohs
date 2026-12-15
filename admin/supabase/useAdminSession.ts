@@ -7,7 +7,7 @@ import { adminSupabase, ADMIN_SUPABASE_NOT_SET_UP_MESSAGE, ARRIVED_TO_SET_PASSWO
 import type { AdminPageKey } from "../layout/AdminSidebar";
 
 export type StaffRole = "owner" | "manager" | "cashier" | "kitchen";
-// pages: the admin pages this person may open (Roles & permissions, 023_staff-settings-refunds.sql)
+// pages: the admin pages this person may open (Roles & permissions, 024_staff-settings-refunds.sql)
 export type StaffMember = { userId: string; email: string; fullName: string; role: StaffRole; pages: AdminPageKey[] | "all" };
 
 /* The logged-in staff member, for any admin page (App.tsx provides it) */
@@ -19,9 +19,9 @@ export const canChangeMenu = (staffMember: StaffMember | null) => staffMember?.r
 export const canSeeCustomers = canChangeMenu;
 /* And 014_order-cancel.sql: only owners and managers cancel an order (with the reason) */
 export const canCancelOrders = canChangeMenu;
-/* 023: only the owner manages staff, roles and settings, and gives refunds */
+/* 024: only the owner manages staff, roles and settings, and gives refunds */
 export const isOwner = (staffMember: StaffMember | null) => staffMember?.role === "owner";
-/* 023: the owner, a manager or a cashier writes a complaint down */
+/* 024: the owner, a manager or a cashier writes a complaint down */
 export const canWriteComplaints = (staffMember: StaffMember | null) => Boolean(staffMember && staffMember.role !== "kitchen");
 
 // pages only the owner opens, whatever Roles & permissions says
@@ -37,7 +37,7 @@ export type AdminSession =
 
 type StaffLookup = { staffMember: StaffMember } | { problem: string; shouldLogOut: boolean };
 
-/* The pages a role may open. Before 023 is run (no role_page_access yet) every page shows, as before. */
+/* The pages a role may open. Before 024 is run (no role_page_access yet) every page shows, as before. */
 async function readPages(role: StaffRole): Promise<AdminPageKey[] | "all"> {
   if (role === "owner") return "all";
   const { data, error } = await adminSupabase!.from("role_page_access").select("page, can_see").eq("role", role);

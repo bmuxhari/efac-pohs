@@ -1,7 +1,7 @@
 /* Real staff for the Staff page. The list, invites, password emails and removing someone go through the ordering
    server (server/api.js, /api/staff…), because logins can only be made with the secret key; the server checks
    that the person asking is the owner. Name, phone, role and access are saved straight to staff_members, where the
-   database lets only the owner change them and always keeps one active owner (023_staff-settings-refunds.sql). */
+   database lets only the owner change them and always keeps one active owner (024_staff-settings-refunds.sql). */
 import { adminSave, AdminRequestError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import type { StaffRole } from "../supabase/useAdminSession";
 

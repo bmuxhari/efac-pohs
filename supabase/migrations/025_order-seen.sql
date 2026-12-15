@@ -1,6 +1,6 @@
 -- Kaapi: orders no longer move through steps (preparing, ready, served). A new order is "new" until someone on the staff
 -- opens it in Live orders; then it is "seen" for everybody. The Live orders item in the admin sidebar shows how many are new.
--- Run once in Supabase > SQL Editor, after 023_staff-settings-refunds.sql.
+-- Run once in Supabase > SQL Editor, after 024_staff-settings-refunds.sql.
 
 begin;
 

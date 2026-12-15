@@ -1,4 +1,4 @@
-/* Real complaints and refunds (order_complaints, 023_staff-settings-refunds.sql). The owner, a manager or a cashier
+/* Real complaints and refunds (order_complaints, 024_staff-settings-refunds.sql). The owner, a manager or a cashier
    writes a complaint down against a paid order; only the owner refunds it (amount and how it was paid back) or
    closes it without a refund. Each step goes through a database function that checks who is asking and that a
    refund is never more than what is left of the bill. Sales stay as billed; Reports shows refunds on their own. */
@@ -16,7 +16,7 @@ export type Complaint = {
   createdAt: number; createdBy: string | null; resolvedAt: number | null; resolvedBy: string | null;
 };
 
-const NOT_SET_UP = "Refunds & complaints isn't set up yet. Run supabase/migrations/023_staff-settings-refunds.sql in the Supabase SQL Editor.";
+const NOT_SET_UP = "Refunds & complaints isn't set up yet. Run supabase/migrations/024_staff-settings-refunds.sql in the Supabase SQL Editor.";
 const PROBLEMS: Record<string, string> = {
   not_allowed: "Your login can't do this. Only the owner gives refunds and closes complaints.",
   order_not_found: "No order with this number.",
@@ -85,7 +85,7 @@ export const closeComplaint = (complaintId: string, note: string) =>
   callFunction("close_complaint", { p_complaint_id: complaintId, p_note: note });
 
 /* Refunds given between two moments, for Reports (by when the money was given back).
-   null before 023 is run, or for a login that can't see complaints: Reports then leaves the refunds card out. */
+   null before 024 is run, or for a login that can't see complaints: Reports then leaves the refunds card out. */
 export type RefundGiven = { amount: number; method: PaymentMethod; at: number };
 export async function readRefundsBetween(from: number, to: number): Promise<RefundGiven[] | null> {
   try {

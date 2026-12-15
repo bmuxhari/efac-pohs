@@ -1,6 +1,6 @@
 /* Real data for Settings: the café's name, phone, address and map link (cafe_settings, shown on the customer site),
-   the offers printed on the table QR stickers (025_qr-sticker-note.sql) and the kitchen screen PIN, which is saved
-   as a hash only the server can read (023_staff-settings-refunds.sql). Only the owner saves them; the database checks that too. */
+   the offers printed on the table QR stickers (026_qr-sticker-note.sql) and the kitchen screen PIN, which is saved
+   as a hash only the server can read (024_staff-settings-refunds.sql). Only the owner saves them; the database checks that too. */
 import { AdminRequestError, explainSupabaseError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import { DEFAULT_STICKER_NOTE } from "../tables/tableStickerNote";
 
@@ -8,11 +8,11 @@ export type CafeDetails = { cafeName: string; phone: string; address: string; ma
 export type SettingsData = CafeDetails & {
   tableCount: number;
   stickerNote: string;          // "" when the owner wants no offers on the stickers
-  canSaveStickerNote: boolean;  // false until 025_qr-sticker-note.sql has been run
+  canSaveStickerNote: boolean;  // false until 026_qr-sticker-note.sql has been run
 };
 
-const NOT_SET_UP = "Settings aren't set up yet. Run supabase/migrations/023_staff-settings-refunds.sql in the Supabase SQL Editor.";
-const NOTE_NOT_SET_UP = "The QR sticker text can't be saved yet. Run supabase/migrations/025_qr-sticker-note.sql in the Supabase SQL Editor.";
+const NOT_SET_UP = "Settings aren't set up yet. Run supabase/migrations/024_staff-settings-refunds.sql in the Supabase SQL Editor.";
+const NOTE_NOT_SET_UP = "The QR sticker text can't be saved yet. Run supabase/migrations/026_qr-sticker-note.sql in the Supabase SQL Editor.";
 const PROBLEMS: Record<string, string> = {
   not_allowed: "Only the owner can change these.",
   bad_pin: "Use 4 to 6 numbers for the PIN.",
@@ -22,7 +22,7 @@ const PROBLEMS: Record<string, string> = {
 type SettingsRow = { cafe_name?: string | null; cafe_phone?: string | null; cafe_address?: string | null; maps_link?: string | null; table_count: number; sticker_note?: string | null };
 
 export async function readSettings(): Promise<SettingsData> {
-  // every column, so a migration not run yet (025) doesn't stop the rest from showing
+  // every column, so a migration not run yet (026) doesn't stop the rest from showing
   const { data, error } = await needAdminSupabase().from("cafe_settings").select("*").maybeSingle();
   if (error) throw new AdminRequestError(explainSupabaseError(error));
   const row = data as SettingsRow | null;

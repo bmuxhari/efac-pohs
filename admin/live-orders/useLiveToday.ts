@@ -7,7 +7,7 @@ import { readNewOrderCount, readTodayLiveOrders, type LiveOrder } from "./useLiv
 export type LiveToday = { newCount: number; orders: LiveOrder[]; tablesInUse: number; tables: number[] };
 
 export async function readLiveToday(): Promise<LiveToday> {
-  const newCount = await readNewOrderCount(); // first, so a missing 024_order-seen.sql is told plainly
+  const newCount = await readNewOrderCount(); // first, so a missing 025_order-seen.sql is told plainly
   const [orders, tableData] = await Promise.all([readTodayLiveOrders(), readTables()]);
   const summaries = summariseTables({ ...tableData, orders });
   return {

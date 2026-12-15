@@ -285,8 +285,8 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
                             <span className={styles["order-extras"]}>
                               {order.prize && <span className={styles["extra-pill"]} title="Free treat from the wheel"><Gift aria-hidden="true" strokeWidth={1.8} />{order.prize}</span>}
                               {!order.prize && order.spin && <span className={`${styles["extra-pill"]} ${styles["extra-pill-waiting"]}`} title="The customer hasn't spun the wheel yet"><Gift aria-hidden="true" strokeWidth={1.8} />Not spun yet</span>}
-                              {order.freeDessertName && <span className={styles["extra-pill"]} title={`Free with dessert stars (−${rupees(order.dessertOff)})`}><Cookie aria-hidden="true" strokeWidth={1.8} />{order.freeDessertName}</span>}
-                              {order.freeDrinkName && <span className={styles["extra-pill"]} title={`Free with drink stars (−${rupees(order.drinkOff)})`}><CupSoda aria-hidden="true" strokeWidth={1.8} />{order.freeDrinkName}</span>}
+                              {order.freeDessertName && <span className={styles["extra-pill"]} title={`Free treat with stars (−${rupees(order.dessertOff)})`}><Cookie aria-hidden="true" strokeWidth={1.8} />{order.freeDessertName}</span>}
+                              {order.freeDrinkName && <span className={styles["extra-pill"]} title={`Free treat with stars (−${rupees(order.drinkOff)})`}><CupSoda aria-hidden="true" strokeWidth={1.8} />{order.freeDrinkName}</span>}
                             </span>
                             <span className={styles["order-amount"]}>
                               {rupees(order.total)}

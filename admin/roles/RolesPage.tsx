@@ -15,7 +15,7 @@ import { useSupabaseData } from "../supabase/useSupabaseData";
 import { LISTED_ROLES, readRoles, saveRoles, type ListedRole, type PageAccess, type RolesData } from "./useRolesData";
 import styles from "./RolesPage.module.css";
 
-// What each role can change: the database's own rules (supabase/migrations 001, 003, 013, 014, 023)
+// What each role can change: the database's own rules (supabase/migrations 001, 003, 013, 014, 024)
 const WHAT_EACH_ROLE_CHANGES: { role: string; can: string[] }[] = [
   { role: "Owner", can: ["Everything below", "Staff, roles and settings", "Refunds and closing complaints", "The kitchen PIN"] },
   { role: "Manager", can: ["Menu, prices and add-ons", "Offers, star rewards and the treat wheel", "Cancelling an unpaid order", "Customers' names and phone numbers"] },

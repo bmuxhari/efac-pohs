@@ -1,5 +1,5 @@
 /* Offers, from Supabase: the ways customers save —
-   bill offers (e.g. 5% off from ₹1,000), star rewards (dessert stars and drink stars), and the treat wheel for big orders.
+   bill offers (e.g. 5% off from ₹1,000), star rewards (one star a big enough order; the free treat is a dessert or a beverage by bill size), and the treat wheel for big orders.
    Owners and managers can change them; the customer site follows within 30 seconds. The numbers are this month's real orders. */
 import { useState, type ChangeEvent } from "react";
 import { Disc3, Gift, Pencil, Percent, Plus, Star, TicketPercent, Trash2, X } from "lucide-react";
@@ -82,7 +82,7 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
         <StatCard
           label="Star rewards used" Icon={Star}
           value={ordersThisMonth.filter((order) => order.usedReward).length + ordersThisMonth.filter((order) => order.hadFreeDrink).length}
-          note={`${ordersThisMonth.filter((order) => order.usedReward).length} free desserts, ${ordersThisMonth.filter((order) => order.hadFreeDrink).length} free drinks`}
+          note={`${ordersThisMonth.filter((order) => order.usedReward).length} free treats used`}
         />
         <StatCard label="Wheel spins" value={ordersThisMonth.filter((order) => order.hasSpin).length} Icon={Disc3} note={treatWheel.isOn ? `Orders of ${rupees(treatWheel.minOrder)} or more` : "The wheel is off"} />
       </StatCardRow>
@@ -129,12 +129,13 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
         <SectionCard title="Star rewards" subtitle="Brings regulars back every month." tools={canEdit && <AdminButton variant="secondary" Icon={Pencil} isSmall onClick={() => setIsStarRulesOpen(true)}>Edit rules</AdminButton>}>
           <dl className={styles["offer-fact-list"]}>
             <div><dt>Stars for a reward</dt><dd>{starRules.starsNeeded} of a kind in one month</dd></div>
-            <div><dt>A dessert star from</dt><dd>{rupees(starRules.goldMinOrder)} · reward: one free dessert, cookie or croissant</dd></div>
-            <div><dt>A drink star from</dt><dd>{rupees(starRules.drinkMinOrder)} · reward: one free coffee or drink</dd></div>
+            <div><dt>A star from</dt><dd>{rupees(starRules.goldMinOrder)}</dd></div>
+            <div><dt>The free treat</dt><dd>a brownie, cookie or croissant on a bill under {rupees(starRules.drinkMinOrder)} · any beverage from {rupees(starRules.drinkMinOrder)}</dd></div>
+            <div><dt>Money off on that order</dt><dd>{starRules.lowPercent}% from {rupees(starRules.lowMin)} · {starRules.highPercent}% from {rupees(starRules.highMin)}</dd></div>
           </dl>
           <p className={styles["offer-rule-note"]}>
-            Stars go by the food and drink total, before any discount. After {starRules.starsNeeded} of a kind, the next order of at least that amount
-            gets the dearest dessert, or drink, in it free. A smaller order keeps the reward for later. Stars restart on the 1st of each month; rewards don't run out.
+            Stars go by the food and drink total, before any discount. After {starRules.starsNeeded}, the next order of at least that amount
+            gets the dearest dessert, or beverage, in it free, and the money off if it is big enough. Without one, the treat waits. Stars restart on the 1st of each month; rewards don't run out.
           </p>
         </SectionCard>
 
@@ -257,14 +258,14 @@ function StarRulesModal({ rules, isSaving, onSave, onClose }: { rules: StarRules
       footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" disabled={isSaving}>{isSaving ? "Saving…" : "Save rules"}</AdminButton></>}
     >
       <ModalSection number={1} title="Earning stars" note="Orders count by their food and drink total, before any discount.">
-        <FormField label="Stars for a reward" htmlFor="star-rules-stars" error={errors.stars} hint="Of one kind, in one calendar month. The next order gets the treat free.">
+        <FormField label="Stars for a reward" htmlFor="star-rules-stars" error={errors.stars} hint="In one calendar month. The next order gets a treat free.">
           {numberInput("stars")}
         </FormField>
         <div className={formTwoColumnClass}>
-          <FormField label="Dessert star from (₹)" htmlFor="star-rules-gold" error={errors.gold} hint="Reward: a free dessert, cookie or croissant, on an order this big.">
+          <FormField label="A star from (₹)" htmlFor="star-rules-gold" error={errors.gold} hint="Each order this big earns a star; the free treat comes off orders this big.">
             {numberInput("gold")}
           </FormField>
-          <FormField label="Drink star from (₹)" htmlFor="star-rules-drink" error={errors.drink} hint="Reward: a free coffee or drink, on an order this big.">
+          <FormField label="Beverage instead from (₹)" htmlFor="star-rules-drink" error={errors.drink} hint="Under this, the treat is a brownie, cookie or croissant; from this, any beverage.">
             {numberInput("drink")}
           </FormField>
         </div>

@@ -162,7 +162,6 @@ export let MENU = [
     ["Turkish Basil Pesto Paneer Pide", 365, CHEF],
     ["Exotic Vegetable Pide", 335],
     ["Desi Paneer Tikka Pide", 345],
-    ["Chat Pizza", 295],
   ]),
   ...list("pasta", [
     ["Penne Alfredo", 275],
@@ -171,7 +170,6 @@ export let MENU = [
     ["Mac and Cheese", 285],
     ["Pink Sauce Pasta", 285, CHEF],
     ["Pesto Pasta", 295],
-    ["Basil Pasta", 285],
   ]),
   ...list("mains", [
     ["Mongolian Rice Bowl", 255, CHEF],
@@ -248,16 +246,6 @@ export let CAFE = null;
    Removed tables keep their number free, so every other table keeps its number and QR sticker. */
 export let TABLE_NUMBERS = Array.from({ length: TABLES }, (_, i) => i + 1);
 export const isTable = (n) => TABLE_NUMBERS.includes(n);
-/* Ordering on the website (admin > Settings > Website ordering, 022_qr-ordering.sql). Off: the site shows the menu and
-   the customer's own orders, and an order needs the QR sticker on the table. Its link (orders.html?table=10&key=…) is kept
-   as this tab's "table pass" until the tab is closed; the server checks the code when the order is placed.
-   The last value seen is kept in the browser, so the home page doesn't flash Add buttons before the menu has loaded. */
-const savedWebOrdering = () => { try { return localStorage.getItem("kaapi-web-ordering") !== "off"; } catch { return true; } };
-export let WEB_ORDERING = savedWebOrdering();
-export const tablePass = () => { try { const p = JSON.parse(sessionStorage.getItem("kaapi-table-pass")); return p && isTable(p.table) && typeof p.key === "string" && p.key ? p : null; } catch { return null; } };
-export const saveTablePass = (pass) => { try { if (pass) sessionStorage.setItem("kaapi-table-pass", JSON.stringify(pass)); else sessionStorage.removeItem("kaapi-table-pass"); } catch {} };
-/* this visitor can order: website ordering is on, or they came from a table's QR in this tab */
-export const canOrderHere = () => WEB_ORDERING || Boolean(tablePass());
 /* Orders move on only when staff move them (admin panel or kitchen screen), never by the clock */
 /* what the order's notifications say: the dish names, like a delivery app */
 export const dishesOf = (o) => { const d = o.items.map((i) => (i.qty > 1 ? `${i.qty} × ${i.name}` : i.name)); return d.length === 1 ? d[0] : d.length === 2 ? d.join(" and ") : `${d[0]}, ${d[1]} + ${d.length - 2} more`; };
@@ -268,18 +256,21 @@ export const ORDER_NEWS = {
   ready: (o) => ["Your order is ready ☕", `${dishesOf(o)} ${are(o) === "are" ? "are on their way" : "is on its way"} to table ${o.table}. Enjoy, and thanks for choosing Social Crust 💚`],
   cancelled: (o) => ["Your order was cancelled", `Order #${o.number} was cancelled by the café, so you won't be charged for it. Any reward you used on it is back in your account. Please ask our staff if you have a question.`],
 };
-/* Two kinds of stars (loyalty points). An order earns them by its food and drink total, before tax, service and any discount.
-   Six of a kind in one calendar month: the 7th order of at least the same amount gets the treat free.
-   A smaller order keeps the reward for later. */
-export let STARS_NEEDED = 6;
-export let STAR_MIN_ORDER = 499;   // a dessert star; six of them make one dessert, cookie or croissant free
-export let DRINK_MIN_ORDER = 599;  // a drink star; six of them make one coffee or other drink free
-/* no longer used (the dessert reward was once a percent off); kept so older saved rules still load */
-export let REWARD_TIERS = [[2000, 25], [4000, 50]];
+/* Stars (loyalty points). An order of STAR_MIN_ORDER or more (food and drink, before tax, service and any discount) earns one.
+   Five in one calendar month = a free treat (customers.rewards) on the next order of STAR_MIN_ORDER or more:
+   a bill under DRINK_MIN_ORDER gets a brownie, cookie or croissant free; a bill of DRINK_MIN_ORDER or more gets any one beverage free.
+   Without the right item in the order, the treat waits. (DRINK_MIN_ORDER keeps its old name: there are no drink stars now.) */
+export let STARS_NEEDED = 5;
+export let STAR_MIN_ORDER = 499;    // earns a star; the free treat comes off orders this big
+export let DRINK_MIN_ORDER = 1000;  // from this bill, the free treat is a beverage instead of a dessert
+/* Money off on the free-dessert order: with a free dessert waiting (5 dessert stars), the next order of
+   ₹1,999 or more also gets 25% off, ₹3,999 or more 50% off, in place of the normal 5% / 10% offers.
+   That order uses up the reward, whether a dessert is in it or not. [spend at least, percent off], smallest first */
+export let REWARD_TIERS = [[1999, 25], [3999, 50]];
 /* the menu sections the free drink can come from */
 export const DRINK_CATS = ["hot-coffee", "iced-coffee", "frappes", "matcha", "shakes", "mocktails", "tea"];
-/* what the free dessert can be: anything from Desserts (brownies, cookies, cakes...) and the croissants */
-export const isFreeDessert = (item) => !!item && (item.cat === "desserts" || /croissant|brownie|cookie/.test(item.id) && !DRINK_CATS.includes(item.cat) && item.cat !== "add-ons");
+/* what the free dessert can be: a brownie, a cookie or a croissant (not a shake or frappe named after one) */
+export const isFreeDessert = (item) => !!item && /croissant|brownie|cookie/.test(item.id) && !DRINK_CATS.includes(item.cat) && item.cat !== "add-ons";
 
 /* Opens the "write a review" box for Cafe Social Crust on Google (its Place ID is ChIJm4rlGgA_rjsRpudEt-K2W9w) */
 export const GOOGLE_REVIEW_URL = "https://search.google.com/local/writereview?placeid=ChIJm4rlGgA_rjsRpudEt-K2W9w";
@@ -298,9 +289,11 @@ export const WHEEL_SLICES = 6;
 const DAY = 86_400_000, IST = 19_800_000;
 
 /* Monday and Wednesday specials: these dishes are SPECIALS.percent% off from 11am to 4pm, India time.
-   The home page and the menu show them only then; the server charges the special price only then. */
-export const SPECIALS = { items: ["chat-pizza", "basil-pasta", "melanzane-parmigiana"], days: [1, 3], from: 11, to: 16, percent: 20 };
+   The home page and the menu show them only then; the server charges the special price only then.
+   on: false switches them off everywhere (off for now; Chat Pizza and Basil Pasta also need adding back to the menu). */
+export const SPECIALS = { on: false, items: ["chat-pizza", "basil-pasta", "melanzane-parmigiana"], days: [1, 3], from: 11, to: 16, percent: 20 };
 export function specialsOn(now = Date.now()) {
+  if (!SPECIALS.on) return false;
   const d = new Date(now + IST); // India time, read with the UTC getters
   return SPECIALS.days.includes(d.getUTCDay()) && d.getUTCHours() >= SPECIALS.from && d.getUTCHours() < SPECIALS.to;
 }
@@ -319,18 +312,22 @@ export function wheelPrizes(now = Date.now(), pool = PRIZES) {
   const from = (week % perRound) * WHEEL_SLICES;
   return list.slice(from, from + WHEEL_SLICES);
 }
-/* What an order costs. items: [{ id, name, price, qty }]; user: { rewards, drinks } waiting (rewards = free desserts).
-   A free dessert waiting takes off the dearest dessert in an order of STAR_MIN_ORDER or more (one piece);
-   a free drink waiting takes off the dearest drink in an order of DRINK_MIN_ORDER or more (one cup).
-   Without one in the order, or on a smaller order, the reward waits. The order offers come off what is left. */
-export function priceOrder(items, { rewards = 0, drinks = 0 } = {}) {
+/* What an order costs. items: [{ id, name, price, qty }]; user: { rewards } = free treats waiting.
+   With a treat waiting, an order of STAR_MIN_ORDER or more under DRINK_MIN_ORDER gets its dearest brownie, cookie or croissant free;
+   an order of DRINK_MIN_ORDER or more gets its dearest beverage free (one piece or cup). Without one in the order, the treat waits.
+   The order offers come off what is left. An order big enough for REWARD_TIERS gets that money off instead (starOff).
+   A free item or the money off uses the treat up (usedReward). */
+export function priceOrder(items, { rewards = 0 } = {}) {
   const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
   const dearest = (fits) => items.filter((i) => !String(i.id).includes("~") && fits(findItem(i.id))).sort((a, b) => b.price - a.price)[0];
   const asFree = (i) => i ? { id: i.id, name: i.name, price: i.price } : null;
-  const freeDrink = asFree(drinks > 0 && subtotal >= DRINK_MIN_ORDER ? dearest((it) => DRINK_CATS.includes(it?.cat)) : null), drinkOff = freeDrink?.price || 0;
-  const freeDessert = asFree(rewards > 0 && subtotal >= STAR_MIN_ORDER ? dearest(isFreeDessert) : null), dessertOff = freeDessert?.price || 0;
-  const percent = OFFERS.reduce((b, [min, off]) => (subtotal >= min ? off : b), 0), discount = Math.floor((subtotal - drinkOff - dessertOff) * percent / 100);
-  return { subtotal, freeDrink, drinkOff, freeDessert, dessertOff, usedReward: !!freeDessert, percent, discount, total: subtotal - drinkOff - dessertOff - discount };
+  const treat = rewards > 0 && subtotal >= STAR_MIN_ORDER, drinkBill = subtotal >= DRINK_MIN_ORDER;
+  const freeDrink = asFree(treat && drinkBill ? dearest((it) => DRINK_CATS.includes(it?.cat) && it.cat !== "add-ons") : null), drinkOff = freeDrink?.price || 0;
+  const freeDessert = asFree(treat && !drinkBill ? dearest(isFreeDessert) : null), dessertOff = freeDessert?.price || 0;
+  const tier = (list) => list.reduce((b, [min, off]) => (subtotal >= min ? off : b), 0);
+  const starPercent = rewards > 0 ? tier(REWARD_TIERS) : 0, starOff = starPercent > 0;
+  const percent = Math.max(tier(OFFERS), starPercent), discount = Math.floor((subtotal - drinkOff - dessertOff) * percent / 100);
+  return { subtotal, freeDrink, drinkOff, freeDessert, dessertOff, usedReward: !!freeDessert || !!freeDrink || starOff, starOff, percent, discount, total: subtotal - drinkOff - dessertOff - discount };
 }
 /* the bill for a subtotal alone, with no free treats (the admin's sample history uses it) */
 export function discountFor(subtotal) {
@@ -356,8 +353,6 @@ export function applyMenu(menu) {
   REWARD_TIERS = menu.rules.rewardTiers;
   SPIN_MIN_ORDER = menu.rules.spinMinOrder;
   WHEEL_IS_ON = menu.rules.wheelIsOn !== false;
-  WEB_ORDERING = menu.rules.webOrdering !== false;
-  try { localStorage.setItem("kaapi-web-ordering", WEB_ORDERING ? "on" : "off"); } catch {}
   OFFERS = menu.offers || [];
   PRIZES = menu.prizes || [];
   PRIZE_PHOTOS = menu.prizePhotos || {};

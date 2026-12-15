@@ -1,6 +1,6 @@
 /* Real orders from Supabase for Live orders (and the Dashboard, Tables, Payments, Reports and Customers).
    Orders don't move through steps any more: once placed, an order is "new" until someone on the staff opens it here,
-   then it is "seen" for everybody (024_order-seen.sql). The sidebar shows how many are new. */
+   then it is "seen" for everybody (025_order-seen.sql). The sidebar shows how many are new. */
 import { AdminRequestError, adminReadAll, explainSupabaseError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import { startOfDay } from "../sample-data/sampleCafeHistory";
 
@@ -34,7 +34,7 @@ export type LiveOrder = {
 
 export const ORDER_COLUMNS = "id, order_number, customer_id, customer_name, table_number, subtotal, free_drink_name, drink_off, free_dessert_name, dessert_off, discount, discount_percent, used_reward, total, " +
   "status, star_earned, drink_star_earned, has_spin, prize, placed_at, order_items(id, menu_item_id, item_name, unit_price, quantity)";
-// Live orders also reads whether each order has been opened (024_order-seen.sql)
+// Live orders also reads whether each order has been opened (025_order-seen.sql)
 const LIVE_COLUMNS = ORDER_COLUMNS + ", seen_at";
 
 type OrderItemRow = { id: number; menu_item_id: string; item_name: string; unit_price: number; quantity: number };
@@ -63,7 +63,7 @@ export async function readOrders(narrow: (query: any) => any, columns = ORDER_CO
   return rows.map(toLiveOrder);
 }
 
-const SEEN_MISSING = "New-order marks aren't set up yet. Run supabase/migrations/024_order-seen.sql in the Supabase SQL Editor.";
+const SEEN_MISSING = "New-order marks aren't set up yet. Run supabase/migrations/025_order-seen.sql in the Supabase SQL Editor.";
 const isSeenMissing = (error: { code?: string; message?: string }) => error.code === "42703" || error.code === "PGRST204" || /seen_at/.test(error.message ?? "");
 
 // Live orders sends this when an order is opened or cancelled, so the sidebar badge drops straight away (useNewOrderCount.ts)

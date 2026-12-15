@@ -7,7 +7,7 @@ import { readTables, summariseTables } from "../tables/useTablesData";
 
 export type DashboardData = {
   orders: LiveOrder[];
-  newCount: number | null;           // null until 024_order-seen.sql has been run
+  newCount: number | null;           // null until 025_order-seen.sql has been run
   tableCount: number;                // tables in use by the café (removed ones left out)
   tablesInUse: number;               // with guests: from the first order until everyone has paid or it's cleared
   returningCustomerIds: Set<string>; // today's customers who had ordered before today
@@ -20,7 +20,7 @@ export async function readDashboard(): Promise<DashboardData> {
   const [orders, tableData, newCount] = await Promise.all([
     readOrders((query) => query.gte("placed_at", fourteenDaysAgo)),
     readTables(),
-    readNewOrderCount().catch(() => null), // the rest of the dashboard still shows before 024 is run
+    readNewOrderCount().catch(() => null), // the rest of the dashboard still shows before 025 is run
   ]);
   const tables = summariseTables(tableData);
   const todaysCustomerIds = [...new Set(orders.filter((order) => order.placedAt >= todayStart).map((order) => order.customerId).filter((id): id is string => Boolean(id)))]; // a deleted account's orders have none

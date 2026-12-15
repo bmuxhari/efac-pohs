@@ -1,5 +1,5 @@
 /* Real data for Roles & permissions: which admin pages each role can open (role_page_access,
-   023_staff-settings-refunds.sql). Everyone on the staff can read it; only the owner can change it.
+   024_staff-settings-refunds.sql). Everyone on the staff can read it; only the owner can change it.
    What each role can CHANGE is set by the database's own rules, so it is shown, not edited, here. */
 import { adminRead, adminSave, AdminRequestError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import type { AdminPageKey } from "../layout/AdminSidebar";
@@ -11,7 +11,7 @@ export const LISTED_ROLES: { key: ListedRole; label: string }[] = [
 export type PageAccess = Record<ListedRole, Partial<Record<AdminPageKey, boolean>>>;
 export type RolesData = { access: PageAccess; peopleInRole: Record<string, number> };
 
-const NOT_SET_UP = "Roles & permissions isn't set up yet. Run supabase/migrations/023_staff-settings-refunds.sql in the Supabase SQL Editor.";
+const NOT_SET_UP = "Roles & permissions isn't set up yet. Run supabase/migrations/024_staff-settings-refunds.sql in the Supabase SQL Editor.";
 
 export async function readRoles(): Promise<RolesData> {
   const supabase = needAdminSupabase();
