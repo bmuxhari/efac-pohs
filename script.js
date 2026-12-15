@@ -1,7 +1,8 @@
-import { MENU, CATEGORIES, POPULAR, CAFE, getCart, saveCart, isOutOfStock, mostYouCanOrder, stockNote, findItem, SPECIALS, specialsOn, specialItems, priceNow, canOrderHere } from "./menu-data.js";
+import { MENU, menuNow, CATEGORIES, POPULAR, CAFE, getCart, saveCart, isOutOfStock, mostYouCanOrder, stockNote, findItem, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, canOrderHere } from "./menu-data.js";
 import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
+import { openTodaysSpecial } from "./todays-special.js";
 
 /* ================= Helpers ================= */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -31,19 +32,19 @@ const drinkCard = (d, i) => `
       </div>
     </article>`;
 function paintMenu() {
-  drinksGrid.innerHTML = POPULAR.map((id) => MENU.find((m) => m.id === id)).filter(Boolean).map(drinkCard).join("");
+  drinksGrid.innerHTML = POPULAR.map((id) => menuNow().find((m) => m.id === id)).filter(Boolean).map(drinkCard).join("");
   /* Category circles: the menu page opens at that part, after login and table */
   $(".hero__actions a").textContent = canOrderHere() ? "Order now" : "View menu"; // website ordering off: the menu to look at
   $("#catsGrid").innerHTML = CATEGORIES.map(([id, label, photo]) => `<a class="cat-pick" href="orders.html?cat=${id}"><img src="images/menu/${photo}.jpg" alt="" loading="lazy" decoding="async" /><span>${label}</span></a>`).join("");
 }
-/* ================= Monday and Wednesday specials (11am to 4pm only) ================= */
-const hour = (h) => `${h % 12 || 12}${h < 12 ? "am" : "pm"}`;
+/* ================= Today's special (Monday and Wednesday, 11am to 4pm only) ================= */
+/* the photo and the name open the menu at that dish */
 const specialCard = (d, i) => `
     <article class="dcard" style="--i:${i % 4}">
-      <div class="dcard__img"><img src="${photoSrc(d.img)}" alt="" decoding="async" /></div>
-      <h3>${d.name}</h3>
+      <a class="specials-home__dish" href="orders.html?dish=${d.id}"><div class="dcard__img"><img src="${photoSrc(d.img)}" alt="" decoding="async" /></div>
+      <h3>${d.name}</h3></a>
       <div class="dcard__foot">
-        <div class="specials-home__price"><s>₹${d.price}</s><b>₹${priceNow(d)}</b></div>
+        <div class="specials-home__price">${priceNow(d) !== d.price ? `<s>₹${d.price}</s>` : ""}<b>₹${priceNow(d)}</b></div>
         <div class="buy" data-buy="${d.id}">${drinkBuy(d, user && getCart()[d.id])}</div>
       </div>
     </article>`;
@@ -51,13 +52,11 @@ function paintSpecials() {
   const box = $("#specials"), list = specialItems();
   box.hidden = !list.length;
   if (!list.length) { $("#specialsGrid").innerHTML = ""; return; }
-  $("#specialsTag").textContent = `${SPECIALS.percent}% off`;
-  $("#specialsTitle").textContent = `${new Date().toLocaleDateString("en-IN", { weekday: "long", timeZone: "Asia/Kolkata" })} specials`;
-  $("#specialsWhen").textContent = `Today only, ${hour(SPECIALS.from)} to ${hour(SPECIALS.to)}.`;
+  $("#specialsWhen").textContent = `${SPECIALS_DAYS}, ${SPECIALS_HOURS}.`;
   $("#specialsGrid").innerHTML = list.map(specialCard).join("");
 }
 let specialsShown = specialsOn();
-setInterval(() => { if (specialsOn() !== specialsShown) { specialsShown = !specialsShown; paintSpecials(); } }, 30_000); // appears at 11am, goes at 4pm
+setInterval(() => { if (specialsOn() !== specialsShown) { specialsShown = !specialsShown; paintMenu(); paintSpecials(); paintCart(getCart()); } }, 30_000); // appears at 11am, goes at 4pm
 
 /* The café's name, phone, address and map link, as the owner saved them in the admin's Settings */
 function paintCafe() {
@@ -89,7 +88,8 @@ let customer;
 function paintBuy(id) {
   const cart = getCart();
   $$(id ? `[data-buy="${id}"]` : "[data-buy]").forEach((box) => {
-    box.innerHTML = drinkBuy(MENU.find((m) => m.id === box.dataset.buy), user && cart[box.dataset.buy]);
+    const item = MENU.find((m) => m.id === box.dataset.buy);
+    if (item) box.innerHTML = drinkBuy(item, user && cart[box.dataset.buy]);
   });
   paintCart(cart);
 }
@@ -264,4 +264,5 @@ async function runIntro() {
   await last.finished;
   intro.remove();
 }
-runIntro();
+/* the Today's special pop-up, once per visit, after the opening and with the real menu */
+Promise.all([runIntro(), loadMenu()]).then(() => openTodaysSpecial());

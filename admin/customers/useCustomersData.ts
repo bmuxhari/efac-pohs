@@ -9,10 +9,10 @@ export type CustomerSummary = {
   phone: string;
   name: string;
   since: number;           // when they first logged in
-  stars: number;           // dessert stars this month
+  stars: number;           // stars this month
   rewards: number;         // free desserts waiting to be used
-  drinkStars: number;      // drink stars this month
-  drinks: number;          // free drinks waiting
+  drinkStars: number;      // how many of those stars came from orders big enough for a free beverage
+  drinks: number;          // free beverages waiting to be used
   orderCount: number;
   spent: number;
   lastVisit: number | null;

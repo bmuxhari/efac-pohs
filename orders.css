@@ -564,25 +564,14 @@
 @keyframes holdBreathe { 50% { transform: scale(1.08); box-shadow: 0 0 0 10px rgba(62, 90, 68, .08); } }
 @media (prefers-reduced-motion: reduce) { .hold__cup { animation: none; } }
 
-/* Monday and Wednesday specials (only 11am to 4pm on those days) */
-.specials { margin-top: 1.1rem; padding-top: 1.1rem; border-top: 1px solid rgba(255, 255, 255, .14); animation: cardDrop .7s var(--ease) backwards; }
-.specials__head { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .6rem; margin-bottom: .9rem; }
-.specials__head h3 { color: #fff; font-size: 1.05rem; }
-.specials__head p { flex-basis: 100%; font-size: .84rem; }
-.specials__tag { padding: .22rem .65rem; border-radius: 99px; background: #f6c9a6; color: #5a2a0e; font-size: .76rem; font-weight: 800; }
-.specials__list { margin: 0; padding: 0; list-style: none; }
-.special { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: .8rem; padding: .7rem 0; border-top: 1px solid rgba(255, 255, 255, .1); animation: cardDrop .6s var(--ease) backwards calc(.1s + var(--i) * 80ms); }
-.special:first-child { border-top: 0; padding-top: 0; }
-.special:last-child { padding-bottom: 0; }
-.special__img { width: 48px; height: 48px; border-radius: 50%; overflow: hidden; border: 2px solid rgba(246, 201, 166, .7); }
-.special__img img { width: 100%; height: 100%; object-fit: cover; }
-.special__txt h4 { color: #fff; font-size: .98rem; line-height: 1.25; }
-.special__txt p { display: flex; align-items: baseline; gap: .45rem; margin-top: .1rem; }
-.special__txt s { font-size: .82rem; opacity: .65; }
-.special__txt b { color: #f6c9a6; font-size: .98rem; font-weight: 800; }
-.specials .qty--add { background: #f4efe2; border-color: #f4efe2; color: var(--green); }
-.specials .qty--add:hover { background: #fff; }
-.specials .qty { border-color: transparent; }
+/* Today's special: the first part of the menu (Monday and Wednesday, 11am to 4pm only) */
+.cat.cat--today { --tint: #f3c7a2; --glow: #fdeada; }
+.cat__when { margin: -.6rem .2rem 1.1rem; color: #5a3a22; font-size: .92rem; font-weight: 600; }
+.item { scroll-margin-top: calc(var(--taken, 220px) + 20px); }
+.item--picked { animation: itemPicked 2.6s var(--ease); } /* opened from the pop-up or the home page */
+@keyframes itemPicked { 0%, 60% { box-shadow: 0 0 0 4px var(--orange); } 100% { box-shadow: 0 0 0 4px transparent; } }
+@media (min-width: 601px) { .catnav--today { grid-template-columns: repeat(10, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .catnav--today a:first-child { grid-column: 1 / -1; justify-content: center; } }
 .item__price s, .pick s { margin-right: .3rem; color: #9a8b7d; font-size: .8em; font-weight: 600; }
 
 /* ===== the menu header: the table on one slim row, then the two loyalty cards and the offers, all the same height ===== */
@@ -660,7 +649,6 @@
 .deals--off { opacity: .5; }
 .deals__note { padding-top: .6rem; border-top: 1px solid rgba(255, 255, 255, .09); }
 .deals__note b { color: #fff; font-weight: 600; }
-.lp--offers .specials { margin: 0; padding: 0 0 .8rem; border-top: 0; border-bottom: 1px solid rgba(255, 255, 255, .1); }
 @media (hover: hover) { .mhead__change:hover { background: rgba(255, 255, 255, .12); border-color: #e9c08f; transform: translateY(-1px); } }
 
 @media (max-width: 1020px) { .mhead__grid { grid-template-columns: 1fr; } }

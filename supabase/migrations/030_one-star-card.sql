@@ -1,5 +1,5 @@
 -- Kaapi: back to ONE kind of loyalty star (the café's rule, as on the QR stickers). Undoes the two kinds of 029_two-star-cards.sql.
--- Run in Supabase > SQL Editor, after 029_two-star-cards.sql. Safe to run again. Don't run 029 after this one.
+-- Run in Supabase > SQL Editor, after 029_two-star-cards.sql. Don't run 029 after this one, and don't run this one after 032_loyalty-rules.sql.
 --
 --   Stars:       each order of ₹499 or more earns one (customers.stars). Five in a month = a free treat waiting (customers.rewards).
 --   Next order:  ₹499 to ₹998 a brownie, cookie or croissant free; ₹999 or more any one beverage free;

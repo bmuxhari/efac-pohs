@@ -1,6 +1,6 @@
 /* Demo only: the same answers as server/api.js, kept in this browser. No message is sent,
    and the café does not receive these orders. */
-import { findItem, isTable, STARS_NEEDED, STAR_MIN_ORDER, wheelPrizes, priceNow, priceOrder } from "./menu-data.js";
+import { findItem, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, wheelPrizes, priceNow, priceOrder } from "./menu-data.js";
 const KEY = "kaapi-demo";
 const fail = (status, msg) => { throw Object.assign(new Error(msg), { status }); };
 const load = () => { try { return moved(JSON.parse(localStorage.getItem(KEY))) || fresh(); } catch { return fresh(); } };
@@ -17,7 +17,6 @@ let otp;
 export function demoApi(path, body, headers) {
   const db = load(), u = db.users[db.session];
   if (u && u.month !== month()) { u.month = month(); u.stars = 0; u.drinkStars = 0; }
-  if (u?.drinks) { u.rewards = (u.rewards || 0) + u.drinks; u.drinks = 0; } // free drinks from the old drink stars become free treats
   const me = () => ({ name: u.name, phone: u.phone, stars: u.stars, rewards: u.rewards, drinkStars: u.drinkStars || 0, drinks: u.drinks || 0 });
   const needUser = () => u || fail(401, "Please log in again.");
 
@@ -56,10 +55,14 @@ export function demoApi(path, body, headers) {
       const items = body.items.map(({ id, qty }) => ({ ...findItem(id), qty })).map((m) => ({ id: m.id, name: m.name, price: priceNow(m), qty: m.qty }));
       if (!items.length) fail(400, "Your order is empty.");
       const o = { id: crypto.getRandomValues(new Uint32Array(2)).join("-"), number: db.next++, phone: u.phone, name: u.name, table, items, ...priceOrder(items, u), status: "placed", createdAt: Date.now(), placedAt: Date.now() };
-      if (o.usedReward) u.rewards--;
+      if (o.usedReward) { if (o.freeDrink || (!o.freeDessert && !u.rewards)) u.drinks--; else u.rewards--; }
       if (o.subtotal >= STAR_MIN_ORDER) {
         o.starEarned = true;
-        if (++u.stars >= STARS_NEEDED) { u.stars = 0; u.rewards++; o.rewardEarned = true; }
+        u.drinkStars = (u.drinkStars || 0) + (o.subtotal >= DRINK_MIN_ORDER ? 1 : 0);
+        if (++u.stars >= STARS_NEEDED) { // all from big orders: a beverage, or else a dessert
+          if (u.drinkStars >= STARS_NEEDED) { u.drinks = (u.drinks || 0) + 1; o.drinkRewardEarned = true; } else { u.rewards++; o.rewardEarned = true; }
+          u.stars = 0; u.drinkStars = 0;
+        }
       }
       db.orders.push(o);
       save(db);

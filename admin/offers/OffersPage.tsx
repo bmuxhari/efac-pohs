@@ -1,5 +1,5 @@
 /* Offers, from Supabase: the ways customers save —
-   bill offers (e.g. 5% off from ₹999), star rewards (one star a big enough order; the reward is a dessert or a beverage by bill size), and the treat wheel for big orders.
+   bill offers (e.g. 5% off from ₹999), star rewards (one star a big enough order; the reward is a beverage if all those orders were big, or else a dessert), and the treat wheel for big orders.
    Owners and managers can change them; the customer site follows within 30 seconds. The numbers are this month's real orders. */
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { ChevronDown, Disc3, Gift, Pencil, Percent, Plus, Star, TicketPercent, Trash2, X } from "lucide-react";
@@ -131,12 +131,14 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
           <dl className={styles["offer-fact-list"]}>
             <div><dt>Stars for a reward</dt><dd>{starRules.starsNeeded} in one month</dd></div>
             <div><dt>A star from</dt><dd>{rupees(starRules.goldMinOrder)}</dd></div>
+            <div><dt>Reward order from</dt><dd>{rupees(starRules.goldMinOrder)}</dd></div>
           </dl>
           <ul className={styles["loyalty-rule-list"]}>
             {loyaltyRules({ stars: starRules.starsNeeded, starFrom: starRules.goldMinOrder, drinkFrom: starRules.drinkMinOrder, tiers: [[starRules.lowMin, starRules.lowPercent], [starRules.highMin, starRules.highPercent]] }).map((line) => <li key={line}>{line}</li>)}
           </ul>
           <p className={styles["offer-rule-note"]}>
             Stars go by the food and drink total, before any discount. The dearest fitting item in the order comes off; without one, the reward waits.
+            A free beverage needs every star to come from an order of {rupees(starRules.drinkMinOrder)} or more.
             Stars restart on the 1st of each month; rewards don't run out.
           </p>
         </SectionCard>
@@ -268,7 +270,7 @@ function StarRulesModal({ rules, isSaving, onSave, onClose }: { rules: StarRules
           <FormField label="A star from (₹)" htmlFor="star-rules-gold" error={errors.gold} hint="Each order this big earns a star. The reward: a free brownie, croissant or cookie, on an order this big.">
             {numberInput("gold")}
           </FormField>
-          <FormField label="Beverage instead from (₹)" htmlFor="star-rules-drink" error={errors.drink} hint="If the reward order is this big, the customer gets a free beverage instead.">
+          <FormField label="Free beverage from (₹)" htmlFor="star-rules-drink" error={errors.drink} hint="If every order that earned a star was this big, the reward is a free beverage instead.">
             {numberInput("drink")}
           </FormField>
         </div>

@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { keysFrom, makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
-import { MENU, findItem, ORDER_NEWS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, WEB_ORDERING, wheelPrizes, priceNow, priceOrder, applyMenu } from "../menu-data.js";
+import { MENU, findItem, isServedNow, SPECIALS_DAYS, SPECIALS_HOURS, ORDER_NEWS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, WEB_ORDERING, wheelPrizes, priceNow, priceOrder, applyMenu } from "../menu-data.js";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
@@ -31,7 +31,8 @@ const ORDER_COLUMNS = "id, order_number, customer_name, table_number, subtotal, 
   "order_items(id, menu_item_id, item_name, unit_price, quantity)";
 
 // stars only count for this month; the next order resets them in the database (place_customer_order).
-// stars = this month's stars, rewards = free treats waiting; drinkStars and drinks are from the old drink stars (always 0 now)
+// stars = this month's stars, drinkStars = how many of them came from orders of DRINK_MIN_ORDER or more;
+// rewards = free desserts waiting, drinks = free beverages waiting (032_loyalty-rules.sql)
 const thisMonth = (c) => c.stars_month === monthNow();
 const publicUser = (c) => ({
   name: c.name, phone: c.phone,
@@ -110,7 +111,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
   else if (!env.VERCEL) { vapid = makeKeys(); mkdirSync(dirname(keyFile), { recursive: true }); writeFileSync(keyFile, JSON.stringify(vapid)); }
   else console.warn("[kaapi] VAPID_PRIVATE_KEY is missing, so order alerts are off. Run npm run push-key and add it to Vercel.");
   const pushFrom = env.VAPID_SUBJECT || "mailto:admin@localhost"; // set VAPID_SUBJECT in .env to the café's real email or site
-  const photoOf = (o) => { const m = o.items.map((i) => findItem(i.id)).find((m) => m && !m.dish); return m ? (/^https:\/\//.test(m.img) ? m.img : "/images/" + m.img) : undefined; }; // uploaded photos are full links
+  const photoOf = (o) => { const m = o.items.map((i) => MENU.find((d) => d.id === i.id)).find(Boolean); return m ? (/^https:\/\//.test(m.img) ? m.img : "/images/" + m.img) : undefined; }; // uploaded photos are full links
   async function pushOrder(row) {
     if (!vapid || !row.customer_id || !ORDER_NEWS[row.status] || row.status === "placed") return;
     const subs = must(await db().from("customer_push").select("endpoint, p256dh, auth").eq("customer_id", row.customer_id), "read alerts");
@@ -250,12 +251,12 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     return p;
   };
 
-  /* Saves the order, its items and its star in one step (supabase/migrations/030_one-star-card.sql).
-     The bill comes from priceOrder: a free dessert or drink waiting takes off the dearest one in a big enough order.
+  /* Saves the order, its items and its star in one step (supabase/migrations/032_loyalty-rules.sql).
+     The bill comes from priceOrder: a free dessert or beverage waiting takes off the dearest one in a big enough order.
      Stars go by the food and drink total before discounts; each order of STAR_MIN_ORDER or more earns one star. */
   async function placeOrder(u, table, items, key) {
     const save = (customer) => {
-      const bill = priceOrder(items, { rewards: customer.rewards });
+      const bill = priceOrder(items, { rewards: customer.rewards, drinks: customer.drinks });
       return db().rpc("place_customer_order", {
         p_customer_id: u.id, p_table_number: table, p_items: items, p_request_key: key,
         p_subtotal: bill.subtotal, p_free_drink: bill.freeDrink, p_free_dessert: bill.freeDessert, p_discount: bill.discount, p_discount_percent: bill.percent, p_used_reward: bill.usedReward,
@@ -529,10 +530,12 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       }
       if (!Array.isArray(body.items) || !body.items.length || body.items.length > MENU.length * 3) throw new Fail(400, "Your order is empty.");
       const items = [...new Map(body.items.map((i) => [i?.id, i])).values()].map((i) => {
+        const special = !isServedNow(i?.id) && MENU.find((d) => d.id === String(i?.id).split("~")[0]); // only served on its days and hours
+        if (special) throw new Fail(409, `${special.name} is ${SPECIALS_DAYS.toLowerCase().replace("monday", "Monday").replace("wednesday", "Wednesday")}, ${SPECIALS_HOURS}.`);
         const m = findItem(i?.id), qty = Number(i?.qty);
         const dishes = m?.dish ? Number(body.items.find((x) => x?.id === m.dish)?.qty) || 0 : 20; // no more add-ons than dishes
         if (!m || !Number.isInteger(qty) || qty < 1 || qty > 20 || qty > dishes) throw new Fail(400, "Something in your order has changed. Please check it again.");
-        return { id: m.id, name: m.name, price: priceNow(m), qty }; // the Monday/Wednesday special price during its hours
+        return { id: m.id, name: m.name, price: priceNow(m), qty }; // priceNow: today's special may have money off
       });
       limit("order" + u.phone, 20, 60 * MIN, "Too many orders. Please wait a while.");
       const orderId = await placeOrder(u, table, items, key);

@@ -56,7 +56,7 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
   const summaries = data.customers.filter((customer) => customer.orderCount > 0);
   const isRegular = (customer: CustomerSummary) => customer.ordersThisMonth >= 4;
   const isNew = (customer: CustomerSummary) => customer.since >= monthStart;
-  const hasRewardWaiting = (customer: CustomerSummary) => customer.rewards > 0;
+  const hasRewardWaiting = (customer: CustomerSummary) => customer.rewards + customer.drinks > 0;
   const matchesFilter: Record<FilterKey, (customer: CustomerSummary) => boolean> = {
     all: () => true, reward: hasRewardWaiting, regulars: isRegular, new: isNew,
   };
@@ -93,8 +93,8 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
       <SectionCard
         title="All customers"
         subtitle={
-          `A star for each order of ${rupees(rules.goldMinOrder)} or more. ${rules.starsNeeded} in a month: the next order of ${rupees(rules.goldMinOrder)} or more earns a free brownie, croissant or cookie, ` +
-          `or a free beverage instead if it is ${rupees(rules.drinkMinOrder)} or more. Stars restart on the 1st.`
+          `A star for each order of ${rupees(rules.goldMinOrder)} or more. ${rules.starsNeeded} in a month: the next order of ${rupees(rules.goldMinOrder)} or more earns a free beverage ` +
+          `if all ${rules.starsNeeded} were ${rupees(rules.drinkMinOrder)} or more, or else a free brownie, croissant or cookie. Stars restart on the 1st.`
         }
         tools={
           <FilterPills
@@ -121,7 +121,8 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
               key: "stars", header: "Stars", render: (customer) => (
                 <span className={styles["stars-cell"]}>
                   <StarRow stars={customer.stars} starsNeeded={rules.starsNeeded} />
-                  {customer.rewards > 0 && <StatusPill tone="green">{customer.rewards > 1 ? `${customer.rewards} loyalty rewards waiting` : "Loyalty reward waiting"}</StatusPill>}
+                  {customer.drinks > 0 && <StatusPill tone="green">{customer.drinks > 1 ? `${customer.drinks} free beverages waiting` : "Free beverage waiting"}</StatusPill>}
+                  {customer.rewards > 0 && <StatusPill tone="green">{customer.rewards > 1 ? `${customer.rewards} free desserts waiting` : "Free dessert waiting"}</StatusPill>}
                 </span>
               ),
             },
