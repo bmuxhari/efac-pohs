@@ -1,4 +1,4 @@
-/* The bell at the top of the admin panel: a notification on this phone or computer for every new order,
+/* "Alerts on this device", at the bottom of the bell's list (AdminNotifications.tsx): a notification on this phone or computer for every new order,
    even when the admin panel is closed. Each device turns it on once; the browser asks for permission first.
    The device is saved in staff_push (supabase/migrations/013_admin-alerts-and-payments.sql) and the ordering
    server sends the alert as each order comes in (server/api.js, pushStaff). */
@@ -70,7 +70,7 @@ export function useAdminOrderAlerts() {
       const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
       if (permission !== "granted") {
         setState(permission === "denied" ? "blocked" : "off");
-        return { text: "Notifications are blocked for this site. Allow them in the browser's site settings, then tap the bell again.", isError: true };
+        return { text: "Notifications are blocked for this site. Allow them in the browser's site settings, then turn this on again.", isError: true };
       }
       await saveDevice(await subscribeThisDevice());
       localStorage.setItem(TURNED_ON_KEY, "1");

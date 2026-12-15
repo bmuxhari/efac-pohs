@@ -4,7 +4,6 @@ import {
   LogOut, Settings, ShieldCheck, TicketPercent, UserRound, UsersRound, type LucideIcon,
 } from "lucide-react";
 import { canOpenPage, type StaffMember, type StaffRole } from "../supabase/useAdminSession";
-import { useNewOrderCount } from "./useNewOrderCount";
 import styles from "./AdminSidebar.module.css";
 
 export type AdminPageKey =
@@ -58,14 +57,13 @@ type AdminSidebarProps = {
   isOpenOnPhone: boolean;
   onNavigate: () => void;
   staffMember: StaffMember;
+  newOrderCount: number; // new orders nobody has opened yet, shown on "Live orders" (useOrderNotifications.ts)
   onLogOut: () => void;
 };
 
-export function AdminSidebar({ activePageKey, isOpenOnPhone, onNavigate, staffMember, onLogOut }: AdminSidebarProps) {
+export function AdminSidebar({ activePageKey, isOpenOnPhone, onNavigate, staffMember, newOrderCount, onLogOut }: AdminSidebarProps) {
   const role = ROLE_LABELS[staffMember.role] ?? { label: staffMember.role, access: "" };
   const initial = staffMember.fullName.trim().charAt(0).toUpperCase() || "?";
-  // new orders nobody has opened yet, shown on "Live orders" (only for those who can open that page)
-  const newOrderCount = useNewOrderCount(canOpenPage(staffMember, "live-orders"));
   return (
     <aside
       id="admin-sidebar"

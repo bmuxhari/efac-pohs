@@ -1,6 +1,6 @@
 /* Real orders from Supabase for Live orders (and the Dashboard, Tables, Payments, Reports and Customers).
    Orders don't move through steps any more: once placed, an order is "new" until someone on the staff opens it here,
-   then it is "seen" for everybody (025_order-seen.sql). The sidebar shows how many are new. */
+   then it is "seen" for everybody (025_order-seen.sql). The sidebar and the bell show how many are new. */
 import { AdminRequestError, adminReadAll, explainSupabaseError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import { startOfDay } from "../sample-data/sampleCafeHistory";
 
@@ -25,7 +25,7 @@ export type LiveOrder = {
   total: number;                // subtotal − drinkOff − dessertOff − discount
   status: LiveOrderStatus;
   placedAt: number;
-  starEarned: boolean;          // a dessert star
+  starEarned: boolean;          // a loyalty star
   drinkStarEarned: boolean;
   spin: boolean;          // ordered enough for a spin of the treat wheel
   prize: string | null;   // what the wheel gave, once they spun
@@ -66,15 +66,27 @@ export async function readOrders(narrow: (query: any) => any, columns = ORDER_CO
 const SEEN_MISSING = "New-order marks aren't set up yet. Run supabase/migrations/025_order-seen.sql in the Supabase SQL Editor.";
 const isSeenMissing = (error: { code?: string; message?: string }) => error.code === "42703" || error.code === "PGRST204" || /seen_at/.test(error.message ?? "");
 
-// Live orders sends this when an order is opened or cancelled, so the sidebar badge drops straight away (useNewOrderCount.ts)
+// Sent when an order is opened, cleared from the bell or cancelled, so the bell, the sidebar number (useOrderNotifications.ts)
+// and Live orders follow straight away. detail is CLEARED_FROM_BELL when the bell sent it.
 export const ORDERS_SEEN_EVENT = "kaapi:orders-seen";
+export const CLEARED_FROM_BELL = "bell";
 
-/* How many orders nobody has opened yet (any day): the sidebar badge and the New card */
+/* How many orders nobody has opened yet (any day): the New card and the Dashboard */
 export async function readNewOrderCount(): Promise<number> {
   const { count, error } = await needAdminSupabase().from("orders").select("id", { count: "exact", head: true })
     .not("placed_at", "is", null).neq("status", "cancelled").is("seen_at", null);
   if (error) throw new AdminRequestError(isSeenMissing(error) ? SEEN_MISSING : explainSupabaseError(error));
   return count ?? 0;
+}
+
+/* The orders nobody has opened yet (any day), newest first, and how many there are in all: the bell's list */
+const NOTIFICATIONS_SHOWN = 50;
+export async function readNewOrders(): Promise<{ orders: LiveOrder[]; count: number }> {
+  const { data, count, error } = await needAdminSupabase().from("orders").select(LIVE_COLUMNS, { count: "exact" })
+    .not("placed_at", "is", null).neq("status", "cancelled").is("seen_at", null).order("placed_at", { ascending: false }).limit(NOTIFICATIONS_SHOWN);
+  if (error) throw new AdminRequestError(isSeenMissing(error) ? SEEN_MISSING : explainSupabaseError(error));
+  const orders = (data as unknown as OrderRow[]).map(toLiveOrder);
+  return { orders, count: count ?? orders.length };
 }
 
 /* Today's orders with their new marks (Live orders; the counts and tables are added in useLiveToday.ts) */
@@ -96,6 +108,30 @@ export async function readOrdersBetween(range: OrderRange): Promise<RangeOrders>
 export async function markOrderSeen(order: { id: string }): Promise<void> {
   const { error } = await needAdminSupabase().rpc("mark_order_seen", { p_order_id: order.id });
   if (error) throw new AdminRequestError(isSeenMissing(error) || /mark_order_seen/.test(error.message) || error.code === "PGRST202" ? SEEN_MISSING : explainSupabaseError(error));
+}
+
+/* "Mark all read" on the bell: every new order placed up to this moment (the newest one on the list), a few at a time */
+const MARK_AT_ONCE = 8;
+export async function markOrdersSeenUpTo(placedAt: number): Promise<void> {
+  const supabase = needAdminSupabase();
+  const before = new Date(placedAt + 1).toISOString(); // + 1 ms: the database keeps finer times than JavaScript
+  const rows = await adminReadAll<{ id: string }>((from, to) =>
+    supabase.from("orders").select("id").not("placed_at", "is", null).neq("status", "cancelled").is("seen_at", null).lt("placed_at", before).order("id").range(from, to));
+  for (let at = 0; at < rows.length; at += MARK_AT_ONCE) await Promise.all(rows.slice(at, at + MARK_AT_ONCE).map(markOrderSeen));
+}
+
+/* The bell asks Live orders to open an order in full. The page may not be on screen yet: it picks the order up when it is. */
+export const OPEN_ORDER_EVENT = "kaapi:open-order";
+let orderToOpen: { order: LiveOrder; askedAt: number } | null = null;
+export function askToOpenOrder(order: LiveOrder) {
+  orderToOpen = { order, askedAt: Date.now() };
+  window.location.hash = "#/live-orders";
+  window.dispatchEvent(new Event(OPEN_ORDER_EVENT));
+}
+export function takeOrderToOpen(): LiveOrder | null {
+  const asked = orderToOpen;
+  orderToOpen = null;
+  return asked && Date.now() - asked.askedAt < 30_000 ? asked.order : null; // an old one isn't opened out of the blue
 }
 
 /* Cancels an order that isn't paid yet, with the reason (an emergency, the guest had to leave). Owner or manager only.

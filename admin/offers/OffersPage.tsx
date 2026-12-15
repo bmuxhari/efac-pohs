@@ -1,8 +1,8 @@
 /* Offers, from Supabase: the ways customers save —
-   bill offers (e.g. 5% off from ₹1,000), star rewards (one star a big enough order; the free treat is a dessert or a beverage by bill size), and the treat wheel for big orders.
+   bill offers (e.g. 5% off from ₹999), star rewards (one star a big enough order; the reward is a dessert or a beverage by bill size), and the treat wheel for big orders.
    Owners and managers can change them; the customer site follows within 30 seconds. The numbers are this month's real orders. */
-import { useState, type ChangeEvent } from "react";
-import { Disc3, Gift, Pencil, Percent, Plus, Star, TicketPercent, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { ChevronDown, Disc3, Gift, Pencil, Percent, Plus, Star, TicketPercent, Trash2, X } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { DataTable } from "../components/DataTable";
@@ -12,12 +12,12 @@ import { AdminButton } from "../components/AdminButton";
 import { AdminModal, FormField, ModalSection, formInputClass, formTwoColumnClass } from "../components/AdminModal";
 import { useAdminToast } from "../components/useAdminToast";
 import { rupees } from "../sample-data/sampleCafeHistory";
-import { wheelPrizes, WHEEL_SLICES } from "../../menu-data.js";
+import { loyaltyRules, wheelPrizes, WHEEL_SLICES } from "../../menu-data.js";
 import { canChangeMenu, useStaffMember } from "../supabase/useAdminSession";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import {
-  removeBillOffer, saveBillOffer, saveStarRules, saveTreatWheel, setBillOfferOn, useOffersData,
-  type BillOffer, type OffersData, type StarRules, type TreatWheel,
+  isTreatInStock, removeBillOffer, saveBillOffer, saveStarRules, saveTreatWheel, setBillOfferOn, useOffersData,
+  type BillOffer, type MenuProduct, type OffersData, type StarRules, type TreatWheel,
 } from "./useOffersData";
 import styles from "./OffersPage.module.css";
 
@@ -41,8 +41,9 @@ export function OffersPage() {
 }
 
 function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Promise<void> }) {
-  const { billOffers, starRules, treatWheel, oldPrizes, ordersThisMonth } = offers;
-  const thisWeek: string[] = wheelPrizes(Date.now(), treatWheel.prizes);
+  const { billOffers, starRules, treatWheel, menuProducts, ordersThisMonth } = offers;
+  const isInStock = (prize: string) => isTreatInStock(prize, treatWheel.prizeItemIds, menuProducts);
+  const thisWeek: string[] = wheelPrizes(Date.now(), treatWheel.prizes, isInStock);
   const canEdit = canChangeMenu(useStaffMember());
   const [offerBeingEdited, setOfferBeingEdited] = useState<BillOffer | "new" | null>(null);
   const [isStarRulesOpen, setIsStarRulesOpen] = useState(false);
@@ -81,15 +82,15 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
         <StatCard label="Bill offers used" value={ordersThisMonth.filter((order) => order.percent > 0 && !(order.usedReward && !order.hadFreeDessert)).length} Icon={Percent} note="Orders this month" />
         <StatCard
           label="Star rewards used" Icon={Star}
-          value={ordersThisMonth.filter((order) => order.usedReward).length + ordersThisMonth.filter((order) => order.hadFreeDrink).length}
-          note={`${ordersThisMonth.filter((order) => order.usedReward).length} free treats used`}
+          value={ordersThisMonth.filter((order) => order.usedReward || order.hadFreeDrink).length}
+          note={`${ordersThisMonth.filter((order) => order.hadFreeDessert).length} free desserts, ${ordersThisMonth.filter((order) => order.hadFreeDrink).length} free beverages`}
         />
         <StatCard label="Wheel spins" value={ordersThisMonth.filter((order) => order.hasSpin).length} Icon={Disc3} note={treatWheel.isOn ? `Orders of ${rupees(treatWheel.minOrder)} or more` : "The wheel is off"} />
       </StatCardRow>
 
       <SectionCard
         title="Bill offers"
-        subtitle="Money off when the order is big enough. Only the biggest offer that fits is given; it comes off after any free dessert or drink."
+        subtitle="Money off when the order is big enough. Only the biggest offer that fits is given, and not on an order that uses a star reward. On Saturday and Sunday, offers run from 11am to 4pm only."
         tools={canEdit && <AdminButton Icon={Plus} isSmall onClick={() => setOfferBeingEdited("new")}>Add offer</AdminButton>}
       >
         <DataTable
@@ -126,16 +127,17 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
       </SectionCard>
 
       <div className={styles["offer-card-grid"]}>
-        <SectionCard title="Star rewards" subtitle="Brings regulars back every month." tools={canEdit && <AdminButton variant="secondary" Icon={Pencil} isSmall onClick={() => setIsStarRulesOpen(true)}>Edit rules</AdminButton>}>
+        <SectionCard title="Loyalty rewards" subtitle="Brings regulars back every month." tools={canEdit && <AdminButton variant="secondary" Icon={Pencil} isSmall onClick={() => setIsStarRulesOpen(true)}>Edit rules</AdminButton>}>
           <dl className={styles["offer-fact-list"]}>
-            <div><dt>Stars for a reward</dt><dd>{starRules.starsNeeded} of a kind in one month</dd></div>
+            <div><dt>Stars for a reward</dt><dd>{starRules.starsNeeded} in one month</dd></div>
             <div><dt>A star from</dt><dd>{rupees(starRules.goldMinOrder)}</dd></div>
-            <div><dt>The free treat</dt><dd>a brownie, cookie or croissant on a bill under {rupees(starRules.drinkMinOrder)} · any beverage from {rupees(starRules.drinkMinOrder)}</dd></div>
-            <div><dt>Money off on that order</dt><dd>{starRules.lowPercent}% from {rupees(starRules.lowMin)} · {starRules.highPercent}% from {rupees(starRules.highMin)}</dd></div>
           </dl>
+          <ul className={styles["loyalty-rule-list"]}>
+            {loyaltyRules({ stars: starRules.starsNeeded, starFrom: starRules.goldMinOrder, drinkFrom: starRules.drinkMinOrder, tiers: [[starRules.lowMin, starRules.lowPercent], [starRules.highMin, starRules.highPercent]] }).map((line) => <li key={line}>{line}</li>)}
+          </ul>
           <p className={styles["offer-rule-note"]}>
-            Stars go by the food and drink total, before any discount. After {starRules.starsNeeded}, the next order of at least that amount
-            gets the dearest dessert, or beverage, in it free, and the money off if it is big enough. Without one, the treat waits. Stars restart on the 1st of each month; rewards don't run out.
+            Stars go by the food and drink total, before any discount. The dearest fitting item in the order comes off; without one, the reward waits.
+            Stars restart on the 1st of each month; rewards don't run out.
           </p>
         </SectionCard>
 
@@ -145,12 +147,12 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
           tools={canEdit && <AdminButton variant="secondary" Icon={Pencil} isSmall onClick={() => setIsWheelOpen(true)}>Edit wheel</AdminButton>}
         >
           <dl className={styles["offer-fact-list"]}>
-            <div><dt>One spin for orders from</dt><dd>{rupees(treatWheel.minOrder)}</dd></div>
+            <div><dt>One spin for orders from</dt><dd>{rupees(treatWheel.minOrder)} (not with a loyalty reward)</dd></div>
             <div><dt>Wheel is</dt><dd>{treatWheel.isOn ? "On" : "Off"}</dd></div>
           </dl>
           <p className={styles["prize-week-note"]}>The wheel shows {WHEEL_SLICES} of these at a time and swaps them every Monday at midnight. Dark green: on the wheel this week.</p>
           <ul className={styles["prize-chip-list"]} aria-label="Treats on the wheel">
-            {treatWheel.prizes.map((prize) => <li key={prize} className={thisWeek.includes(prize) ? styles["prize-chip--this-week"] : undefined}><Gift aria-hidden="true" strokeWidth={1.8} />{prize}</li>)}
+            {treatWheel.prizes.map((prize) => <li key={prize} className={thisWeek.includes(prize) ? styles["prize-chip--this-week"] : undefined}><Gift aria-hidden="true" strokeWidth={1.8} />{prize}{!isInStock(prize) && <small className={styles["prize-out-of-stock-label"]}>Out of stock</small>}</li>)}
           </ul>
         </SectionCard>
       </div>
@@ -175,7 +177,8 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
       {isWheelOpen && (
         <TreatWheelModal
           wheel={treatWheel}
-          oldPrizes={oldPrizes}
+          menuProducts={menuProducts}
+          reload={reload}
           isSaving={Boolean(busyKey)}
           onSave={async (wheel) => { if (await runSave("wheel", () => saveTreatWheel(wheel, offers), "Treat wheel saved")) setIsWheelOpen(false); }}
           onClose={() => setIsWheelOpen(false)}
@@ -258,14 +261,14 @@ function StarRulesModal({ rules, isSaving, onSave, onClose }: { rules: StarRules
       footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" disabled={isSaving}>{isSaving ? "Saving…" : "Save rules"}</AdminButton></>}
     >
       <ModalSection number={1} title="Earning stars" note="Orders count by their food and drink total, before any discount.">
-        <FormField label="Stars for a reward" htmlFor="star-rules-stars" error={errors.stars} hint="In one calendar month. The next order gets a treat free.">
+        <FormField label="Stars for a reward" htmlFor="star-rules-stars" error={errors.stars} hint="In one calendar month. The next order gets the reward.">
           {numberInput("stars")}
         </FormField>
         <div className={formTwoColumnClass}>
-          <FormField label="A star from (₹)" htmlFor="star-rules-gold" error={errors.gold} hint="Each order this big earns a star; the free treat comes off orders this big.">
+          <FormField label="A star from (₹)" htmlFor="star-rules-gold" error={errors.gold} hint="Each order this big earns a star. The reward: a free brownie, croissant or cookie, on an order this big.">
             {numberInput("gold")}
           </FormField>
-          <FormField label="Beverage instead from (₹)" htmlFor="star-rules-drink" error={errors.drink} hint="Under this, the treat is a brownie, cookie or croissant; from this, any beverage.">
+          <FormField label="Beverage instead from (₹)" htmlFor="star-rules-drink" error={errors.drink} hint="If the reward order is this big, the customer gets a free beverage instead.">
             {numberInput("drink")}
           </FormField>
         </div>
@@ -274,23 +277,129 @@ function StarRulesModal({ rules, isSaving, onSave, onClose }: { rules: StarRules
   );
 }
 
-function TreatWheelModal({ wheel, oldPrizes, isSaving, onSave, onClose }: { wheel: TreatWheel; oldPrizes: string[]; isSaving: boolean; onSave: (wheel: TreatWheel) => void; onClose: () => void }) {
+const MAX_TREAT_NAME = 40; // the database's limit (wheel_prizes.name)
+
+/* "Add a treat": a search box with a list of the products in Menu & pricing that are in stock. Only a product from the list can be added,
+   so a treat can't be misspelt. Type to search; ↑ ↓ and Enter, or a tap, pick one. */
+function TreatProductPicker({ products, picked, whyNot, hasError, onPick, onEnter }: {
+  products: MenuProduct[];
+  picked: MenuProduct | null;
+  whyNot: (product: MenuProduct) => string; // why this product can't be added, e.g. "On the wheel"; "" = it can
+  hasError: boolean;
+  onPick: (product: MenuProduct | null) => void;
+  onEnter: () => void; // Enter with the list closed: the same as pressing Add
+}) {
+  const [searchText, setSearchText] = useState("");
+  const [isOpen, setIsOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  const words = searchText.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = picked ? products : products.filter((product) => words.every((word) => `${product.name} ${product.categoryName}`.toLowerCase().includes(word)));
+
+  useEffect(() => { if (isOpen) listRef.current?.scrollIntoView({ block: "nearest" }); }, [isOpen]); // the popup scrolls: bring the list into view
+  useEffect(() => { if (isOpen && activeIndex >= 0) listRef.current?.children[activeIndex]?.scrollIntoView({ block: "nearest" }); }, [isOpen, activeIndex]);
+
+  // A click elsewhere closes the list, but only once that click is done: closing on blur would move the Add button
+  // from under the pointer and the click would be lost.
+  useEffect(() => {
+    if (!isOpen) return;
+    const closeOnOutsideClick = (event: MouseEvent) => { if (!pickerRef.current?.contains(event.target as Node)) setIsOpen(false); };
+    document.addEventListener("click", closeOnOutsideClick);
+    return () => document.removeEventListener("click", closeOnOutsideClick);
+  }, [isOpen]);
+
+  function open() { setIsOpen(true); setActiveIndex(-1); }
+  function pick(product: MenuProduct) {
+    if (whyNot(product)) return;
+    onPick(product);
+    setSearchText("");
+    setIsOpen(false);
+  }
+  function move(step: 1 | -1) {
+    if (!isOpen) { open(); return; }
+    for (let index = activeIndex < 0 && step < 0 ? found.length - 1 : activeIndex + step; index >= 0 && index < found.length; index += step) {
+      if (!whyNot(found[index])) { setActiveIndex(index); return; }
+    }
+  }
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); move(event.key === "ArrowDown" ? 1 : -1); }
+    else if (event.key === "Escape" && isOpen) { event.stopPropagation(); setIsOpen(false); } // closes the list, not the popup
+    else if (event.key === "Tab") setIsOpen(false);
+    else if (event.key === "Enter") {
+      event.preventDefault(); // Enter must not save the whole popup
+      if (!isOpen) { onEnter(); return; }
+      const canPick = found.filter((product) => !whyNot(product));
+      const choice = found[activeIndex] ?? (words.length && canPick.length === 1 ? canPick[0] : undefined);
+      if (choice) pick(choice);
+    }
+  }
+
+  return (
+    <div ref={pickerRef} className={styles["treat-picker"]}>
+      <input
+        id="wheel-new-prize" className={`${formInputClass} ${styles["treat-picker-input"]}`} type="text" autoComplete="off" placeholder="Search the menu"
+        role="combobox" aria-expanded={isOpen} aria-controls="wheel-product-list" aria-autocomplete="list" aria-invalid={hasError}
+        aria-activedescendant={isOpen && found[activeIndex] ? `wheel-product-${found[activeIndex].id}` : undefined}
+        value={picked ? picked.name : searchText}
+        onChange={(event) => { onPick(null); setSearchText(event.target.value); open(); }}
+        onClick={() => { if (!isOpen) open(); }}
+        onKeyDown={onKeyDown}
+      />
+      <ChevronDown className={styles["treat-picker-arrow"]} aria-hidden="true" strokeWidth={2} />
+      {isOpen && (
+        <ul ref={listRef} id="wheel-product-list" role="listbox" aria-label="Products from Menu & pricing" className={styles["treat-picker-list"]} onMouseDown={(event) => event.preventDefault()}>
+          {found.map((product, index) => {
+            const reason = whyNot(product);
+            return (
+              <li
+                key={product.id} id={`wheel-product-${product.id}`} role="option" aria-selected={picked?.id === product.id} aria-disabled={Boolean(reason)}
+                className={`${styles["treat-picker-option"]} ${index === activeIndex ? styles["treat-picker-option-active"] : ""}`}
+                onClick={() => pick(product)}
+              >
+                <span>{product.name}</span><small>{reason || product.categoryName}</small>
+              </li>
+            );
+          })}
+          {found.length === 0 && <li className={styles["treat-picker-empty"]} role="option" aria-selected={false} aria-disabled="true">No product called "{searchText.trim()}" in stock. Check it in Menu & pricing.</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function TreatWheelModal({ wheel, menuProducts, reload, isSaving, onSave, onClose }: { wheel: TreatWheel; menuProducts: MenuProduct[]; reload: () => Promise<void>; isSaving: boolean; onSave: (wheel: TreatWheel) => void; onClose: () => void }) {
   const [minOrderText, setMinOrderText] = useState(String(wheel.minOrder));
-  const [prizes, setPrizes] = useState(wheel.prizes);
+  const [chosenPrizes, setPrizes] = useState(wheel.prizes);
   const [isOn, setIsOn] = useState(wheel.isOn);
-  const [newPrize, setNewPrize] = useState("");
+  const [prizeItemIds, setPrizeItemIds] = useState(wheel.prizeItemIds);
+  const [pickedProduct, setNewProduct] = useState<MenuProduct | null>(null);
   const [errors, setErrors] = useState<Partial<Record<"min" | "prize", string>>>({});
 
+  // Menu & pricing as it is now: read when the popup opens and every 20 seconds, so new products, deleted ones and stock show by themselves
+  useEffect(() => {
+    void reload();
+    const timer = setInterval(() => void reload(), 20_000);
+    return () => clearInterval(timer);
+  }, [reload]);
+  const productsInStock = menuProducts.filter((product) => product.isInStock);
+  const prizes = chosenPrizes.filter((prize) => menuProducts.some((product) => product.id === prizeItemIds[prize])); // a deleted product's treat goes too
+  const newProduct = productsInStock.find((product) => product.id === pickedProduct?.id) ?? null; // ran out or deleted after it was picked: the box clears
+  useEffect(() => { if (pickedProduct && !newProduct) setNewProduct(null); }, [pickedProduct, newProduct]); // and stays clear when it's back
+
+  // "Cookie" on the wheel is the product "Cookie of the Day": the product behind a treat counts, not only its name
+  const isOnWheel = (product: MenuProduct) => prizes.some((prize) => prizeItemIds[prize] === product.id || prize.toLowerCase() === product.name.toLowerCase());
+  const whyNot = (product: MenuProduct) => (isOnWheel(product) ? "On the wheel" : product.name.length > MAX_TREAT_NAME ? "Name too long for the wheel" : "");
+
   function addPrize() {
-    const typed = newPrize.trim();
-    // a treat that was on the wheel before comes back under its old name, so its photo comes back too
-    const prize = oldPrizes.find((old) => old.toLowerCase() === typed.toLowerCase()) ?? typed;
     const showPrizeError = (message: string) => { setErrors({ ...errors, prize: message }); document.getElementById("wheel-new-prize")?.focus(); };
-    if (!prize) { showPrizeError("Write the treat's name."); return; }
-    if (prizes.some((existing) => existing.toLowerCase() === prize.toLowerCase())) { showPrizeError("That treat is already on the wheel."); return; }
+    if (!newProduct) { showPrizeError("Choose a product from the list."); return; }
+    if (isOnWheel(newProduct)) { showPrizeError("That treat is already on the wheel."); return; }
     if (prizes.length >= 24) { showPrizeError("The wheel takes up to 24 treats."); return; }
-    setPrizes([...prizes, prize]);
-    setNewPrize("");
+    setPrizes([...prizes, newProduct.name]);
+    setPrizeItemIds({ ...prizeItemIds, [newProduct.name]: newProduct.id });
+    setNewProduct(null);
     setErrors({ ...errors, prize: undefined });
   }
   function save() {
@@ -298,10 +407,11 @@ function TreatWheelModal({ wheel, oldPrizes, isSaving, onSave, onClose }: { whee
     const nextErrors: typeof errors = {};
     if (minOrder === null) nextErrors.min = "Enter an amount from ₹500 to ₹1,00,000.";
     if (prizes.length < 2) nextErrors.prize = "Keep at least 2 treats on the wheel.";
+    else if (newProduct) nextErrors.prize = `Press Add to put ${newProduct.name} on the wheel, or clear the box.`;
     setErrors(nextErrors);
     if (nextErrors.min || nextErrors.prize) { document.getElementById(nextErrors.min ? "wheel-min-order" : "wheel-new-prize")?.focus(); return; }
     if (isSaving) return;
-    onSave({ minOrder: minOrder!, prizes, isOn });
+    onSave({ minOrder: minOrder!, prizes, isOn, prizeItemIds });
   }
 
   return (
@@ -322,6 +432,7 @@ function TreatWheelModal({ wheel, oldPrizes, isSaving, onSave, onClose }: { whee
           {prizes.map((prize) => (
             <li key={prize}>
               {prize}
+              {!isTreatInStock(prize, prizeItemIds, menuProducts) && <small className={styles["prize-out-of-stock-label"]}>Out of stock</small>}
               <button type="button" className={styles["prize-remove-button"]} aria-label={`Remove ${prize}`} onClick={() => setPrizes(prizes.filter((existing) => existing !== prize))}>
                 <X aria-hidden="true" strokeWidth={2} />
               </button>
@@ -330,11 +441,8 @@ function TreatWheelModal({ wheel, oldPrizes, isSaving, onSave, onClose }: { whee
         </ul>
         <div className={styles["prize-add-row"]}>
           <FormField label="Add a treat" htmlFor="wheel-new-prize" error={errors.prize}>
-            <input
-              id="wheel-new-prize" className={formInputClass} value={newPrize} maxLength={30} autoComplete="off" aria-invalid={Boolean(errors.prize)}
-              onChange={(event) => setNewPrize(event.target.value)}
-              onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addPrize(); } }}
-            />
+            <TreatProductPicker products={productsInStock} picked={newProduct} whyNot={whyNot} hasError={Boolean(errors.prize)} onEnter={addPrize}
+              onPick={(product) => { setNewProduct(product); if (product) setErrors({ ...errors, prize: undefined }); }} />
           </FormField>
           <AdminButton variant="secondary" Icon={Plus} onClick={addPrize}>Add</AdminButton>
         </div>

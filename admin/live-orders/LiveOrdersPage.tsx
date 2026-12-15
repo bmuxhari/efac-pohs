@@ -1,8 +1,8 @@
 /* Live orders, from Supabase, grouped by table. Orders don't move through steps: once a customer places one, it is
-   "New" here (and counted on the sidebar) until someone on the staff taps it to see it in full; then it is "Seen"
-   for everybody. Shows today's orders by default, or any dates (yesterday, this or last month, or From / To on the
+   "New" here (and counted on the sidebar and the bell) until someone on the staff taps it to see it in full, or clears it
+   on the bell; then it is "Seen" for everybody. Shows today's orders by default, or any dates (yesterday, this or last month, or From / To on the
    calendar), for all tables or one. Today is fetched again every 5 seconds, other dates every 30. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Armchair, BellRing, ChevronDown, Clock, Cookie, CupSoda, Gift, IndianRupee, ReceiptText, XCircle } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
@@ -15,7 +15,7 @@ import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { useSupabaseData } from "../supabase/useSupabaseData";
 import { DAY, startOfDay } from "../sample-data/sampleCafeHistory";
 import { canCancelOrders, useStaffMember } from "../supabase/useAdminSession";
-import { ORDERS_SEEN_EVENT, cancelOrder, markOrderSeen, readOrdersBetween, type LiveOrder, type OrderRange, type RangeOrders } from "./useLiveOrders";
+import { CLEARED_FROM_BELL, OPEN_ORDER_EVENT, ORDERS_SEEN_EVENT, cancelOrder, markOrderSeen, readOrdersBetween, takeOrderToOpen, type LiveOrder, type OrderRange, type RangeOrders } from "./useLiveOrders";
 import { readLiveToday, type LiveToday } from "./useLiveToday";
 import { CancelOrderModal } from "./CancelOrderModal";
 import { LiveOrderDetailsModal } from "./LiveOrderDetailsModal";
@@ -76,6 +76,14 @@ export function LiveOrdersPage({ searchText }: { searchText: string }) {
   const wantedFor = isToday ? "today" : range.key;
   const reloadRanged = ranged.reload;
   useEffect(() => { if (ranged.state.status === "ready" && rangedFor !== wantedFor) void reloadRanged(); }, [wantedFor, rangedFor, ranged.state.status, reloadRanged]);
+
+  // a notification cleared on the bell (AdminNotifications.tsx): its "New" tag goes straight away
+  const reloadToday = today.reload;
+  useEffect(() => {
+    const follow = (event: Event) => { if ((event as CustomEvent).detail === CLEARED_FROM_BELL) { void reloadToday(); void reloadRanged(); } };
+    window.addEventListener(ORDERS_SEEN_EVENT, follow);
+    return () => window.removeEventListener(ORDERS_SEEN_EVENT, follow);
+  }, [reloadToday, reloadRanged]);
 
   if (today.state.status === "loading") return <p className={styles["live-orders-status-message"]} role="status">Loading orders…</p>;
   if (today.state.status === "problem") {
@@ -152,7 +160,11 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
 
   // The order open in the details pop-up, read from the live list so it follows every change
   const [detailsOrderId, setDetailsOrderId] = useState<string | null>(null);
-  const detailsOrder = detailsOrderId ? shownOrders.find((order) => order.id === detailsOrderId) ?? today.orders.find((order) => order.id === detailsOrderId) ?? null : null;
+  const listedOrder = detailsOrderId ? shownOrders.find((order) => order.id === detailsOrderId) ?? today.orders.find((order) => order.id === detailsOrderId) ?? null : null;
+  // opened from the bell: shown as the bell had it until this page's list has it (an order from another day may never be on it)
+  const [fromBell, setFromBell] = useState<LiveOrder | null>(null);
+  const detailsOrder = listedOrder ?? (fromBell && fromBell.id === detailsOrderId ? fromBell : null);
+  useEffect(() => { if (listedOrder && fromBell) setFromBell(null); }, [listedOrder, fromBell]);
 
   /* Tapping an order opens it in full; the first time anyone opens it, it stops being new for everybody */
   async function openOrder(order: LiveOrder) {
@@ -168,6 +180,21 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
       showToast(problemMessage(problem), "error");
     }
   }
+
+  // A notification tapped on the bell opens its order here
+  const openRef = useRef(openOrder);
+  openRef.current = openOrder;
+  useEffect(() => {
+    const openAsked = () => {
+      const order = takeOrderToOpen();
+      if (!order) return;
+      setFromBell(order);
+      void openRef.current(order);
+    };
+    openAsked();
+    window.addEventListener(OPEN_ORDER_EVENT, openAsked);
+    return () => window.removeEventListener(OPEN_ORDER_EVENT, openAsked);
+  }, []);
 
   async function saveCancel(order: LiveOrder, reason: string) {
     setIsCancelling(true);
@@ -285,8 +312,8 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
                             <span className={styles["order-extras"]}>
                               {order.prize && <span className={styles["extra-pill"]} title="Free treat from the wheel"><Gift aria-hidden="true" strokeWidth={1.8} />{order.prize}</span>}
                               {!order.prize && order.spin && <span className={`${styles["extra-pill"]} ${styles["extra-pill-waiting"]}`} title="The customer hasn't spun the wheel yet"><Gift aria-hidden="true" strokeWidth={1.8} />Not spun yet</span>}
-                              {order.freeDessertName && <span className={styles["extra-pill"]} title={`Free treat with stars (−${rupees(order.dessertOff)})`}><Cookie aria-hidden="true" strokeWidth={1.8} />{order.freeDessertName}</span>}
-                              {order.freeDrinkName && <span className={styles["extra-pill"]} title={`Free treat with stars (−${rupees(order.drinkOff)})`}><CupSoda aria-hidden="true" strokeWidth={1.8} />{order.freeDrinkName}</span>}
+                              {order.freeDessertName && <span className={styles["extra-pill"]} title={`Loyalty reward: free dessert (−${rupees(order.dessertOff)})`}><Cookie aria-hidden="true" strokeWidth={1.8} />{order.freeDessertName}</span>}
+                              {order.freeDrinkName && <span className={styles["extra-pill"]} title={`Loyalty reward: free beverage (−${rupees(order.drinkOff)})`}><CupSoda aria-hidden="true" strokeWidth={1.8} />{order.freeDrinkName}</span>}
                             </span>
                             <span className={styles["order-amount"]}>
                               {rupees(order.total)}

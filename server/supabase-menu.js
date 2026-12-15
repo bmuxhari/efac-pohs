@@ -66,11 +66,12 @@ export async function readMenuFromSupabase(supabase) {
       // the gold reward's two levels, smallest first (supabase/migrations/006_drink-stars.sql)
       rewardTiers: [[settings.reward_low_min, settings.reward_low_percent], [settings.reward_high_min, settings.reward_high_percent]],
       spinMinOrder: settings.spin_min_order, wheelIsOn: settings.wheel_is_on,
+      webOrdering: settings.web_ordering !== false, // off: orders only from a table's QR (027_qr-ordering.sql)
     },
     // the café's contact details for the customer site (Settings in the admin, 024_staff-settings-refunds.sql); null before 024
     cafe: settings.cafe_name ? { name: settings.cafe_name, phone: settings.cafe_phone, address: settings.cafe_address, mapsLink: settings.maps_link } : null,
     offers: offerRows.map((o) => [o.min_subtotal, o.percent_off]),
-    prizes: prizeRows.filter((p) => p.is_active).map((p) => p.name),
+    prizes: prizeRows.filter((p) => p.is_active && p.photo_item_id).map((p) => p.name), // no photo_item_id: its product was deleted, so it's off the wheel
     prizePhotos: Object.fromEntries(prizeRows.filter((p) => p.photo_item_id).map((p) => [p.name, p.photo_item_id])), // old prizes too, for old orders
   };
 }

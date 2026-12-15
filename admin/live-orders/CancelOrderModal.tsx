@@ -18,7 +18,7 @@ export function CancelOrderModal({ order, isSaving, onCancelOrder, onClose }: {
   const [showError, setShowError] = useState(false);
   const length = reason.trim().length;
   const isValid = length >= CANCEL_REASON_MIN && length <= CANCEL_REASON_MAX;
-  const putBack = [order.usedReward ? "the free treat" : order.freeDrinkName && "the free drink"].filter(Boolean).join(" and ");
+  const putBack = order.usedReward || order.freeDrinkName ? "the star reward" : "";
 
   function submit() {
     if (isSaving) return;

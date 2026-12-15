@@ -1,6 +1,6 @@
 /* Demo only: the same answers as server/api.js, kept in this browser. No message is sent,
    and the café does not receive these orders. */
-import { findItem, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, wheelPrizes, priceNow, priceOrder } from "./menu-data.js";
+import { findItem, isTable, STARS_NEEDED, STAR_MIN_ORDER, wheelPrizes, priceNow, priceOrder } from "./menu-data.js";
 const KEY = "kaapi-demo";
 const fail = (status, msg) => { throw Object.assign(new Error(msg), { status }); };
 const load = () => { try { return moved(JSON.parse(localStorage.getItem(KEY))) || fresh(); } catch { return fresh(); } };
@@ -57,7 +57,6 @@ export function demoApi(path, body, headers) {
       if (!items.length) fail(400, "Your order is empty.");
       const o = { id: crypto.getRandomValues(new Uint32Array(2)).join("-"), number: db.next++, phone: u.phone, name: u.name, table, items, ...priceOrder(items, u), status: "placed", createdAt: Date.now(), placedAt: Date.now() };
       if (o.usedReward) u.rewards--;
-      o.spin = o.subtotal >= SPIN_MIN_ORDER;
       if (o.subtotal >= STAR_MIN_ORDER) {
         o.starEarned = true;
         if (++u.stars >= STARS_NEEDED) { u.stars = 0; u.rewards++; o.rewardEarned = true; }

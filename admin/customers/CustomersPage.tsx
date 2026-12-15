@@ -2,7 +2,7 @@
    month, rewards waiting, how often they come and what they spend. Stars and rewards are the ones the site keeps
    (place_customer_order); the rules shown are the ones set on the Offers page. Owners and managers only. */
 import { useState } from "react";
-import { Cookie, Copy, CupSoda, Gift, Phone, ReceiptText, Repeat, UserPlus, UsersRound } from "lucide-react";
+import { Copy, Gift, Phone, ReceiptText, Repeat, Star, UserPlus, UsersRound } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
@@ -56,7 +56,7 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
   const summaries = data.customers.filter((customer) => customer.orderCount > 0);
   const isRegular = (customer: CustomerSummary) => customer.ordersThisMonth >= 4;
   const isNew = (customer: CustomerSummary) => customer.since >= monthStart;
-  const hasRewardWaiting = (customer: CustomerSummary) => customer.rewards > 0 || customer.drinks > 0;
+  const hasRewardWaiting = (customer: CustomerSummary) => customer.rewards > 0;
   const matchesFilter: Record<FilterKey, (customer: CustomerSummary) => boolean> = {
     all: () => true, reward: hasRewardWaiting, regulars: isRegular, new: isNew,
   };
@@ -86,15 +86,15 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
         <StatCard label="Regulars" value={summaries.filter(isRegular).length} Icon={Repeat} note="4 or more orders this month" />
         <StatCard
           label="Rewards waiting" value={summaries.filter(hasRewardWaiting).length} Icon={Gift}
-          note={`${summaries.filter((customer) => customer.rewards > 0).length} free treats`}
+          note={"All stars collected, reward not used yet"}
         />
       </StatCardRow>
 
       <SectionCard
         title="All customers"
         subtitle={
-          `A star for each order of ${rupees(rules.goldMinOrder)} or more (before discounts). ${rules.starsNeeded} in a month: the next order that size gets a treat free, ` +
-          `a brownie, cookie or croissant under ${rupees(rules.drinkMinOrder)}, any beverage from ${rupees(rules.drinkMinOrder)}. Stars restart on the 1st.`
+          `A star for each order of ${rupees(rules.goldMinOrder)} or more. ${rules.starsNeeded} in a month: the next order of ${rupees(rules.goldMinOrder)} or more earns a free brownie, croissant or cookie, ` +
+          `or a free beverage instead if it is ${rupees(rules.drinkMinOrder)} or more. Stars restart on the 1st.`
         }
         tools={
           <FilterPills
@@ -120,8 +120,8 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
             {
               key: "stars", header: "Stars", render: (customer) => (
                 <span className={styles["stars-cell"]}>
-                  <StarRow kind="dessert" stars={customer.stars} starsNeeded={rules.starsNeeded} />
-                  {customer.rewards > 0 && <StatusPill tone="green">{customer.rewards > 1 ? `${customer.rewards} free treats waiting` : "Free treat waiting"}</StatusPill>}
+                  <StarRow stars={customer.stars} starsNeeded={rules.starsNeeded} />
+                  {customer.rewards > 0 && <StatusPill tone="green">{customer.rewards > 1 ? `${customer.rewards} loyalty rewards waiting` : "Loyalty reward waiting"}</StatusPill>}
                 </span>
               ),
             },
@@ -180,9 +180,8 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
                       {rupees(order.total)}
                       {order.freeDrinkName && <small>free {order.freeDrinkName}</small>}
                       {order.freeDessertName && <small>free {order.freeDessertName}</small>}
-                      {order.usedReward && !order.freeDessertName && <small>star reward</small>}
+                      {order.usedReward && !order.freeDessertName && !order.freeDrinkName && <small>star reward</small>}
                       {order.starEarned && <small>+1 star</small>}
-                      {order.drinkStarEarned && <small>+1 drink star</small>}
                     </span>
                   )}
                 </li>
@@ -196,13 +195,12 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
   );
 }
 
-/* One row of stars: cookies for dessert stars, cups for drink stars (like the two cards on the order page) */
-function StarRow({ kind, stars, starsNeeded }: { kind: "drink" | "dessert"; stars: number; starsNeeded: number }) {
-  const Icon = kind === "drink" ? CupSoda : Cookie;
+/* One row of stars, filled once earned */
+function StarRow({ stars, starsNeeded }: { stars: number; starsNeeded: number }) {
   return (
-    <span className={styles["star-row"]} aria-label={`${stars} of ${starsNeeded} ${kind} stars`}>
+    <span className={styles["star-row"]} aria-label={`${stars} of ${starsNeeded} stars`}>
       {Array.from({ length: starsNeeded }, (_, index) => (
-        <Icon key={index} aria-hidden="true" strokeWidth={1.8} className={index < stars ? styles["star-earned"] : styles["star-empty"]} />
+        <Star key={index} aria-hidden="true" strokeWidth={1.8} className={index < stars ? styles["star-earned"] : styles["star-empty"]} />
       ))}
     </span>
   );

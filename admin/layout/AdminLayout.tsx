@@ -3,9 +3,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Bell, BellRing, Menu, Search } from "lucide-react";
 import { AdminSidebar, BrandLogo, type AdminPageKey } from "./AdminSidebar";
 import { PageHeaderActionsSpot } from "./PageHeaderActions";
+import { AdminNotifications } from "./AdminNotifications";
 import { useAdminOrderAlerts } from "./useAdminOrderAlerts";
+import { useOrderNotifications } from "./useOrderNotifications";
 import { useAdminToast } from "../components/useAdminToast";
-import type { StaffMember } from "../supabase/useAdminSession";
+import { canOpenPage, type StaffMember } from "../supabase/useAdminSession";
 import styles from "./AdminLayout.module.css";
 
 type AdminLayoutProps = {
@@ -29,23 +31,28 @@ export function AdminLayout({
   const orderAlerts = useAdminOrderAlerts();
   const { toast, showToast } = useAdminToast();
   const isAlertsOn = orderAlerts.state === "on";
-  const bellLabel = isAlertsOn ? "New-order alerts are on. Turn them off on this device" : "Turn on new-order alerts on this device";
   const toggleAlerts = async () => {
     const result = await orderAlerts.toggle();
     showToast(result.text, result.isError ? "error" : "done");
   };
-  // the bell: rings (and shows a dot) while this device gets an alert for every new order
+  // the bell: how many new orders nobody has opened yet; tapping it opens the list (only staff who may open Live orders see orders)
+  const canSeeOrders = canOpenPage(staffMember, "live-orders");
+  const notifications = useOrderNotifications(canSeeOrders);
+  const newOrderCount = canSeeOrders ? notifications.count : 0;
+  const [openBell, setOpenBell] = useState<HTMLElement | null>(null); // the bell that was tapped (phone or computer), while its list is open
+  const bellLabel = newOrderCount ? `Notifications, ${newOrderCount} new ${newOrderCount === 1 ? "order" : "orders"}` : "Notifications";
   const bellButton = (extraClass = "") => (
     <button
       type="button"
-      className={`${styles["round-icon-button"]} ${extraClass} ${isAlertsOn ? styles["bell-button-on"] : ""}`}
+      className={`${styles["round-icon-button"]} ${styles["bell-button"]} ${extraClass}`}
       aria-label={bellLabel}
       title={bellLabel}
-      aria-pressed={isAlertsOn}
-      disabled={orderAlerts.state === "busy" || orderAlerts.state === "checking"}
-      onClick={() => void toggleAlerts()}
+      aria-haspopup="dialog"
+      aria-expanded={Boolean(openBell)}
+      onClick={(event) => setOpenBell(openBell ? null : event.currentTarget)}
     >
-      {isAlertsOn ? <BellRing aria-hidden="true" strokeWidth={1.8} /> : <Bell aria-hidden="true" strokeWidth={1.8} />}
+      {newOrderCount ? <BellRing aria-hidden="true" strokeWidth={1.8} /> : <Bell aria-hidden="true" strokeWidth={1.8} />}
+      {newOrderCount > 0 && <span className={styles["bell-badge"]} aria-hidden="true">{newOrderCount > 99 ? "99+" : newOrderCount}</span>}
     </button>
   );
 
@@ -63,7 +70,7 @@ export function AdminLayout({
 
   return (
     <div className={styles["admin-layout"]}>
-      <AdminSidebar activePageKey={activePageKey} isOpenOnPhone={isPhoneMenuOpen} onNavigate={closePhoneMenu} staffMember={staffMember} onLogOut={onLogOut} />
+      <AdminSidebar activePageKey={activePageKey} isOpenOnPhone={isPhoneMenuOpen} onNavigate={closePhoneMenu} staffMember={staffMember} newOrderCount={newOrderCount} onLogOut={onLogOut} />
       {isPhoneMenuOpen && <div className={styles["phone-menu-backdrop"]} onClick={closePhoneMenu} aria-hidden="true" />}
 
       <div className={styles["admin-main-area"]}>
@@ -112,6 +119,12 @@ export function AdminLayout({
           {toast}
         </main>
       </div>
+      {openBell && (
+        <AdminNotifications
+          notifications={notifications} canSeeOrders={canSeeOrders} anchor={openBell} showToast={showToast} onClose={() => setOpenBell(null)}
+          alerts={{ isOn: isAlertsOn, isBusy: orderAlerts.state === "busy" || orderAlerts.state === "checking", onToggle: () => void toggleAlerts() }}
+        />
+      )}
     </div>
   );
 }

@@ -6,8 +6,9 @@ import "lenis/dist/lenis.css";
 export const smooth = new Lenis({ autoRaf: true, lerp: 0.085, anchors: true, autoToggle: true, allowNestedScroll: true, stopInertiaOnNavigate: true });
 
 /* Cart count and profile initial in the navbar, on every page. */
-import { isOutOfStock, mostYouCanOrder } from "./menu-data.js";
+import { isOutOfStock, mostYouCanOrder, canOrderHere } from "./menu-data.js";
 export function paintCart(cart) {
+  document.querySelector("#cartLink").hidden = !canOrderHere(); // website ordering off and no table QR: no cart (menu-data.js)
   const n = Object.entries(cart).reduce((s, [id, q]) => s + (id.includes("~") ? 0 : q), 0); // add-ons count with their dish
   const badge = document.querySelector("#cartCount"), link = document.querySelector("#cartLink");
   badge.textContent = n > 99 ? "99+" : n;
