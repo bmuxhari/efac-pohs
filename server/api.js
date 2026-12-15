@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { keysFrom, makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
-import { MENU, findItem, ORDER_NEWS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, WHEEL_IS_ON, PRIZES, wheelPrizes, priceNow, priceOrder, applyMenu } from "../menu-data.js";
+import { MENU, findItem, ORDER_NEWS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, SPIN_MIN_ORDER, WHEEL_IS_ON, WEB_ORDERING, wheelPrizes, priceNow, priceOrder, applyMenu } from "../menu-data.js";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
@@ -278,6 +278,14 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     return must(answer, "place order");
   }
 
+  /* Website ordering off (admin > Settings, 027_qr-ordering.sql): an order needs the code from its table's QR sticker */
+  async function checkTablePass(table, tableKey) {
+    const key = String(tableKey || "").slice(0, 40);
+    if (!key) throw new Fail(403, "Please scan the QR code on your table to order.");
+    const row = must(await db().from("table_qr_keys").select("qr_key").eq("table_number", table).maybeSingle(), "read table code");
+    if (!row || !same(row.qr_key, key)) throw new Fail(403, "This QR code isn't working any more. Please scan the QR code on your table, or ask our staff.");
+  }
+
   /* The admin's own Supabase login (sent as "Authorization: Bearer …"), checked here: only an active owner may
      manage staff. Returns the owner's Supabase user. */
   async function needOwner(req) {
@@ -438,6 +446,16 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
 
     "GET /api/menu": async () => ({ menu: await freshMenu() }),
 
+    /* a table's QR was just scanned: is its code right? (the menu page asks before showing the order buttons) */
+    "POST /api/table-pass": async (req, body) => {
+      limit("pass" + clientIp(req), 30, MIN, "Too many tries. Please wait a minute.");
+      await freshMenu();
+      const table = Number(body.table);
+      if (!isTable(table)) throw new Fail(400, "This table isn't in use. Please ask our staff.");
+      await checkTablePass(table, body.tableKey);
+      return { ok: true };
+    },
+
     "GET /api/me": async (req) => { const u = await currentUser(req); return { user: u ? publicUser(u) : null }; },
 
     "POST /api/otp": async (req, body) => {
@@ -503,6 +521,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       await freshMenu(); // prices, tables and rules as they are in Supabase right now
       const u = await needUser(req), table = Number(body.table);
       if (!isTable(table)) throw new Fail(400, "Please choose your table first."); // a table the café has (removed ones are refused)
+      if (!WEB_ORDERING) await checkTablePass(table, body.tableKey); // website ordering off: only from the table's QR
       const key = String(body.key || "").slice(0, 60) || null;
       if (key) { // the same tap sent twice
         const sent = await findOrder((q) => q.eq("customer_id", u.id).eq("request_key", key), "read order");
@@ -531,10 +550,19 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       if (!order?.has_spin) throw new Fail(400, "This order doesn't have a spin.");
       if (order.status === "cancelled") throw new Fail(400, "This order was cancelled, so its spin is off.");
       if (!order.prize) { // one spin only: asking again gives the same treat
-        await freshMenu();
-        if (!PRIZES.length) throw new Fail(503, "The treat wheel has no prizes right now. Please ask our staff.");
-        const onWheel = wheelPrizes(); // this week's treats
-        must(await db().from("orders").update({ prize: onWheel[randomInt(onWheel.length)] }).eq("id", id).is("prize", null), "save prize");
+        // winning takes one off the treat's stock (028_wheel-treat-stock.sql). If someone took the last one a moment ago, the
+        // database refuses it ('out_of_stock') and another treat is picked from the stock as it is then
+        for (let tries = 0; ; tries++) {
+          menuReadAt = 0; // the stock as it is right now, so nobody wins a treat that has run out
+          await freshMenu();
+          const onWheel = wheelPrizes(); // this week's treats that are in stock
+          if (!onWheel.length || tries === 5) throw new Fail(503, "The treat wheel has no prizes right now. Please ask our staff.");
+          const saved = await db().from("orders").update({ prize: onWheel[randomInt(onWheel.length)] }).eq("id", id).is("prize", null);
+          if (saved.error?.message === "out_of_stock") continue;
+          must(saved, "save prize");
+          menuReadAt = 0; // stock went down: the next menu read shows it
+          break;
+        }
         order = await findOrder(mine, "read order");
       }
       return { order: publicOrder(order) };

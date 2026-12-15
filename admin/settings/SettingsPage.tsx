@@ -7,8 +7,9 @@ import { SectionCard } from "../components/SectionCard";
 import { AdminButton } from "../components/AdminButton";
 import { FormField, ModalSection, formInputClass, formTwoColumnClass } from "../components/AdminModal";
 import { useAdminToast } from "../components/useAdminToast";
+import { ToggleSwitch } from "../components/ToggleSwitch";
 import { PageHeaderActions } from "../layout/PageHeaderActions";
-import { problemMessage } from "../supabase/adminSupabaseRequests";
+import { adminRead, adminSave, needAdminSupabase, problemMessage } from "../supabase/adminSupabaseRequests";
 import { isOwner, useStaffMember } from "../supabase/useAdminSession";
 import { useSupabaseData } from "../supabase/useSupabaseData";
 import { readSettings, saveCafeDetails, saveKitchenPin, saveStickerNote, type SettingsData } from "./useSettingsData";
@@ -28,6 +29,51 @@ export function StickerNotePreview({ note }: { note: string }) {
         </section>
       ))}
     </div>
+  );
+}
+
+/* Website ordering, from Supabase (cafe_settings.web_ordering, 027_qr-ordering.sql).
+   On: anyone can order on the website. Off: the website shows the menu and order history only, and orders come from the
+   QR stickers on the tables (each carries its table's code). Only the owner can switch it; the site follows within 30 seconds. */
+async function readWebOrdering() {
+  const row = await adminRead(needAdminSupabase().from("cafe_settings").select("web_ordering").maybeSingle());
+  return (row as { web_ordering?: boolean } | null)?.web_ordering !== false;
+}
+async function saveWebOrdering(isOn: boolean) {
+  await adminSave(needAdminSupabase().from("cafe_settings").update({ web_ordering: isOn }).eq("id", true).select("id"), { mustChangeRows: true });
+}
+
+function WebOrderingCard({ showToast }: { showToast: ReturnType<typeof useAdminToast>["showToast"] }) {
+  const { state, reload } = useSupabaseData(readWebOrdering);
+  const canSwitch = isOwner(useStaffMember());
+  const [isSaving, setIsSaving] = useState(false);
+  async function change(isOn: boolean) {
+    setIsSaving(true);
+    try {
+      await saveWebOrdering(isOn);
+      await reload();
+      showToast(isOn ? "Website ordering is on" : "Website ordering is off. Orders come from the table QR codes.");
+    } catch (problem) {
+      showToast(problemMessage(problem), "error");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+  const isOn = state.status === "ready" && state.data;
+  const subtitle = state.status === "loading" ? "Loading…"
+    : state.status === "problem" ? `We couldn't load this. ${state.message}`
+    : isOn ? "On: anyone can order on the website and choose a table. Print the new QR stickers (Tables page) before you turn it off."
+    : "Off: the website shows the menu and order history. Customers order by scanning the QR on their table.";
+  return (
+    <SectionCard
+      title="Website ordering"
+      subtitle={`${subtitle}${canSwitch ? "" : " Only the owner can switch this."}`}
+      tools={state.status === "ready" && (
+        <ToggleSwitch isOn={state.data} label="Website ordering" onText="On" offText="Off" isDisabled={!canSwitch || isSaving} onChange={(next) => void change(next)} />
+      )}
+    >
+      {null}
+    </SectionCard>
   );
 }
 
@@ -106,6 +152,8 @@ function SettingsForm({ saved, reload }: { saved: SettingsData; reload: () => Pr
   return (
     <>
       <PageHeaderActions>{saveButton}</PageHeaderActions>
+
+      <WebOrderingCard showToast={showToast} />
 
       <SectionCard title="Cafe settings" subtitle={canEdit ? "Only the owner can change these." : "Only the owner can change these. You can see them."}>
         <form id="settings-form" className={styles["settings-form"]} noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
