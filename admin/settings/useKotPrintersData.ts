@@ -1,0 +1,54 @@
+/* Real data for Settings > Kitchen printers (kot_printers and cafe_settings.kot_printing_on, 035_kot-printers.sql).
+   The browser can't reach a printer itself: the print helper in the café prints, and writes here how each printer is doing.
+   Only the owner changes the printers; the database checks that too. */
+import { AdminRequestError, adminRead, adminSave, explainSupabaseError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
+
+export type PaperWidth = 58 | 80;
+export type PrinterDetails = { name: string; ip: string; port: number; paperWidth: PaperWidth };
+export type KotPrinter = PrinterDetails & {
+  id: string; isOn: boolean; lastPrintedAt: number | null; problem: string; isTesting: boolean;
+};
+export type KotPrintersData = { isPrintingOn: boolean; isHelperRunning: boolean; printers: KotPrinter[] };
+
+type PrinterRow = {
+  id: string; name: string; ip: string; port: number; paper_width: PaperWidth; is_on: boolean;
+  last_printed_at: string | null; problem: string | null; test_requested_at: string | null;
+};
+
+export async function readKotPrinters(): Promise<KotPrintersData> {
+  const supabase = needAdminSupabase();
+  const { data, error } = await supabase.from("kot_printers").select("*").order("created_at");
+  if (error) throw new AdminRequestError(/kot_printers/.test(error.message) ? "Run supabase/migrations/035_kot-printers.sql in the Supabase SQL Editor first." : explainSupabaseError(error));
+  const [settings, isHelperRunning] = await Promise.all([
+    adminRead(supabase.from("cafe_settings").select("kot_printing_on").maybeSingle()),
+    adminRead(supabase.rpc("kot_helper_is_running")),
+  ]);
+  return {
+    isPrintingOn: (settings as { kot_printing_on: boolean } | null)?.kot_printing_on !== false,
+    isHelperRunning: isHelperRunning === true,
+    printers: (data as PrinterRow[]).map((row) => ({
+      id: row.id, name: row.name, ip: row.ip, port: row.port, paperWidth: row.paper_width, isOn: row.is_on,
+      lastPrintedAt: row.last_printed_at ? Date.parse(row.last_printed_at) : null, problem: row.problem ?? "", isTesting: Boolean(row.test_requested_at),
+    })),
+  };
+}
+
+const PROBLEMS = { "23505": "Another printer already has this IP address and port." };
+const toRow = (printer: PrinterDetails) => ({ name: printer.name, ip: printer.ip, port: printer.port, paper_width: printer.paperWidth });
+const printers = () => needAdminSupabase().from("kot_printers");
+
+export const addPrinter = (printer: PrinterDetails) => adminSave(printers().insert(toRow(printer)).select("id"), { mustChangeRows: true, messages: PROBLEMS });
+export const updatePrinter = (id: string, printer: PrinterDetails) => adminSave(printers().update(toRow(printer)).eq("id", id).select("id"), { mustChangeRows: true, messages: PROBLEMS });
+export const switchPrinter = (id: string, isOn: boolean) => adminSave(printers().update({ is_on: isOn }).eq("id", id).select("id"), { mustChangeRows: true });
+export const removePrinter = (id: string) => adminSave(printers().delete().eq("id", id).select("id"), { mustChangeRows: true });
+export const testPrinter = (id: string) => adminSave(needAdminSupabase().rpc("request_kot_test", { p_printer_id: id }));
+export const switchKotPrinting = (isOn: boolean) =>
+  adminSave(needAdminSupabase().from("cafe_settings").update({ kot_printing_on: isOn }).eq("id", true).select("id"), { mustChangeRows: true });
+
+/* an address inside the café's own network: the same rule as the database */
+export function isPrinterIp(ip: string) {
+  const parts = ip.split(".");
+  if (parts.length !== 4 || parts.some((part) => !/^(0|[1-9]\d{0,2})$/.test(part) || Number(part) > 255)) return false;
+  const [first, second] = parts.map(Number);
+  return first === 10 || (first === 192 && second === 168) || (first === 172 && second >= 16 && second <= 31);
+}

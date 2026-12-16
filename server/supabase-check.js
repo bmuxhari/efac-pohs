@@ -77,4 +77,8 @@ else fail(`The QR sticker text isn't set up yet (${noteError?.message || noteCol
 const { error: areaError } = await supabase.from("cafe_settings").select("ordering_area_on, ordering_area_lat, ordering_area_lng, ordering_area_meters").limit(1);
 if (!areaError) console.log("  ✓ ordering area: ready");
 else fail(`The ordering area isn't set up yet (${areaError.message}). Run supabase/migrations/034_ordering-area.sql in the Supabase SQL Editor.`);
+// Kitchen printers set up in the admin (035_kot-printers.sql): reads only
+const { data: printers, error: printersError } = await supabase.from("kot_printers").select("name, ip, port, is_on");
+if (!printersError) console.log(`  ✓ kitchen printers: ready (${printers.filter((p) => p.is_on).length} on)`);
+else fail(`Kitchen printers aren't set up yet (${printersError.message}). Run supabase/migrations/035_kot-printers.sql in the Supabase SQL Editor.`);
 console.log("\n  All good.\n");

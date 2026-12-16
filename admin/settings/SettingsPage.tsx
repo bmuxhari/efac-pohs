@@ -14,6 +14,7 @@ import { isOwner, useStaffMember } from "../supabase/useAdminSession";
 import { useSupabaseData } from "../supabase/useSupabaseData";
 import { readSettings, saveCafeDetails, saveGstNumber, saveKitchenPin, saveStickerNote, type SettingsData } from "./useSettingsData";
 import { DEFAULT_STICKER_NOTE, STICKER_NOTE_MAX, parseStickerNote } from "../tables/tableStickerNote";
+import { KotPrintersCard } from "./KotPrintersCard";
 import { OrderingAreaCard } from "./OrderingAreaCard";
 import styles from "./SettingsPage.module.css";
 
@@ -160,6 +161,7 @@ function SettingsForm({ saved, reload }: { saved: SettingsData; reload: () => Pr
 
       <WebOrderingCard showToast={showToast} />
       <OrderingAreaCard showToast={showToast} />
+      <KotPrintersCard showToast={showToast} />
 
       <SectionCard title="Cafe settings" subtitle={canEdit ? "Only the owner can change these." : "Only the owner can change these. You can see them."}>
         <form id="settings-form" className={styles["settings-form"]} noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>

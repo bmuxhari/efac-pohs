@@ -61,10 +61,19 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
   const demoLogin = !whatsapp;
   const pin = env.KITCHEN_PIN || (allowDemo ? "1234" : "");
   if (!hasSupabase()) console.warn("[kaapi] SUPABASE_URL and SUPABASE_SECRET_KEY are missing from .env, so logins and orders won't work.");
-  // Kitchen tickets (KOT). This server prints them only when KOT_PRINTER_IP is set (a computer in the café).
-  // On Vercel the print helper in the café prints them: KOT_PRINTING=on there shows the kitchen whether each ticket has printed.
+  // Kitchen tickets (KOT). This server prints them only when KOT_PRINTER_IP is set (a computer in the café); otherwise the
+  // print helper in the café does. The printers themselves are in the admin (Settings > Kitchen printers).
   const kot = clockOnly ? { prints: false, nudge() {}, health: () => ({ ok: true }) } : createKitchenKotPrinter(env);
-  const kotOn = kot.prints || env.KOT_PRINTING === "on";
+  /* does the café print KOTs? Then the kitchen screen shows whether each ticket has printed. From the admin's printers
+     (035_kot-printers.sql), read again every 30 seconds; before 035 has been run, KOT_PRINTING or KOT_PRINTER_IP in .env says */
+  let kotState = { at: 0, on: kot.prints || env.KOT_PRINTING === "on" };
+  async function isKotOn() {
+    if (Date.now() - kotState.at < 30_000) return kotState.on;
+    const [printers, settings] = await Promise.all([db().from("kot_printers").select("id").eq("is_on", true).limit(1), db().from("cafe_settings").select("*").maybeSingle()]);
+    const on = !printers.error && !settings.error ? printers.data.length > 0 && settings.data?.kot_printing_on !== false : kotState.on;
+    kotState = { at: Date.now(), on };
+    return on;
+  }
 
   /* ---------- storage: Supabase ---------- */
   function db() {
@@ -585,6 +594,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     "GET /api/kitchen": async (req) => {
       await needPin(req);
       await advanceOrders();
+      const kotOn = await isKotOn();
       // with KOT printing, each order also says whether its ticket has printed (007_kot-printing.sql, 008_live-server.sql)
       const orders = must(await db().from("orders").select(ORDER_COLUMNS + (kotOn ? ", kot_printed_at, kot_requested_at" : ""))
         .not("placed_at", "is", null).neq("status", "cancelled") // a cancelled order leaves the kitchen (014_order-cancel.sql)
@@ -600,7 +610,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     "POST /api/kitchen-kot": async (req, body) => { // "Reprint KOT" on the kitchen screen: back in the print queue
       await needPin(req);
       const id = String(body.id || "");
-      if (!kotOn) throw new Fail(400, "KOT printing isn't set up on the server.");
+      if (!(await isKotOn())) throw new Fail(400, "KOT printing is off, or no printer is switched on (admin, Settings).");
       const again = UUID.test(id) ? must(await db().from("orders")
         .update({ kot_printed_at: null, kot_reprint: true, kot_requested_at: new Date().toISOString() })
         .eq("id", id).not("placed_at", "is", null).neq("status", "cancelled").select("id"), "reprint KOT") : [];

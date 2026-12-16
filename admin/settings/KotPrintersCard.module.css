@@ -1,0 +1,8 @@
+.helper-warning { display: flex; align-items: flex-start; gap: var(--space-8); margin-bottom: var(--space-16); padding: var(--space-12) var(--space-16); border-radius: 14px; background: var(--admin-orange-pale); color: #6b3c12; font-size: var(--text-body-size); }
+.helper-warning svg { width: 20px; height: 20px; flex: none; }
+.helper-warning code { white-space: nowrap; font-weight: var(--weight-semibold); }
+.printer-name { display: grid; min-width: 0; }
+.printer-name small { font-size: var(--text-body-size); color: var(--admin-text-muted); }
+.printer-name small.printer-problem { max-width: 44ch; color: var(--admin-red); }
+.add-row { display: flex; justify-content: flex-end; margin-top: var(--space-16); }
+@media (max-width: 720px) { .add-row > * { flex: 1; } }

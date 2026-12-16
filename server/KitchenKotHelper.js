@@ -1,7 +1,8 @@
 /* npm run kot-helper: the KOT print helper. Run it on any computer inside the café that stays on while
-   the café is open, on the same network as the kitchen printer. It prints the ticket for every order placed
+   the café is open, on the same network as the kitchen printers. It prints the ticket for every order placed
    on the live site (Vercel), within a few seconds, and keeps running until the window is closed.
-   It needs in .env: SUPABASE_URL, SUPABASE_SECRET_KEY and KOT_PRINTER_IP (see .env.example).
+   It needs in .env: SUPABASE_URL and SUPABASE_SECRET_KEY (see .env.example). The printers are added in the admin
+   (Settings > Kitchen printers, 035_kot-printers.sql); a change there reaches this helper within a few seconds.
    If this computer is off, ordering still works; the tickets print once it is back on. */
 import { existsSync } from "node:fs";
 import { createApi } from "./api.js";
@@ -10,7 +11,7 @@ import { hasSupabase } from "./supabase-client.js";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
-const missing = ["SUPABASE_URL", "SUPABASE_SECRET_KEY", "KOT_PRINTER_IP"].filter((k) => !process.env[k]);
+const missing = ["SUPABASE_URL", "SUPABASE_SECRET_KEY"].filter((k) => !process.env[k]);
 if (missing.length || !hasSupabase()) {
   console.error(`\n  The print helper can't start: add ${missing.join(", ") || "the Supabase keys"} to .env (see .env.example).\n`);
   process.exit(1);
