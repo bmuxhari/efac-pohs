@@ -9,7 +9,6 @@ export function metersBetween(a, b) {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
   return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
-const far = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} meters` : `${(m / 1000).toFixed(1)} km`);
 
 /* settings: the cafe_settings row. at: { lat, lng, accuracy } from the customer's phone.
    null when they may order, otherwise { code, message }; the page (ordering-area.js) goes by the code. */
@@ -22,5 +21,5 @@ export function orderingAreaProblem(settings, at) {
   const radius = settings.ordering_area_meters, away = metersBetween({ lat: settings.ordering_area_lat, lng: settings.ordering_area_lng }, { lat, lng });
   if (away - Math.min(accuracy, EXTRA) <= radius) return null;
   if (away - accuracy <= radius) return { code: "area_weak", message: "Your phone's location isn't exact enough to tell if you're at the café." };
-  return { code: "area_too_far", message: `You're about ${far(away)} from the café. You can order within ${far(radius)} of it.` };
+  return { code: "area_too_far", message: "Looks like you're away! Table ordering is only available while you're inside the cafe. Come on in, grab a seat, and try again. We'd love to serve you!" };
 }

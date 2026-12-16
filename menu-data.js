@@ -261,10 +261,13 @@ const savedWebOrdering = () => { try { return localStorage.getItem("kaapi-web-or
 export let WEB_ORDERING = savedWebOrdering();
 export const tablePass = () => { try { const p = JSON.parse(sessionStorage.getItem("kaapi-table-pass")); return p && isTable(p.table) && typeof p.key === "string" && p.key ? p : null; } catch { return null; } };
 export const saveTablePass = (pass) => { try { if (pass) sessionStorage.setItem("kaapi-table-pass", JSON.stringify(pass)); else sessionStorage.removeItem("kaapi-table-pass"); } catch {} };
-/* this visitor can order: website ordering is on, or they came from a table's QR in this tab */
-export const canOrderHere = () => WEB_ORDERING || Boolean(tablePass());
+/* this visitor was found to be away from the café (ordering area, below): they see the menu but can't order. Kept until this tab is closed */
+export const isAway = () => { try { return sessionStorage.getItem("kaapi-away") === "1"; } catch { return false; } };
+export const setAway = (away) => { try { if (away) sessionStorage.setItem("kaapi-away", "1"); else sessionStorage.removeItem("kaapi-away"); } catch {} };
+/* this visitor can order: website ordering is on, or they came from a table's QR in this tab; and they aren't away */
+export const canOrderHere = () => (WEB_ORDERING || Boolean(tablePass())) && !isAway();
 /* Ordering only near the café (admin > Settings > Ordering area, 034_ordering-area.sql): the page asks for the customer's
-   location, and the server checks it on every order */
+   location, and the server checks it: at log in or a QR scan, then on an order once the last check is over an hour old */
 export let ORDERING_AREA_ON = false;
 /* Orders move on only when staff move them (admin panel or kitchen screen), never by the clock */
 /* what the order's notifications say: the dish names, like a delivery app */
@@ -410,6 +413,7 @@ export function applyMenu(menu) {
   WHEEL_IS_ON = menu.rules.wheelIsOn !== false;
   WEB_ORDERING = menu.rules.webOrdering !== false;
   ORDERING_AREA_ON = menu.rules.orderingArea === true;
+  if (!ORDERING_AREA_ON) setAway(false);
   CHARGES_ON = menu.rules.chargesOn !== false;
   try { localStorage.setItem("kaapi-web-ordering", WEB_ORDERING ? "on" : "off"); } catch {}
   OFFERS = menu.offers || [];
@@ -431,3 +435,15 @@ export const getCart = () => {
   } catch { return {}; }
 };
 export const saveCart = (cart) => { try { localStorage.setItem("kaapi-cart", JSON.stringify(cart)); } catch {} };
+/* Whose cart it is, for a phone or computer more than one customer uses (the last 4 digits of their number).
+   Items added before logging in belong to nobody yet, so whoever logs in keeps them.
+   claimCart: this customer is logged in; another customer's cart is emptied. emptyCart: they logged out. */
+const CART_OWNER = "kaapi-cart-owner";
+export function claimCart(phone) {
+  try {
+    const me = String(phone).slice(-4), owner = localStorage.getItem(CART_OWNER);
+    if (owner && owner !== me) saveCart({});
+    localStorage.setItem(CART_OWNER, me);
+  } catch {}
+}
+export function emptyCart() { saveCart({}); try { localStorage.removeItem(CART_OWNER); } catch {} }

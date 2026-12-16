@@ -1,8 +1,11 @@
-/* The location pop-up (admin > Settings > Ordering area): asks the customer to share their location at log in and when they
-   order, and explains what to do when it's blocked, can't be found or is too far away. The server does the checking
-   (server/ordering-area.js). */
+/* The location pop-up (admin > Settings > Ordering area): asks customers to share their location when they log in or scan a
+   table's QR, and again on an order once the last check is over an hour old. The server decides whether they're at the café
+   (POST /api/ordering-area, server/ordering-area.js) and remembers a yes for an hour. Away from the café the page shows the
+   menu to look at, with no Add buttons (isAway in menu-data.js). */
 import "./ordering-area.css";
 import { readPosition, positionPermission } from "./customer-position.js";
+
+export const AWAY = { title: "Looks like you're away!", text: "Table ordering is only available while you're inside the cafe. Come on in, grab a seat, and try again. We'd love to serve you!" };
 
 const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
 const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -17,39 +20,53 @@ const SCREENS = {
   checking: () => ({ title: "Checking your location", text: "This takes a few seconds. If your browser asks, choose <b>Allow</b>." }),
   blocked: () => ({ title: "Location is blocked", text: "We need your location to take your order. To turn it on:", steps: blockedSteps(), go: "Try again" }),
   area_weak: (message) => ({ title: "We can't find you exactly", text: message || "We couldn't get your location.", steps: weakSteps(), go: "Try again" }),
-  area_too_far: (message) => ({ title: "You're too far from the café", text: `${message} If you're at the café now, try again or ask our staff.`, go: "Check again" }),
+  area_too_far: () => ({ ...AWAY, go: "Check again", later: "See the menu" }),
+  trouble: (message) => ({ title: "We couldn't check your location", text: message, go: "Try again" }),
 };
 
-/* Opens the pop-up and resolves to the phone's location, or null if the customer closes it.
-   screen: "checking" reads the location straight away; any other waits for the button. */
-function openPopUp(screen, message) {
+/* What a check comes to: { left } = at the café, good for that many milliseconds; { away: true } = not there;
+   {} = not known (the customer closed the pop-up, or the location couldn't be read). send(location) asks the server. */
+async function ask(send) {
+  const { left } = await send(await readPosition());
+  return { left };
+}
+
+/* The pop-up, from asking for the location to the answer. It opens on the right step for this browser. */
+export async function checkArea(send) {
+  const permission = await positionPermission();
+  const first = permission === "granted" ? "checking" : permission === "denied" ? "blocked" : "ask";
   return new Promise((done) => {
     document.querySelector(".area")?.close();
     const box = document.createElement("dialog");
     box.className = "area";
     box.setAttribute("aria-labelledby", "areaTitle");
     box.tabIndex = -1;
-    let over = false;
-    const finish = (at) => {
+    let over = false, sofar = {};
+    const finish = (result) => {
       if (over) return;
       over = true;
       removeEventListener("popstate", leave);
       box.close(); box.remove();
-      done(at);
+      done(result);
     };
-    const leave = () => finish(null);
-    const show = (name, words) => {
-      const { title, text, steps, go } = SCREENS[name](words);
+    const leave = () => finish(sofar);
+    const show = (name, message) => {
+      const { title, text, steps, go, later = name === "checking" ? "Cancel" : "Not now" } = SCREENS[name](message);
       box.innerHTML = `<span class="area__icon${name === "checking" ? " area__icon--busy" : ""}">${PIN}</span>
         <div aria-live="polite"><h2 id="areaTitle">${title}</h2><p>${text}</p></div>
         ${steps ? `<ol>${steps.map((s) => `<li>${s}</li>`).join("")}</ol>` : ""}
-        <div class="area__btns">${go ? `<button class="btn btn--orange" type="button" data-go>${go}</button>` : ""}<button class="area__later" type="button" data-later>${name === "checking" ? "Cancel" : "Not now"}</button></div>`;
+        <div class="area__btns">${go ? `<button class="btn btn--orange" type="button" data-go>${go}</button>` : ""}<button class="area__later" type="button" data-later>${later}</button></div>`;
       box.focus({ preventScroll: true });
     };
     const look = async () => {
       show("checking");
-      try { finish(await readPosition()); }
-      catch (e) { if (!over) show(e.code === 1 ? "blocked" : "area_weak"); }
+      try { finish(await ask(send)); } catch (e) {
+        if (over) return;
+        if (e.status === 401) return finish({}); // their login has run out: the page is on its way to the login
+        sofar = e.code === "area_too_far" ? { away: true } : {};
+        // a number is the browser's own answer: 1 = not allowed, the others = not found
+        show(e.code === 1 ? "blocked" : typeof e.code === "number" ? "area_weak" : SCREENS[e.code] ? e.code : "trouble", e.message);
+      }
     };
     box.addEventListener("click", (e) => {
       if (e.target.closest("[data-go]")) look();
@@ -59,21 +76,13 @@ function openPopUp(screen, message) {
     addEventListener("popstate", leave);
     document.body.append(box);
     box.showModal();
-    if (screen === "checking") look(); else show(screen, message);
+    if (first === "checking") look(); else show(first);
   });
 }
 
-/* at log in, and when a table's QR is scanned: ask, unless this browser already allows it */
-export async function askForLocation() {
-  const permission = await positionPermission();
-  if (permission !== "granted") await openPopUp(permission === "denied" ? "blocked" : "ask");
-}
-
-/* for an order: the location right now, or null if the customer gives up.
-   problem: the server's answer to the last try, if it said no */
-export async function locationForOrder(problem) {
-  if (SCREENS[problem?.code]) return openPopUp(problem.code, problem.message);
-  const permission = await positionPermission();
-  return openPopUp(permission === "granted" ? "checking" : permission === "denied" ? "blocked" : "ask");
+/* the same without the pop-up, when the page opens: only if this browser already allows the location */
+export async function checkAreaQuietly(send) {
+  if ((await positionPermission()) !== "granted") return {};
+  try { return await ask(send); } catch (e) { return e.code === "area_too_far" ? { away: true } : {}; }
 }
 export const isAreaProblem = (e) => /^area_/.test(e?.code || "");

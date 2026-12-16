@@ -1,7 +1,7 @@
 /* Kaapi ordering API. Plain Node, no framework. See .env.example for the keys.
    Customers, login sessions, orders, the menu and the cafe's rules are kept in Supabase (supabase/migrations).
    Login codes stay in memory. */
-import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { keysFrom, makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
@@ -13,6 +13,7 @@ import { orderingAreaProblem } from "./ordering-area.js";
 
 const MIN = 60_000, DAY = 24 * 60 * MIN;
 const MENU_LIFE = 30_000; // a menu change in Supabase reaches the site within 30 seconds
+const AREA_PASS_LIFE = 60 * MIN; // at the café: no new location check for this long
 const OTP_LIFE = 5 * MIN, RESEND_WAIT = 30_000, SESSION_LIFE = 30 * DAY;
 const FLOW = ["placed", "preparing", "ready", "served"];
 /* midnight at the café (India, UTC+5:30), whatever time zone the server runs in (Vercel runs in UTC) */
@@ -296,10 +297,20 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     if (!row || !same(row.qr_key, key)) throw new Fail(403, "This QR code isn't working any more. Please scan the QR code on your table, or ask our staff.");
   }
 
-  /* Ordering only near the café (admin > Settings > Ordering area, 034_ordering-area.sql). Read fresh for every order, so
-     a change in Settings counts at once. The customer's location is checked here and not kept. */
-  async function checkOrderingArea(location) {
-    const settings = must(await db().from("cafe_settings").select("*").maybeSingle(), "read ordering area");
+  /* Ordering only near the café (admin > Settings > Ordering area, 034_ordering-area.sql). The setting is read fresh each
+     time, so a change counts at once. The customer's location is checked here and not kept: a customer who is at the café
+     gets a pass for AREA_PASS_LIFE, and orders without being asked again until it runs out. The pass is a cookie only this
+     server can make, for this login and this area: moving the area or logging in again asks for the location again. */
+  const readArea = async () => must(await db().from("cafe_settings").select("*").maybeSingle(), "read ordering area");
+  const areaSeal = (until, req, s) => createHmac("sha256", env.SUPABASE_SECRET_KEY)
+    .update(["ordering-area", until, cookieToken(req), s.ordering_area_lat, s.ordering_area_lng, s.ordering_area_meters].join("|")).digest("hex");
+  const areaCookie = (req) => /(?:^|;\s*)kaapi_area=(\d{13})\.([a-f0-9]{64})/.exec(req.headers.cookie || "");
+  // how many milliseconds this customer's pass still has (0 = none)
+  function areaPassLeft(req, settings) {
+    const [, until, seal] = areaCookie(req) || [], left = Number(until) - Date.now();
+    return until && left > 0 && cookieToken(req) && same(seal, areaSeal(until, req, settings)) ? left : 0;
+  }
+  function needInside(settings, location) {
     const problem = orderingAreaProblem(settings, location);
     if (problem) throw new Fail(403, problem.message, problem.code);
   }
@@ -474,7 +485,23 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       return { ok: true };
     },
 
-    "GET /api/me": async (req) => { const u = await currentUser(req); return { user: u ? publicUser(u) : null }; },
+    // areaLeft: how long this customer can still order before their location is checked again (milliseconds)
+    "GET /api/me": async (req) => {
+      const u = await currentUser(req);
+      return { user: u ? publicUser(u) : null, areaLeft: u && areaCookie(req) ? areaPassLeft(req, (await readArea()) || {}) : 0 };
+    },
+
+    /* is this customer at the café? If so they can order for the next hour */
+    "POST /api/ordering-area": async (req, body, res) => {
+      const u = await needUser(req);
+      limit("area" + u.phone, 40, 10 * MIN, "Too many tries. Please wait a few minutes.");
+      const area = await readArea();
+      if (!area?.ordering_area_on) return { left: AREA_PASS_LIFE }; // switched off a moment ago
+      needInside(area, body.location);
+      const until = Date.now() + AREA_PASS_LIFE, secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+      res.setHeader("Set-Cookie", `kaapi_area=${until}.${areaSeal(until, req, area)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${AREA_PASS_LIFE / 1000}${secure}`);
+      return { left: AREA_PASS_LIFE };
+    },
 
     "POST /api/otp": async (req, body) => {
       const name = String(body.name || "").trim().slice(0, 40), phone = readPhone(body.phone);
@@ -554,7 +581,8 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
         if (!m || !Number.isInteger(qty) || qty < 1 || qty > 20 || qty > dishes) throw new Fail(400, "Something in your order has changed. Please check it again.");
         return { id: m.id, name: m.name, price: priceNow(m), qty }; // priceNow: today's special may have money off
       });
-      await checkOrderingArea(body.location);
+      const area = await readArea();
+      if (area?.ordering_area_on && !areaPassLeft(req, area)) needInside(area, body.location); // no pass, or it has run out
       limit("order" + u.phone, 20, 60 * MIN, "Too many orders. Please wait a while.");
       const orderId = await placeOrder(u, table, items, key, body.service !== false);
       if (items.some((i) => findItem(i.id.split("~").pop())?.stockLeft !== undefined)) menuReadAt = 0; // stock went down: the next menu read shows it

@@ -2,8 +2,8 @@ import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton, smooth } from "./header.js";
 import { openTodaysSpecial, TODAYS_SPECIAL } from "./todays-special.js";
-import { askForLocation, locationForOrder, isAreaProblem } from "./ordering-area.js";
-import { photoSrc, MENU, menuNow, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, GOOGLE_REVIEW_URL, OFFERS, REWARD_TIERS, SPIN_MIN_ORDER, WHEEL_IS_ON, wheelPrizes, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, WEEKEND_OFFERS, offersOn, isFreeDrink, isFreeDessert, WEB_ORDERING, tablePass, saveTablePass, canOrderHere, ORDERING_AREA_ON, CHARGES, CHARGES_ON, CAFE } from "./menu-data.js";
+import { AWAY, checkArea, checkAreaQuietly, isAreaProblem } from "./ordering-area.js";
+import { photoSrc, MENU, menuNow, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, GOOGLE_REVIEW_URL, OFFERS, REWARD_TIERS, SPIN_MIN_ORDER, WHEEL_IS_ON, wheelPrizes, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart, claimCart, emptyCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, WEEKEND_OFFERS, offersOn, isFreeDrink, isFreeDessert, WEB_ORDERING, tablePass, saveTablePass, canOrderHere, isAway, setAway, ORDERING_AREA_ON, CHARGES, CHARGES_ON, CAFE } from "./menu-data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -323,7 +323,7 @@ const views = {
     // website ordering off and no table QR scanned in this tab: the menu to look at, with no Add buttons
     const ordering = canOrderHere();
     return `${trackBar()}
-      <section class="mhead"><div class="mhead__top"><div><h1>${ordering ? `Table ${state.table}` : "Our menu"}</h1><p>Everything is eggless, and our breads are baked in house.</p>${!ordering ? '<p class="menu-scan-qr-note">To order, please scan the QR code on your table.</p>' : ""}</div>${ordering && WEB_ORDERING ? `<button class="mhead__change" data-act="tables"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" /></svg>Change table</button>` : ""}</div><div class="mhead__grid" aria-label="Loyalty points and offers">${loyaltyCards()}${offersPanel()}</div></section>
+      <section class="mhead"><div class="mhead__top"><div><h1>${ordering ? `Table ${state.table}` : "Our menu"}</h1><p>Everything is eggless, and our breads are baked in house.</p>${ordering ? "" : isAway() ? `<div class="menu-away-note" role="status"><h2>${AWAY.title}</h2><p>${AWAY.text}</p><button class="btn btn--sm btn--cream" data-act="here">I'm at the cafe now</button></div>` : '<p class="menu-scan-qr-note">To order, please scan the QR code on your table.</p>'}</div>${ordering && WEB_ORDERING ? `<button class="mhead__change" data-act="tables"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" /></svg>Change table</button>` : ""}</div><div class="mhead__grid" aria-label="Loyalty points and offers">${loyaltyCards()}${offersPanel()}</div></section>
       <div class="menu">
         <button class="catbtn" id="catbtn" data-act="cats" aria-expanded="false" aria-controls="catnav"><span>Categories</span><b id="catNow"></b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg></button>
         <div class="catbox" id="catbox"><nav class="catnav${today ? " catnav--today" : ""}" id="catnav" aria-label="Menu categories">${parts.map(([id, l, photo]) => `<a href="#cat-${id}" data-jump="cat-${id}"><img src="${photoSrc(`menu/${photo}.jpg`)}" alt="" /><span>${l}</span></a>`).join("")}</nav></div>
@@ -493,7 +493,7 @@ document.addEventListener("input", (e) => { if (e.target.id === "find") findItem
 function go(view, push = true) {
   // website ordering off: no choosing a table (the QR sets it), and without a QR in this tab, no cart either
   const viewOnly = !canOrderHere(), firstView = viewOnly || !WEB_ORDERING ? "menu" : "tables";
-  if (view === "tables" && !WEB_ORDERING) view = "menu";
+  if (view === "tables" && (!WEB_ORDERING || viewOnly)) view = "menu";
   if (view === "cart" && viewOnly) view = "menu";
   if (!["login", "cart"].includes(view) && !state.user && !(viewOnly && view === "menu")) { state.next = ["profile", "tables", "status"].includes(view) ? view : ""; view = "login"; }
   if (view === "login" && state.user) view = firstView;
@@ -535,7 +535,7 @@ function earnLine(t) {
   return [earn, waiting].filter(Boolean).join(". ");
 }
 function renderBill() {
-  if (!canOrderHere()) { $("#bill").innerHTML = "<h2>Ordering</h2><p>To order, please scan the QR code on your table.</p>"; return; }
+  if (!canOrderHere()) { $("#bill").innerHTML = `<h2>Ordering</h2><p>${isAway() ? "Table ordering is only available while you're inside the cafe." : "To order, please scan the QR code on your table."}</p>`; return; }
   const t = totals(), meter = spendMeter(t); // once for both: the bill and the phone's bottom bar
   $("#bill").innerHTML = `<h2>Your order</h2>${t.count
     ? `${itemRows(t.items)}<hr />${billRows(t)}
@@ -615,11 +615,13 @@ document.addEventListener("submit", (e) => {
   if (e.target.id === "otpForm") busy(btn, async () => {
     state.user = (await call("verify", { phone: state.login.phone, code: $("#code").value.trim() })).user;
     state.login = null;
+    claimCart(state.user.phone); state.cart = getCart(); orderKey = ""; // not the last customer's items, on a shared phone
     await loadOrders();
     listenForPush();
+    setAway(false); areaUntil = 0; // checked again below, for this log in
     const next = state.next, cameForDish = state.dish || state.cat; state.next = "";
     go(next || (state.table ? "menu" : "tables"));
-    if (ORDERING_AREA_ON) await askForLocation(); // every log in, unless this browser already allows it
+    if (ORDERING_AREA_ON) await checkPlace(); // every log in
     if (!cameForDish) showSpecial(true); // every log in, unless they just came from it to a dish
   });
 });
@@ -702,22 +704,35 @@ document.addEventListener("visibilitychange", tellAway);
 addEventListener("pagehide", tellAway);
 /* the menu and its stock as they are now (kept as they were if it can't be read) */
 const freshStock = () => api("menu").then((answer) => applyMenu(answer.menu)).catch(() => {});
+/* Ordering only near the café: is this customer there? The server's yes lasts an hour (areaUntil); until then they order
+   without being asked. Away, the page turns into the menu to look at. quiet: no pop-up. Resolves to true when they can order. */
+let areaUntil = 0;
+async function checkPlace(quiet = false) {
+  const { left, away = false } = await (quiet ? checkAreaQuietly : checkArea)((location) => call("ordering-area", { location }));
+  if (left) areaUntil = Date.now() + left;
+  if ((left || away) && away !== isAway()) {
+    setAway(away);
+    if (!away) readTable();
+    if (["menu", "cart", "tables"].includes(state.view)) go(away || state.table ? "menu" : "tables", false);
+    else render();
+  }
+  return Boolean(left);
+}
 async function place() {
   readyAlerts();
   orderKey ||= crypto.getRandomValues(new Uint32Array(4)).join("-");
-  let done, spot; // spot: where the customer is now
-  if (ORDERING_AREA_ON && !(spot = await locationForOrder())) return; // ordering only near the café: no location, no order
+  if (ORDERING_AREA_ON && Date.now() > areaUntil - 5_000 && !(await checkPlace())) return; // not checked in the last hour: the cart stays as it is
+  let done;
   const pass = tablePass(), tableKey = pass?.table === state.table ? pass.key : undefined; // the code from the table's QR
-  const send = () => call("orders", { table: state.table, tableKey, items: lines().map(({ id, qty }) => ({ id, qty })), service: state.service, key: orderKey, location: spot });
+  const send = () => call("orders", { table: state.table, tableKey, items: lines().map(({ id, qty }) => ({ id, qty })), service: state.service, key: orderKey });
   try {
-    while (!done) {
-      try { done = await send(); } catch (e) {
-        if (!isAreaProblem(e)) throw e;
-        if (!(spot = await locationForOrder(e))) return; // too far or not found: they can check again, and the cart stays as it is
-      }
+    try { done = await send(); } catch (e) {
+      if (!isAreaProblem(e)) throw e;
+      if (!(await checkPlace())) return; // the server wants a new check: the hour ran out, or the area was changed
+      done = await send();
     }
   } catch (e) {
-    if (e.status === 403) { // website ordering was just switched off, or this QR code has changed: the menu becomes look-only
+    if (e.status === 403 && !isAreaProblem(e)) { // website ordering was just switched off, or this QR code has changed: the menu becomes look-only
       orderKey = "";
       if (tableKey) saveTablePass(null);
       await api("menu").then((answer) => applyMenu(answer.menu)).catch(() => {});
@@ -796,12 +811,16 @@ function confetti(box) {
 
 function openTable(n) { state.table = n; go(state.fromCart ? "cart" : "menu"); }
 
+/* logged out or account deleted: the next person on this phone starts with an empty cart and their own location check */
+function leaveCart() { setAway(false); areaUntil = 0; emptyCart(); state.cart = {}; orderKey = ""; paintCart(state.cart); }
+
 /* ================= Clicks ================= */
 const actions = {
   resend: (b) => busy(b, () => askCode(state.draft)).then(() => state.login && countdown()),
   renumber: () => { state.login = null; render(); },
   tables: () => { state.table = 0; go("tables"); },
   menu: () => go("menu"),
+  here: (b) => busy(b, () => checkPlace()), // away: "I'm at the cafe now"
   cats: (b) => showCats(b.getAttribute("aria-expanded") !== "true"),
   cart: () => go("cart"),
   profile: async () => { if (state.user) await loadOrders().catch(() => {}); go("profile"); },
@@ -823,6 +842,7 @@ const actions = {
   google: () => window.open(GOOGLE_REVIEW_URL, "_blank", "noopener"),
   again: () => { state.table ||= state.order.table; go("menu"); },
   reorder: () => {
+    if (!canOrderHere()) { go("menu"); return; } // the menu says why
     const o = state.orders[0];
     o.items.forEach((i) => { if (findItem(i.id)) state.cart[i.id] = Math.min((state.cart[i.id] || 0) + i.qty, 20); });
     saveCart(state.cart); orderKey = "";
@@ -840,12 +860,14 @@ const actions = {
     b.disabled = true;
     try { await call("account-delete", {}); await stopPush(); } catch (e) { b.disabled = false; return toast(e.message); }
     Object.assign(state, { user: null, order: null, orders: [], login: null, draft: null, next: "", table: 0, sure: false });
+    leaveCart();
     try { sessionStorage.removeItem("kaapi-table"); } catch {}
     go("login"); toast("Your account has been deleted");
   },
   logout: async () => {
     try { await call("logout", { endpoint: await pushSub().then((s) => s?.endpoint) }); await stopPush(); } catch (e) { return toast(e.message); }
     Object.assign(state, { user: null, order: null, orders: [], login: null, draft: null, next: "", table: 0 });
+    leaveCart();
     try { sessionStorage.removeItem("kaapi-table"); } catch {}
     go("login");
   },
@@ -905,10 +927,13 @@ async function start() {
   state.cat = new URLSearchParams(location.search).get("cat") || "";
   state.dish = new URLSearchParams(location.search).get("dish") || "";
   const cameForDish = state.dish || state.cat;
+  let me;
   try {
-    const me = await call("me");
+    me = await call("me");
     state.user = me.user;
-    if (me.user) { await loadOrders(); listenForPush(); }
+    areaUntil = Date.now() + (me.areaLeft || 0);
+    if (scanned || !me.user || me.areaLeft) setAway(false);
+    if (me.user) { claimCart(me.user.phone); state.cart = getCart(); await loadOrders(); listenForPush(); }
   } catch {
     // the café's server is out of reach for now: wait calmly and open by itself as soon as it answers
     clearTimeout(retrying);
@@ -919,7 +944,10 @@ async function start() {
   }
   go(fromHash() || (!canOrderHere() ? "menu" : !state.user ? "login" : state.table ? "menu" : "tables"), false);
   history.replaceState({ view: state.view }, "");
-  if (ORDERING_AREA_ON && scanned && state.user) await askForLocation(); // already logged in: there is no log in to ask at
+  if (ORDERING_AREA_ON && state.user && !me.areaLeft) {
+    if (scanned) await checkPlace(); // already logged in: there is no log in to ask at
+    else checkPlace(true); // opened without a scan: no pop-up, but away from the café it's the menu only
+  }
   if (!cameForDish && ["menu", "tables"].includes(state.view)) showSpecial(false); // once per visit; not over the login or the cart
 }
 start();

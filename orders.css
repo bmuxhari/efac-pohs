@@ -599,6 +599,10 @@
 .mhead__top p { margin-top: .3rem; font-size: .84rem; opacity: .85; }
 .mhead__change { flex: none; display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .95rem .45rem .75rem; border: 1px solid rgba(233, 192, 143, .45); border-radius: 999px; background: rgba(255, 255, 255, .06); color: #f3dcc0; font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer; transition: background .25s, border-color .25s, transform .3s var(--ease); }
 /* website ordering off, no table QR scanned: says how to order (orders.js) */
+.mhead__top .menu-away-note { display: grid; justify-items: start; gap: .35rem; margin-top: .9rem; padding: 1rem 1.1rem; border-radius: 16px; background: rgba(255, 255, 255, .12); }
+.mhead__top .menu-away-note h2 { color: #fff; font-size: 1.15rem; }
+.mhead__top .menu-away-note p { margin: 0; max-width: 60ch; color: #fff; opacity: 1; }
+.mhead__top .menu-away-note .btn { margin-top: .5rem; }
 .mhead__top .menu-scan-qr-note { margin-top: .6rem; font-weight: 700; color: #fff; opacity: 1; }
 .mhead__change svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .mhead__grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: .8rem; }
