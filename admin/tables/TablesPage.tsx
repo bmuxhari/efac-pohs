@@ -1,15 +1,15 @@
 /* Tables, from Supabase: which tables are free or in use right now (from today's orders), clearing a table when
    guests leave, and each table's ordering link (orders.html?table=N), which goes on the QR sticker.
+   A table's card shows only its number, state and customer; tapping one in use opens its orders as printed bills.
    Fetched again every 10 seconds, so a new order or another device clearing a table shows up by itself. */
-import { useEffect, useState } from "react";
-import { Armchair, Copy, ExternalLink, Link2, Plus, Printer, QrCode, ReceiptIndianRupee, ReceiptText, Trash2, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { Armchair, ChevronLeft, ChevronRight, Copy, ExternalLink, PartyPopper, Plus, Printer, QrCode, ReceiptIndianRupee, ReceiptText, Trash2, type LucideIcon } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
 import { StatusPill } from "../components/StatusPill";
 import { AdminButton } from "../components/AdminButton";
 import { AdminModal, FormField, formInputClass } from "../components/AdminModal";
-import { RowActionsMenu } from "../components/RowActionsMenu";
 import { DataTable } from "../components/DataTable";
 import { CustomerNameList } from "../components/CustomerName";
 import { useAdminToast } from "../components/useAdminToast";
@@ -20,6 +20,7 @@ import { rupees } from "../sample-data/sampleCafeHistory";
 import { addTables, clearTable, MAX_TABLES, nextTableNumbers, readTables, removeTable, summariseTables, type TableState, type TableSummary, type TablesData } from "./useTablesData";
 import { orderLinkFor } from "./tableQrCodes";
 import { openTableQr } from "./tableQrSheet";
+import type { LiveOrder } from "../live-orders/useLiveOrders";
 import styles from "./TablesPage.module.css";
 
 const REFRESH_EVERY_MS = 10_000;
@@ -30,7 +31,6 @@ const TABLE_STATE_TEXT: Record<TableState, { label: string; tone: "grey" | "oran
   free: { label: "Free", tone: "grey" },
   "in-use": { label: "In use", tone: "orange" },
 };
-const clockTime = (time: number) => new Date(time).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 
 /* the buttons in one cell of the ordering-links table (QR, Download, Link or Remove) */
 type LinkAction = { label: string; title: string; Icon: LucideIcon; onClick: () => void; isRemove?: boolean };
@@ -53,6 +53,134 @@ function minutesSince(time: number, now: number) {
   const minutes = Math.max(0, Math.floor((now - time) / 60_000));
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
+
+/* One order as a printed till bill, the same paper the customer sees after ordering (billSlip in orders.js), plus the
+   customer's name. Add-ons (their id has a "~") sit under their dish and aren't counted as items. The free items of
+   loyalty rewards are only named ("Added as reward"): their price isn't in the subtotal. */
+function TableBill({ order }: { order: LiveOrder }) {
+  const placed = new Date(order.placedAt);
+  const amount = (value: number) => value.toLocaleString("en-IN");
+  const isAddOn = (item: LiveOrder["items"][number]) => item.id.includes("~");
+  const itemCount = order.items.filter((item) => !isAddOn(item)).reduce((sum, item) => sum + item.qty, 0);
+  const freeItems = [{ name: order.freeDessertName, price: order.dessertOff }, { name: order.freeDrinkName, price: order.drinkOff }].filter((free) => free.name);
+  const paidItems = freeItems.reduce((items, free) => {
+    const freeAt = items.findIndex((item) => !isAddOn(item) && item.name === free.name && item.price === free.price);
+    return items.map((item, at) => (at === freeAt ? { ...item, qty: item.qty - 1 } : item));
+  }, order.items).filter((item) => item.qty > 0);
+  const line = <span className={styles["bill-line"]} aria-hidden="true" />;
+  const doubleLine = <span className={`${styles["bill-line"]} ${styles["bill-line-double"]}`} aria-hidden="true" />;
+  return (
+    <section className={styles["bill-printer"]} aria-label={`Bill ${order.number}`}>
+      <div className={styles["bill-paper-shadow"]}>
+        <div className={styles["bill-paper"]}>
+          {doubleLine}
+          <p className={styles["bill-heading"]}>TABLE</p>
+          {doubleLine}
+          <p className={styles["bill-subheading"]}>BILL</p>
+          <p className={styles["bill-detail-row"]}>
+            <span>Date: {placed.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).replace(/ /g, "-")}</span>
+            <span>Time: {placed.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>
+          </p>
+          <p className={styles["bill-detail-row"]}><span>Bill No: {order.number}</span><span>kot: #{order.number}</span></p>
+          <p className={styles["bill-detail-row"]}><span>Customer: {order.customerName}</span></p>
+          <p className={styles["bill-table-number"]}>Table No: T{order.table}</p>
+          {line}
+          <p className={`${styles["bill-item-row"]} ${styles["bill-item-row-header"]}`}><span>Item</span><span>Qty</span><span>Amt</span></p>
+          {line}
+          {paidItems.map((item, index) => (
+            <p key={index} className={`${styles["bill-item-row"]} ${isAddOn(item) ? styles["bill-item-row-add-on"] : ""}`}>
+              <span>{isAddOn(item) ? `+ ${item.name.replace(/ for .*/, "")}` : item.name}</span><span>{item.qty}</span><span>{amount(item.price * item.qty)}</span>
+            </p>
+          ))}
+          {freeItems.map((free) => <p key={free.name} className={styles["bill-reward-row"]}><span><PartyPopper aria-hidden="true" strokeWidth={1.9} />{free.name}</span><span>Added as reward</span></p>)}
+          <p className={styles["bill-item-count"]}>Items: {itemCount}</p>
+          {line}
+          <p className={styles["bill-detail-row"]}><span>Subtotal</span><span>{amount(order.subtotal - order.dessertOff - order.drinkOff)}</span></p>
+          {order.discount > 0 && <p className={styles["bill-detail-row"]}><span>{order.usedReward ? "Loyalty" : "Offer"} {order.percent}% off</span><span>-{amount(order.discount)}</span></p>}
+          {order.serviceCharge > 0 && <p className={styles["bill-detail-row"]}><span>Service charge</span><span>{amount(order.serviceCharge)}</span></p>}
+          {order.cgst > 0 && <p className={styles["bill-detail-row"]}><span>CGST</span><span>{amount(order.cgst)}</span></p>}
+          {order.sgst > 0 && <p className={styles["bill-detail-row"]}><span>SGST</span><span>{amount(order.sgst)}</span></p>}
+          {doubleLine}
+          <p className={`${styles["bill-detail-row"]} ${styles["bill-total-row"]}`}><span>TOTAL</span><span>Rs {amount(order.total)}</span></p>
+          {doubleLine}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* A table's bills as cards, one at a time: swipe (or drag with the mouse), the arrows, the dots or the arrow keys
+   move to the next one. A bill taller than the screen scrolls on its own card. */
+const DRAG_STARTS_AT = 8;    // px sideways before a touch counts as a swipe
+const SWIPE_MOVES_AT = 45;   // px swiped to change the bill; less springs back
+
+function TableBillCarousel({ orders }: { orders: LiveOrder[] }) {
+  const [chosenIndex, setChosenIndex] = useState(0);
+  const [dragX, setDragX] = useState<number | null>(null); // px, only while a finger or the mouse is dragging
+  const dragStart = useRef<{ x: number; pointerId: number } | null>(null);
+  const lastIndex = orders.length - 1;
+  const index = Math.min(chosenIndex, lastIndex); // an order may be cancelled while its bill is open
+  const showBill = (next: number) => setChosenIndex(Math.max(0, Math.min(lastIndex, next)));
+
+  useEffect(() => {
+    const moveWithArrowKeys = (event: KeyboardEvent) => {
+      if (event.key === "ArrowLeft") showBill(index - 1);
+      if (event.key === "ArrowRight") showBill(index + 1);
+    };
+    document.addEventListener("keydown", moveWithArrowKeys);
+    return () => document.removeEventListener("keydown", moveWithArrowKeys);
+  });
+
+  function startDrag(event: PointerEvent) {
+    if (lastIndex > 0 && event.isPrimary && event.button === 0) dragStart.current = { x: event.clientX, pointerId: event.pointerId };
+  }
+  function moveDrag(event: PointerEvent<HTMLDivElement>) {
+    if (dragStart.current?.pointerId !== event.pointerId) return;
+    const moved = event.clientX - dragStart.current.x;
+    if (dragX === null && Math.abs(moved) < DRAG_STARTS_AT) return;
+    if (dragX === null) event.currentTarget.setPointerCapture(event.pointerId);
+    const isPastTheEnd = (index === 0 && moved > 0) || (index === lastIndex && moved < 0);
+    setDragX(isPastTheEnd ? moved / 4 : moved);
+  }
+  function endDrag(event: PointerEvent) {
+    if (dragStart.current?.pointerId !== event.pointerId) return;
+    const moved = event.clientX - dragStart.current.x;
+    dragStart.current = null;
+    if (dragX !== null && event.type === "pointerup" && Math.abs(moved) >= SWIPE_MOVES_AT) showBill(index + (moved < 0 ? 1 : -1));
+    setDragX(null);
+  }
+
+  return (
+    <div className={styles["bill-carousel"]} role="group" aria-roledescription="carousel" aria-label="Bills at this table">
+      <div className={styles["bill-carousel-window"]} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
+        <div
+          className={`${styles["bill-carousel-track"]} ${dragX !== null ? styles["bill-carousel-track-dragging"] : ""}`}
+          style={{ transform: `translateX(calc(${-100 * index}% + ${dragX ?? 0}px))` }}
+        >
+          {orders.map((order, at) => (
+            <div key={order.id} className={styles["bill-carousel-card"]} aria-hidden={at !== index}><TableBill order={order} /></div>
+          ))}
+        </div>
+      </div>
+      {lastIndex > 0 && (
+        <div className={styles["bill-carousel-controls"]}>
+          <button type="button" className={styles["bill-carousel-arrow"]} aria-label="Previous bill" aria-disabled={index === 0} onClick={() => showBill(index - 1)}>
+            <ChevronLeft aria-hidden="true" strokeWidth={2} />
+          </button>
+          <div className={styles["bill-carousel-dots"]}>
+            {orders.map((order, at) => (
+              <button key={order.id} type="button" className={styles["bill-carousel-dot"]} aria-label={`Bill ${at + 1} of ${orders.length}`} aria-current={at === index} onClick={() => showBill(at)} />
+            ))}
+          </div>
+          <button type="button" className={styles["bill-carousel-arrow"]} aria-label="Next bill" aria-disabled={index === lastIndex} onClick={() => showBill(index + 1)}>
+            <ChevronRight aria-hidden="true" strokeWidth={2} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 async function copyText(text: string) {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
@@ -73,6 +201,7 @@ export function TablesPage({ searchText }: { searchText: string }) {
 
 function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; isStale: boolean; reload: () => Promise<void>; searchText: string }) {
   const [activeFilter, setActiveFilter] = useState<TableFilterKey>("all");
+  const [openTableNumber, setOpenTableNumber] = useState<number | null>(null); // the table whose bills are open
   const [tableToClear, setTableToClear] = useState<TableSummary | null>(null);
   const [isClearing, setIsClearing] = useState(false);
   const [isAddingTables, setIsAddingTables] = useState(false);
@@ -95,6 +224,10 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
     .filter((table) => activeFilter === "all" || (activeFilter === "free" ? table.state === "free" : table.state !== "free"))
     .filter((table) => !words || String(table.number) === words || table.guests.toLowerCase().includes(words));
   const tablesInUse = tables.filter((table) => table.state !== "free");
+  const openTable = tablesInUse.find((table) => table.number === openTableNumber); // always the latest orders
+
+  // paid or cleared while its bills are open: close them for good, so they don't pop up again with the next guests
+  useEffect(() => { if (openTableNumber !== null && !openTable) setOpenTableNumber(null); }, [openTableNumber, openTable]);
 
   async function clearChosenTable(table: TableSummary) {
     if (isClearing) return;
@@ -197,42 +330,15 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
         ) : (
           <div className={styles["table-card-grid"]}>
             {visibleTables.map((table) => (
-              <article key={table.number} className={`${styles["table-card"]} ${styles[`table-card-${table.state}`]}`} aria-label={`Table ${table.number}`}>
-                <header className={styles["table-card-header"]}>
-                  <h3 className={styles["table-card-number"]}>Table {table.number}</h3>
-                  <RowActionsMenu
-                    menuLabel={`Table ${table.number} actions`}
-                    actions={[
-                      { label: "Copy ordering link", Icon: Link2, onSelect: () => copyLink(table.number) },
-                      { label: "Open ordering page", Icon: ExternalLink, onSelect: () => window.open(orderLinkFor(table.number), "_blank", "noopener") },
-                      { label: "Remove table", Icon: Trash2, onSelect: () => setTableToRemove(table) },
-                    ]}
-                  />
-                </header>
+              <button
+                key={table.number} type="button" disabled={table.state === "free"} aria-haspopup="dialog"
+                className={`${styles["table-card"]} ${styles[`table-card-${table.state}`]}`}
+                onClick={() => setOpenTableNumber(table.number)}
+              >
+                <span className={styles["table-card-number"]}>Table {table.number}</span>
                 <StatusPill tone={TABLE_STATE_TEXT[table.state].tone}>{TABLE_STATE_TEXT[table.state].label}</StatusPill>
-
-                {table.state === "free" ? (
-                  <p className={styles["table-card-free-text"]}>Ready for the next guests.</p>
-                ) : (
-                  <>
-                    <p className={styles["table-card-guests"]}><CustomerNameList people={table.orders} /></p>
-                    <ul className={styles["table-card-order-list"]}>
-                      {table.orders.map((order) => (
-                        <li key={order.id}>
-                          <span>#{order.number}</span>
-                          <span className={styles["table-card-order-step"]}>{clockTime(order.placedAt)}</span>
-                          <span className={styles["table-card-order-total"]}>{rupees(order.total)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <p className={styles["table-card-summary"]}>
-                      <span>Seated {minutesSince(table.seatedAt!, now)}</span>
-                      <b>{rupees(table.total)}</b>
-                    </p>
-                    <AdminButton variant="secondary" isSmall onClick={() => setTableToClear(table)}>Clear table</AdminButton>
-                  </>
-                )}
-              </article>
+                {table.state !== "free" && <span className={styles["table-card-guests"]}><CustomerNameList people={table.orders} /></span>}
+              </button>
             ))}
           </div>
         )}
@@ -274,6 +380,21 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
         />
       </SectionCard>
 
+      {openTable && !tableToClear && (
+        <AdminModal
+          title={`Table ${openTable.number}`}
+          subtitle={`Seated ${minutesSince(openTable.seatedAt!, now)} · ${openTable.orders.length} ${openTable.orders.length === 1 ? "order" : "orders"} · ${rupees(openTable.total)}`}
+          onClose={() => setOpenTableNumber(null)}
+          footer={
+            <>
+              <AdminButton variant="secondary" onClick={() => setOpenTableNumber(null)}>Close</AdminButton>
+              <AdminButton onClick={() => setTableToClear(openTable)}>Clear table</AdminButton>
+            </>
+          }
+        >
+          <TableBillCarousel orders={openTable.orders} />
+        </AdminModal>
+      )}
       {tableToClear && (
         <AdminModal
           title={`Clear table ${tableToClear.number}?`}
