@@ -11,7 +11,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const rs = (n) => "₹" + Number(n).toLocaleString("en-IN");
 /* a photo uploaded in the admin is a full https link (Supabase Storage); the others are files under public/images */
 const app = $("#app");
-const state = { user: null, table: 0, view: "", login: null, draft: null, order: null, orders: [], cart: getCart(), next: "", fromCart: false, cat: "", dish: "", service: true }; // cat, dish: the part of the menu, or the dish, to open it at
+const state = { user: null, table: 0, view: "", login: null, draft: null, order: null, orders: [], cart: getCart(), next: "", fromCart: false, cat: "", dish: "" }; // cat, dish: the part of the menu, or the dish, to open it at
 let poll, tick;
 
 /* ================= Talking to the server ================= */
@@ -118,7 +118,7 @@ function dropEndedSpecials() {
 }
 function totals() {
   const items = lines();
-  return { items, count: items.reduce((s, i) => s + i.qty, 0), ...priceOrder(items, { ...state.user, service: state.service }) };
+  return { items, count: items.reduce((s, i) => s + i.qty, 0), ...priceOrder(items, state.user || {}) };
 }
 /* what the customer gets by spending a little more */
 /* The treat wheel's mark is left out while the wheel is switched off (admin > Offers). */
@@ -159,15 +159,18 @@ const stepper = (m) => buyButton(m, state.cart[m.id]);
 /* the add-ons for a dish, once it is in the cart */
 const extras = (m) => state.cart[m.id] ? addOnsFor(m).map((a) => `<div class="extra"><span>${a.label} <b>+${rs(a.price)}</b></span><div data-step="${a.id}">${stepper(a)}</div></div>`).join("") : "";
 const itemRows = (items) => items.map((i) => `<div class="bill__row"><span>${i.qty} × ${esc(i.name)}</span><span>${rs(i.price * i.qty)}</span></div>`).join("");
+/* the service charge is optional: the café takes it off when asked (admin > Payments), and the bill here follows */
+const CHARGE_NOTE = "The service charge is optional. Ask our staff to remove it.";
 const billRows = (t) => `
   <div class="bill__row"><span>Subtotal</span><span>${rs(t.subtotal)}</span></div>
   ${t.dessertOff ? `<div class="bill__row bill__row--off"><span>Free dessert (${esc(t.freeDessert.name)})</span><span>−${rs(t.dessertOff)}</span></div>` : ""}
   ${t.drinkOff ? `<div class="bill__row bill__row--off"><span>Free beverage (${esc(t.freeDrink.name)})</span><span>−${rs(t.drinkOff)}</span></div>` : ""}
   ${t.discount ? `<div class="bill__row bill__row--off"><span>${t.starOff ? `Loyalty reward ${t.percent}% off` : `Offer ${t.percent}% off`}</span><span>−${rs(t.discount)}</span></div>` : t.usedReward ? "" : `<div class="bill__row"><span>Offer</span><span>${rs(0)}</span></div>`}
-  ${CHARGES_ON ? `<div class="bill__row"><span>Service charge ${CHARGES.service}% <button class="bill__opt" data-act="service" aria-label="${state.service ? "Remove" : "Add"} the optional service charge">${state.service ? "Remove" : "Add"}</button></span><span>${rs(t.serviceCharge)}</span></div>
+  ${CHARGES_ON ? `<div class="bill__row"><span>Service charge ${CHARGES.service}%</span><span>${rs(t.serviceCharge)}</span></div>
   <div class="bill__row"><span>CGST ${CHARGES.cgst}%</span><span>${rs(t.cgst)}</span></div>
   <div class="bill__row"><span>SGST ${CHARGES.sgst}%</span><span>${rs(t.sgst)}</span></div>` : ""}
-  <div class="bill__row bill__row--sum"><span>Total</span><span>${rs(t.total)}</span></div>`;
+  <div class="bill__row bill__row--sum"><span>Total</span><span>${rs(t.total)}</span></div>
+  ${CHARGES_ON && t.serviceCharge ? `<p class="bill__note">${CHARGE_NOTE}</p>` : ""}`;
 
 /* the bill for a placed order, laid out like a printed till receipt; add-ons sit under their dish */
 let printed = "";
@@ -202,7 +205,8 @@ function billSlip(o) {
     ${[["Service charge", o.serviceCharge, CHARGES.service], ["CGST", o.cgst, CHARGES.cgst], ["SGST", o.sgst, CHARGES.sgst]].filter(([, amount]) => amount).map(([name, amount, percent]) => `<div class="till__row till__row--sum"><span>${name} ${percent}%</span><span></span><span>${num(amount)}</span></div>`).join("")}
     <i class="till__rule till__rule--double"></i>
     <div class="till__row till__total"><span>TOTAL</span><span></span><span>Rs ${num(o.total)}</span></div>
-    <i class="till__rule till__rule--double"></i>  </div></div></section>`;
+    <i class="till__rule till__rule--double"></i>
+    ${o.serviceCharge && !o.isPaid ? `<p class="till__note">${CHARGE_NOTE}</p>` : ""}</div></div></section>`;
 }
 /* what this order did for the customer's stars */
 function earnedNote(o) {
@@ -724,7 +728,7 @@ async function place() {
   if (ORDERING_AREA_ON && Date.now() > areaUntil - 5_000 && !(await checkPlace())) return; // not checked in the last hour: the cart stays as it is
   let done;
   const pass = tablePass(), tableKey = pass?.table === state.table ? pass.key : undefined; // the code from the table's QR
-  const send = () => call("orders", { table: state.table, tableKey, items: lines().map(({ id, qty }) => ({ id, qty })), service: state.service, key: orderKey });
+  const send = () => call("orders", { table: state.table, tableKey, items: lines().map(({ id, qty }) => ({ id, qty })), key: orderKey });
   try {
     try { done = await send(); } catch (e) {
       if (!isAreaProblem(e)) throw e;
@@ -760,16 +764,19 @@ async function loadOrders() {
 async function refresh() {
   if (state.spinning) return;
   if (!state.push && window.Notification?.permission === "granted") listenForPush(); // keeps trying until this browser can take pushes
-  const before = state.order?.status;
+  const before = state.order;
   try { await loadOrders(); } catch { return; }
-  if (state.spinning || !state.order || state.order.status === before) return;
-  tellAway();
+  if (state.spinning || !state.order || !before || state.order.id !== before.id) return;
+  const isNewStatus = state.order.status !== before.status, isNewBill = state.order.total !== before.total; // the café took the service charge off, or put it back
+  if (!isNewStatus && !isNewBill && state.order.isPaid === before.isPaid) return;
+  if (isNewStatus) tellAway();
   if (state.view === "status") render();
   if (state.view === "menu") {
     const bar = $(".track");
     if (bar) bar.outerHTML = trackBar();
-    if (state.order.status === "cancelled") toast(`Order #${state.order.number} was cancelled by the café. You won't be charged for it.`);
+    if (isNewStatus && state.order.status === "cancelled") toast(`Order #${state.order.number} was cancelled by the café. You won't be charged for it.`);
   }
+  if (isNewBill && state.order.status !== "cancelled") toast(`Your bill was updated. The total is now ${rs(state.order.total)}.`);
 }
 
 /* ================= The treat wheel ================= */
@@ -825,11 +832,6 @@ const actions = {
   cart: () => go("cart"),
   profile: async () => { if (state.user) await loadOrders().catch(() => {}); go("profile"); },
   browse: () => go("menu"),
-  service: () => { // the service charge is optional: off or on again, with the focus kept on the same button
-    state.service = !state.service; orderKey = "";
-    if (state.view === "cart") render(); else renderBill();
-    $$("[data-act=service]").find((b) => b.offsetParent)?.focus({ preventScroll: true });
-  },
   cartTable: () => { state.table = 0; go("tables"); state.fromCart = true; },
   checkout: (b) => {
     if (!state.user) { go("login"); state.next = "cart"; }

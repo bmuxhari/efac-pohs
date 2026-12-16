@@ -253,7 +253,7 @@
 .bill__go { position: sticky; bottom: 0; z-index: 1; margin: .7rem -1.4rem 0; padding: .7rem 1.4rem 1.5rem; background: #fffdf8; border-top: 1.5px dashed #cfc8b8; }
 .bill .btn { width: 100%; padding-inline: 1rem; }
 .bill__row { display: flex; justify-content: space-between; gap: 1rem; padding: .22rem 0; font-variant-numeric: tabular-nums; }
-.bill__opt { border: 0; padding: .2rem .3rem; margin: -.2rem 0; background: none; font: inherit; font-size: .84rem; font-weight: 600; color: var(--green); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.bill__note { margin: .3rem 0 0; font-size: .84rem; line-height: 1.4; opacity: .8; }
 .bill__row--off { color: #b04a17; font-weight: 600; }
 .bill__row--sum { font-weight: 800; font-size: 1.15rem; color: var(--ink); }
 .earn { display: flex; align-items: center; gap: .5rem; margin-top: .6rem; font-size: .88rem; }
@@ -277,6 +277,7 @@
 .till__title { text-align: center; font-weight: 700; font-size: 1.9rem; line-height: 1.1; letter-spacing: .02em; transform: scaleX(.78); }
 .till__gst { text-align: center; font-weight: 700; margin: 0 0 .5rem; }
 .till__sub { text-align: center; margin: .3rem 0; }
+.till__note { text-align: center; margin: .6rem 0 0; font-size: .84rem; }
 .till__pair { display: flex; justify-content: space-between; gap: 1rem; margin-top: .15rem; }
 .till__pair span:last-child { text-align: right; }
 .till__table { margin: .7rem 0 .5rem; text-align: center; font-weight: 700; font-size: 1.9rem; line-height: 1.1; transform: scaleX(.78); }

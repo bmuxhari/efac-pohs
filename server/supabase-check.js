@@ -81,4 +81,9 @@ else fail(`The ordering area isn't set up yet (${areaError.message}). Run supaba
 const { data: printers, error: printersError } = await supabase.from("kot_printers").select("name, ip, port, is_on");
 if (!printersError) console.log(`  ✓ kitchen printers: ready (${printers.filter((p) => p.is_on).length} on)`);
 else fail(`Kitchen printers aren't set up yet (${printersError.message}). Run supabase/migrations/035_kot-printers.sql in the Supabase SQL Editor.`);
+// The service charge on a bill (036_bill-service-charge.sql): the server isn't staff, so the function refuses it; nothing changes
+const { error: chargeError } = await supabase.rpc("set_bill_service_charge", { p_order_id: "00000000-0000-0000-0000-000000000000", p_is_on: true });
+const { error: permissionsError } = await supabase.from("role_permissions").select("role, permission, is_allowed").limit(1);
+if (/not_allowed|permission denied for function set_bill_service_charge/.test(chargeError?.message || "") && !permissionsError) console.log("  ✓ service charge on a bill: ready");
+else fail(`Changing the service charge on a bill isn't set up yet (${chargeError?.message || permissionsError?.message || "no answer"}). Run supabase/migrations/036_bill-service-charge.sql in the Supabase SQL Editor.`);
 console.log("\n  All good.\n");

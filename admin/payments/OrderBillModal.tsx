@@ -1,10 +1,18 @@
-/* The bill for one order: items, discount, total, how it was paid and any refund. Used on Payments and Refunds. */
+/* The bill for one order: items, discount, total, how it was paid and any refund. Used on Payments and Refunds.
+   On Payments, staff who may (onServiceCharge is given) take the service charge off an unpaid bill or put it back. */
 import { AdminModal } from "../components/AdminModal";
 import { AdminButton } from "../components/AdminButton";
 import { dayAndTime, rupees, type HistoryOrder } from "../sample-data/sampleCafeHistory";
 import styles from "./PaymentsPage.module.css";
 
-export function OrderBillModal({ order, onClose }: { order: HistoryOrder; onClose: () => void }) {
+export function OrderBillModal({ order, onClose, onServiceCharge, isSaving = false }: {
+  order: HistoryOrder; onClose: () => void; onServiceCharge?: (isOn: boolean) => void; isSaving?: boolean;
+}) {
+  const food = order.subtotal - (order.drinkOff ?? 0) - (order.dessertOff ?? 0) - order.discount;
+  const hasCharge = (order.serviceCharge ?? 0) > 0;
+  // off, not missing: bills from before GST have no charges at all, and under ₹10 the service charge rounds to nothing
+  const isChargeOff = !hasCharge && food >= 10 && ((order.cgst ?? 0) > 0 || food < 20);
+  const canChange = onServiceCharge && order.paymentStatus === "waiting" && (hasCharge || isChargeOff);
   return (
     <AdminModal
       title={`Order #${order.number}`}
@@ -22,7 +30,19 @@ export function OrderBillModal({ order, onClose }: { order: HistoryOrder; onClos
         {(order.drinkOff ?? 0) > 0 && <div><dt>Free drink{order.freeDrinkName ? ` (${order.freeDrinkName})` : ""}</dt><dd>− {rupees(order.drinkOff!)}</dd></div>}
         {(order.dessertOff ?? 0) > 0 && <div><dt>Free dessert{order.freeDessertName ? ` (${order.freeDessertName})` : ""}</dt><dd>− {rupees(order.dessertOff!)}</dd></div>}
         {order.discount > 0 && <div><dt>{order.usedReward && !order.dessertOff ? `Star reward (${order.percent}% off)` : `Offer (${order.percent}% off)`}</dt><dd>− {rupees(order.discount)}</dd></div>}
-        {(order.serviceCharge ?? 0) > 0 && <div><dt>Service charge</dt><dd>{rupees(order.serviceCharge!)}</dd></div>}
+        {(hasCharge || canChange) && (
+          <div>
+            <dt className={styles["bill-charge-name"]}>
+              Service charge
+              {canChange && (
+                <AdminButton variant="secondary" isSmall disabled={isSaving} aria-label={`${hasCharge ? "Remove" : "Add"} the service charge`} onClick={() => onServiceCharge(!hasCharge)}>
+                  {isSaving ? "Saving…" : hasCharge ? "Remove" : "Add"}
+                </AdminButton>
+              )}
+            </dt>
+            <dd>{hasCharge ? rupees(order.serviceCharge!) : "Removed"}</dd>
+          </div>
+        )}
         {(order.cgst ?? 0) > 0 && <div><dt>CGST</dt><dd>{rupees(order.cgst!)}</dd></div>}
         {(order.sgst ?? 0) > 0 && <div><dt>SGST</dt><dd>{rupees(order.sgst!)}</dd></div>}
         <div className={styles["bill-total-row"]}><dt>Total</dt><dd>{rupees(order.total)}</dd></div>

@@ -15,11 +15,11 @@ import { useAdminToast } from "../components/useAdminToast";
 import { DAY, dayAndTime, rupees, startOfDay, type HistoryOrder, type PaymentMethod } from "../sample-data/sampleCafeHistory";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { useSupabaseData } from "../supabase/useSupabaseData";
-import { canCancelOrders, useStaffMember } from "../supabase/useAdminSession";
+import { canCancelOrders, canChangeServiceCharge, useStaffMember } from "../supabase/useAdminSession";
 import { cancelOrder } from "../live-orders/useLiveOrders";
 import { CancelOrderModal } from "../live-orders/CancelOrderModal";
 import { DateRangePicker, dateFromText, dateText, shortDay, type DateRange } from "../components/DateRangePicker";
-import { lastDaysRange, markBillPaid, readPaymentsPage, type PaymentRange, type PaymentsData } from "./usePaymentsData";
+import { lastDaysRange, markBillPaid, readPaymentsPage, setServiceCharge, type PaymentRange, type PaymentsData } from "./usePaymentsData";
 import { OrderBillModal } from "./OrderBillModal";
 import styles from "./PaymentsPage.module.css";
 
@@ -101,8 +101,25 @@ export function PaymentsBoard({ data, isStale, reload, searchText, choice, onCho
   const [payingId, setPayingId] = useState<string | null>(null);
   const [billToCancel, setBillToCancel] = useState<HistoryOrder | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
-  const canCancel = canCancelOrders(useStaffMember());
+  const [isSavingCharge, setIsSavingCharge] = useState(false);
+  const staffMember = useStaffMember();
+  const canCancel = canCancelOrders(staffMember);
   const { toast, showToast } = useAdminToast();
+
+  // the open bill as it is now, so it follows a change made here or by someone else
+  const openBill = billToShow && ([...ordersInPeriod, ...olderUnpaid].find((order) => order.id === billToShow.id) ?? billToShow);
+
+  async function changeServiceCharge(order: HistoryOrder, isOn: boolean) {
+    setIsSavingCharge(true);
+    try {
+      const { total } = await setServiceCharge(order, isOn);
+      showToast(`Service charge ${isOn ? "added to" : "removed from"} order #${order.number}. The total is now ${rupees(total)}`);
+    } catch (problem) {
+      showToast(problemMessage(problem), "error");
+    }
+    await reload(); // after a problem too: someone may have marked it paid
+    setIsSavingCharge(false);
+  }
 
   async function saveCancel(order: HistoryOrder, reason: string) {
     setIsCancelling(true);
@@ -280,7 +297,14 @@ export function PaymentsBoard({ data, isStale, reload, searchText, choice, onCho
         </div>
       </SectionCard>
 
-      {billToShow && <OrderBillModal order={billToShow} onClose={() => setBillToShow(null)} />}
+      {openBill && (
+        <OrderBillModal
+          order={openBill}
+          isSaving={isSavingCharge}
+          onServiceCharge={canChangeServiceCharge(staffMember) ? (isOn) => void changeServiceCharge(openBill, isOn) : undefined}
+          onClose={() => setBillToShow(null)}
+        />
+      )}
       {billToCancel && (
         <CancelOrderModal
           order={billToCancel}

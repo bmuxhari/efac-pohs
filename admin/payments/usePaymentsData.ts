@@ -72,6 +72,25 @@ export async function readPaymentsPage(range: PaymentRange): Promise<PaymentsDat
   return { bills, olderUnpaid, range };
 }
 
+/* Takes the service charge off a bill that isn't paid yet, or puts it back (036_bill-service-charge.sql works out the GST
+   and the total again). The customer's bill on their phone follows within a few seconds. */
+const CHARGE_PROBLEMS: Record<string, string> = {
+  not_allowed: "You can't change the service charge with your login. Ask the owner.",
+  order_not_found: "That order isn't there any more.",
+  already_cancelled: "This order was cancelled, so its bill can't change.",
+  already_paid: "This bill is already paid, so it can't change. It needs a refund instead.",
+  no_charges_on_bill: "This bill is from before GST and the service charge, so it has none to change.",
+};
+export async function setServiceCharge(bill: HistoryOrder, isOn: boolean): Promise<{ total: number }> {
+  const { data, error } = await needAdminSupabase().rpc("set_bill_service_charge", { p_order_id: bill.id, p_is_on: isOn });
+  if (error) {
+    if (CHARGE_PROBLEMS[error.message]) throw new AdminRequestError(CHARGE_PROBLEMS[error.message]);
+    if (error.code === "PGRST202") throw new AdminRequestError("Changing the service charge isn't set up yet. Run supabase/migrations/036_bill-service-charge.sql in the Supabase SQL Editor.");
+    throw new AdminRequestError(explainSupabaseError(error));
+  }
+  return { total: data as number };
+}
+
 /* Marks the bill paid. Returns whether its table is now free (every order on it paid). */
 export async function markBillPaid(bill: HistoryOrder, method: PaymentMethod): Promise<{ tableFreed: boolean }> {
   const supabase = needAdminSupabase();

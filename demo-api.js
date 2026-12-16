@@ -55,7 +55,7 @@ export function demoApi(path, body, headers) {
       if (!isTable(table)) fail(400, "Please choose your table first.");
       const items = body.items.map(({ id, qty }) => ({ ...findItem(id), qty })).map((m) => ({ id: m.id, name: m.name, price: priceNow(m), qty: m.qty }));
       if (!items.length) fail(400, "Your order is empty.");
-      const o = { id: crypto.getRandomValues(new Uint32Array(2)).join("-"), number: db.orders.filter((x) => dayOf(x.placedAt) === dayOf(Date.now())).length + 1, phone: u.phone, name: u.name, table, items, ...priceOrder(items, { ...u, service: body.service !== false }), status: "placed", createdAt: Date.now(), placedAt: Date.now() };
+      const o = { id: crypto.getRandomValues(new Uint32Array(2)).join("-"), number: db.orders.filter((x) => dayOf(x.placedAt) === dayOf(Date.now())).length + 1, phone: u.phone, name: u.name, table, items, ...priceOrder(items, u), status: "placed", createdAt: Date.now(), placedAt: Date.now() };
       if (o.usedDessertReward) u.rewards--;
       if (o.usedDrinkReward) u.drinks--;
       if (o.subtotal >= DRINK_MIN_ORDER) { // one star per order: a beverage star from here, a dessert star below

@@ -7,8 +7,10 @@ import { adminSupabase, ADMIN_SUPABASE_NOT_SET_UP_MESSAGE, ARRIVED_TO_SET_PASSWO
 import type { AdminPageKey } from "../layout/AdminSidebar";
 
 export type StaffRole = "owner" | "manager" | "cashier" | "kitchen";
+// permissions: what else the owner lets this person's role do (Roles & permissions, 036_bill-service-charge.sql)
+export type StaffPermission = "service-charge";
 // pages: the admin pages this person may open (Roles & permissions, 024_staff-settings-refunds.sql)
-export type StaffMember = { userId: string; email: string; fullName: string; role: StaffRole; pages: AdminPageKey[] | "all" };
+export type StaffMember = { userId: string; email: string; fullName: string; role: StaffRole; pages: AdminPageKey[] | "all"; permissions: StaffPermission[] | "all" };
 
 /* The logged-in staff member, for any admin page (App.tsx provides it) */
 export const StaffMemberContext = createContext<StaffMember | null>(null);
@@ -21,6 +23,9 @@ export const canSeeCustomers = canChangeMenu;
 export const canCancelOrders = canChangeMenu;
 /* 024: only the owner manages staff, roles and settings, and gives refunds */
 export const isOwner = (staffMember: StaffMember | null) => staffMember?.role === "owner";
+/* 036: the owner, and any role the owner allows, takes the service charge off a bill or puts it back */
+export const canChangeServiceCharge = (staffMember: StaffMember | null) =>
+  staffMember?.permissions === "all" || Boolean(staffMember?.permissions.includes("service-charge"));
 /* 024: the owner, a manager or a cashier writes a complaint down */
 export const canWriteComplaints = (staffMember: StaffMember | null) => Boolean(staffMember && staffMember.role !== "kitchen");
 
@@ -45,6 +50,13 @@ async function readPages(role: StaffRole): Promise<AdminPageKey[] | "all"> {
   return (data as { page: AdminPageKey; can_see: boolean }[]).filter((row) => row.can_see).map((row) => row.page);
 }
 
+/* What else a role may do. Nothing until the owner allows it (or before 036 is run). */
+async function readPermissions(role: StaffRole): Promise<StaffPermission[] | "all"> {
+  if (role === "owner") return "all";
+  const { data } = await adminSupabase!.from("role_permissions").select("permission").eq("role", role).eq("is_allowed", true);
+  return ((data ?? []) as { permission: StaffPermission }[]).map((row) => row.permission);
+}
+
 async function findStaffMember(userId: string, email: string): Promise<StaffLookup> {
   const { data, error } = await adminSupabase!
     .from("staff_members")
@@ -55,7 +67,8 @@ async function findStaffMember(userId: string, email: string): Promise<StaffLook
   if (!data) return { problem: "This login isn't on the staff list. Ask the cafe owner to add you.", shouldLogOut: true };
   if (!data.is_active) return { problem: "Your staff login has been turned off. Please ask the cafe owner.", shouldLogOut: true };
   const role = data.role as StaffRole;
-  return { staffMember: { userId, email, fullName: data.full_name, role, pages: await readPages(role) } };
+  const [pages, permissions] = await Promise.all([readPages(role), readPermissions(role)]);
+  return { staffMember: { userId, email, fullName: data.full_name, role, pages, permissions } };
 }
 
 function explainLoginError(error: AuthError): string {

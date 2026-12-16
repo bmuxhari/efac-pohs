@@ -41,6 +41,8 @@
 .bill-sum-list { display: grid; gap: var(--space-4); padding-top: var(--space-16); border-top: 1px dashed var(--admin-line); }
 .bill-sum-list div { display: flex; justify-content: space-between; gap: var(--space-16); font-size: var(--text-body-size); }
 .bill-sum-list dd { font-variant-numeric: tabular-nums; color: var(--admin-text-dark); }
+.bill-charge-name { display: inline-flex; align-items: center; gap: var(--space-8); }
+.bill-charge-name + dd { align-self: center; }
 .bill-total-row { padding: var(--space-4) 0; font-size: var(--text-section-title-size) !important; font-weight: var(--weight-bold); }
 .bill-total-row dt, .bill-total-row dd { color: var(--admin-text-dark); }
 .bill-cancel-note { margin-top: var(--space-16); padding: var(--space-12) var(--space-16); border-radius: 12px; background: #f1efe9; font-size: var(--text-body-size); color: var(--admin-text-body); }

@@ -47,7 +47,7 @@ const publicOrder = (o) => ({
   freeDrink: o.free_drink_id ? { id: o.free_drink_id, name: o.free_drink_name, price: o.drink_off } : null, drinkOff: o.drink_off,
   freeDessert: o.free_dessert_id ? { id: o.free_dessert_id, name: o.free_dessert_name, price: o.dessert_off } : null, dessertOff: o.dessert_off || 0,
   discount: o.discount, percent: o.discount_percent, usedReward: o.used_reward, serviceCharge: o.service_charge, cgst: o.cgst, sgst: o.sgst, total: o.total,
-  status: o.status, starEarned: o.star_earned, rewardEarned: o.reward_earned,
+  status: o.status, isPaid: Boolean(o.paid_at), starEarned: o.star_earned, rewardEarned: o.reward_earned,
   drinkStarEarned: o.drink_star_earned, drinkRewardEarned: o.drink_reward_earned, spin: o.has_spin, prize: o.prize,
   createdAt: time(o.created_at), placedAt: time(o.placed_at),
 });
@@ -263,9 +263,9 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
   /* Saves the order, its items and its star in one step (supabase/migrations/034_two-star-cards-again.sql).
      The bill comes from priceOrder: a free dessert or beverage waiting takes off the dearest one in a big enough order.
      Stars go by the food and drink total before discounts; each order earns one star, a beverage star from DRINK_MIN_ORDER or a dessert star below it. */
-  async function placeOrder(u, table, items, key, service) {
+  async function placeOrder(u, table, items, key) {
     const save = (customer) => {
-      const bill = priceOrder(items, { rewards: customer.rewards, drinks: customer.drinks, service });
+      const bill = priceOrder(items, { rewards: customer.rewards, drinks: customer.drinks });
       return db().rpc("place_customer_order", {
         p_customer_id: u.id, p_table_number: table, p_items: items, p_request_key: key,
         p_subtotal: bill.subtotal, p_free_drink: bill.freeDrink, p_free_dessert: bill.freeDessert, p_discount: bill.discount, p_discount_percent: bill.percent, p_used_reward: bill.usedReward,
@@ -584,7 +584,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       const area = await readArea();
       if (area?.ordering_area_on && !areaPassLeft(req, area)) needInside(area, body.location); // no pass, or it has run out
       limit("order" + u.phone, 20, 60 * MIN, "Too many orders. Please wait a while.");
-      const orderId = await placeOrder(u, table, items, key, body.service !== false);
+      const orderId = await placeOrder(u, table, items, key);
       if (items.some((i) => findItem(i.id.split("~").pop())?.stockLeft !== undefined)) menuReadAt = 0; // stock went down: the next menu read shows it
       kot.nudge(); // the kitchen ticket prints straight away
       const order = await findOrder((q) => q.eq("id", orderId), "read order");

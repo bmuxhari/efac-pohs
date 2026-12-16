@@ -1,5 +1,9 @@
 .roles-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--card-gap); align-items: start; }
 
+.roles-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--card-gap); min-width: 0; }
+.permission-cell { display: grid; gap: var(--space-4); }
+.permission-cell small { font-size: var(--text-small-size); color: var(--admin-text-muted); white-space: normal; }
+
 .page-cell { display: inline-flex; align-items: center; gap: var(--space-8); }
 .page-cell svg { width: 18px; height: 18px; color: var(--admin-text-muted); flex: none; }
 .owner-full-access { display: inline-flex; align-items: center; gap: var(--space-8); font-size: var(--text-body-size); font-weight: var(--weight-semibold); color: var(--admin-green); }
