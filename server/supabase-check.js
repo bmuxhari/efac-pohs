@@ -73,4 +73,8 @@ const { error: noteError } = await supabase.rpc("save_sticker_note", { p_note: "
 const { error: noteColumnError } = await supabase.from("cafe_settings").select("sticker_note").limit(1);
 if (/not_allowed|permission denied for function save_sticker_note/.test(noteError?.message || "") && !noteColumnError) console.log("  ✓ QR sticker text: ready");
 else fail(`The QR sticker text isn't set up yet (${noteError?.message || noteColumnError?.message || "no answer"}). Run supabase/migrations/026_qr-sticker-note.sql in the Supabase SQL Editor.`);
+// Ordering only near the café (034_ordering-area.sql): reads one row; nothing changes
+const { error: areaError } = await supabase.from("cafe_settings").select("ordering_area_on, ordering_area_lat, ordering_area_lng, ordering_area_meters").limit(1);
+if (!areaError) console.log("  ✓ ordering area: ready");
+else fail(`The ordering area isn't set up yet (${areaError.message}). Run supabase/migrations/034_ordering-area.sql in the Supabase SQL Editor.`);
 console.log("\n  All good.\n");

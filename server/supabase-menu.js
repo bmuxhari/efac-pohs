@@ -68,6 +68,7 @@ export async function readMenuFromSupabase(supabase) {
       spinMinOrder: settings.spin_min_order, wheelIsOn: settings.wheel_is_on,
       chargesOn: "gst_number" in settings, // GST and the service charge: from when 033_gst-and-daily-bills.sql is run
       webOrdering: settings.web_ordering !== false, // off: orders only from a table's QR (027_qr-ordering.sql)
+      orderingArea: settings.ordering_area_on === true, // on: orders only from near the café, so the page asks for the location (034_ordering-area.sql)
     },
     // the café's contact details for the customer site (Settings in the admin, 024_staff-settings-refunds.sql); null before 024
     cafe: settings.cafe_name ? { name: settings.cafe_name, phone: settings.cafe_phone, address: settings.cafe_address, mapsLink: settings.maps_link, gstNumber: settings.gst_number || "" } : null,

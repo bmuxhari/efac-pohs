@@ -37,6 +37,6 @@ export async function api(path, body, headers = {}) {
     r = await (!body || path === "orders" || path === "push" ? patiently(send) : send());
     data = await r.json();
   } catch { throw offline(); }
-  if (!r.ok) throw Object.assign(new Error(data.error), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(data.error), { status: r.status, code: data.code });
   return data;
 }

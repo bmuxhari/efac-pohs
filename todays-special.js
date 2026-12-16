@@ -1,7 +1,7 @@
 /* The Today's special pop-up, on the home page and the menu page. It shows only on Monday and Wednesday, 11am to 4pm
    (SPECIALS in menu-data.js): once per visit, and again every time a customer logs in. Sold-out dishes are left out. */
 import "./todays-special.css";
-import { SPECIALS, SPECIALS_DAYS, specialItems, isOutOfStock } from "./menu-data.js";
+import { photoSrc, SPECIALS, SPECIALS_DAYS, specialItems, isOutOfStock } from "./menu-data.js";
 
 export const TODAYS_SPECIAL = "todays-special"; // its part of the menu: orders.html?cat=todays-special
 const SEEN = "kaapi-todays-special"; // kept until this tab is closed

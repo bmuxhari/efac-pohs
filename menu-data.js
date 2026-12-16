@@ -263,6 +263,9 @@ export const tablePass = () => { try { const p = JSON.parse(sessionStorage.getIt
 export const saveTablePass = (pass) => { try { if (pass) sessionStorage.setItem("kaapi-table-pass", JSON.stringify(pass)); else sessionStorage.removeItem("kaapi-table-pass"); } catch {} };
 /* this visitor can order: website ordering is on, or they came from a table's QR in this tab */
 export const canOrderHere = () => WEB_ORDERING || Boolean(tablePass());
+/* Ordering only near the café (admin > Settings > Ordering area, 034_ordering-area.sql): the page asks for the customer's
+   location, and the server checks it on every order */
+export let ORDERING_AREA_ON = false;
 /* Orders move on only when staff move them (admin panel or kitchen screen), never by the clock */
 /* what the order's notifications say: the dish names, like a delivery app */
 export const dishesOf = (o) => { const d = o.items.map((i) => (i.qty > 1 ? `${i.qty} × ${i.name}` : i.name)); return d.length === 1 ? d[0] : d.length === 2 ? d.join(" and ") : `${d[0]}, ${d[1]} + ${d.length - 2} more`; };
@@ -406,6 +409,7 @@ export function applyMenu(menu) {
   SPIN_MIN_ORDER = menu.rules.spinMinOrder;
   WHEEL_IS_ON = menu.rules.wheelIsOn !== false;
   WEB_ORDERING = menu.rules.webOrdering !== false;
+  ORDERING_AREA_ON = menu.rules.orderingArea === true;
   CHARGES_ON = menu.rules.chargesOn !== false;
   try { localStorage.setItem("kaapi-web-ordering", WEB_ORDERING ? "on" : "off"); } catch {}
   OFFERS = menu.offers || [];

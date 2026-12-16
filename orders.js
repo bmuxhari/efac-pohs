@@ -2,7 +2,8 @@ import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton, smooth } from "./header.js";
 import { openTodaysSpecial, TODAYS_SPECIAL } from "./todays-special.js";
-import { photoSrc, MENU, menuNow, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, GOOGLE_REVIEW_URL, OFFERS, REWARD_TIERS, SPIN_MIN_ORDER, WHEEL_IS_ON, wheelPrizes, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, WEEKEND_OFFERS, offersOn, isFreeDrink, isFreeDessert, WEB_ORDERING, tablePass, saveTablePass, canOrderHere, CHARGES, CHARGES_ON, CAFE } from "./menu-data.js";
+import { askForLocation, locationForOrder, isAreaProblem } from "./ordering-area.js";
+import { photoSrc, MENU, menuNow, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, GOOGLE_REVIEW_URL, OFFERS, REWARD_TIERS, SPIN_MIN_ORDER, WHEEL_IS_ON, wheelPrizes, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, WEEKEND_OFFERS, offersOn, isFreeDrink, isFreeDessert, WEB_ORDERING, tablePass, saveTablePass, canOrderHere, ORDERING_AREA_ON, CHARGES, CHARGES_ON, CAFE } from "./menu-data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -618,6 +619,7 @@ document.addEventListener("submit", (e) => {
     listenForPush();
     const next = state.next, cameForDish = state.dish || state.cat; state.next = "";
     go(next || (state.table ? "menu" : "tables"));
+    if (ORDERING_AREA_ON) await askForLocation(); // every log in, unless this browser already allows it
     if (!cameForDish) showSpecial(true); // every log in, unless they just came from it to a dish
   });
 });
@@ -703,10 +705,18 @@ const freshStock = () => api("menu").then((answer) => applyMenu(answer.menu)).ca
 async function place() {
   readyAlerts();
   orderKey ||= crypto.getRandomValues(new Uint32Array(4)).join("-");
-  let done;
+  let done, spot; // spot: where the customer is now
+  if (ORDERING_AREA_ON && !(spot = await locationForOrder())) return; // ordering only near the café: no location, no order
   const pass = tablePass(), tableKey = pass?.table === state.table ? pass.key : undefined; // the code from the table's QR
-  try { done = await call("orders", { table: state.table, tableKey, items: lines().map(({ id, qty }) => ({ id, qty })), service: state.service, key: orderKey }); }
-  catch (e) {
+  const send = () => call("orders", { table: state.table, tableKey, items: lines().map(({ id, qty }) => ({ id, qty })), service: state.service, key: orderKey, location: spot });
+  try {
+    while (!done) {
+      try { done = await send(); } catch (e) {
+        if (!isAreaProblem(e)) throw e;
+        if (!(spot = await locationForOrder(e))) return; // too far or not found: they can check again, and the cart stays as it is
+      }
+    }
+  } catch (e) {
     if (e.status === 403) { // website ordering was just switched off, or this QR code has changed: the menu becomes look-only
       orderKey = "";
       if (tableKey) saveTablePass(null);
@@ -866,17 +876,19 @@ function readTable() {
   state.table = !WEB_ORDERING ? tablePass()?.table || 0 : isTable(n) ? n : remembered(); // a removed table's old link falls back to choosing a table
 }
 /* A table's QR sticker opens orders.html?table=10&key=…: the table and its code are kept until this tab is closed,
-   and the code leaves the address bar. With website ordering off, the server checks the code first. */
+   and the code leaves the address bar. With website ordering off, the server checks the code first.
+   true: a table's QR was just scanned, and its code is fine. */
 async function readTableQr() {
   const url = new URL(location.href), table = Number(url.searchParams.get("table")), key = (url.searchParams.get("key") || "").slice(0, 40);
-  if (!url.searchParams.has("key")) return;
+  if (!url.searchParams.has("key")) return false;
   url.searchParams.delete("key");
   history.replaceState(history.state, "", url.pathname + url.search + url.hash);
-  if (!isTable(table) || !key) return;
+  if (!isTable(table) || !key) return false;
   saveTablePass({ table, key });
-  if (WEB_ORDERING) return;
+  if (WEB_ORDERING) return true;
   try { await call("table-pass", { table, tableKey: key }); }
-  catch (e) { if (e.status === 400 || e.status === 403) { saveTablePass(null); toast(e.message); } } // the server can't be reached: it checks again on the order
+  catch (e) { if (e.status === 400 || e.status === 403) { saveTablePass(null); toast(e.message); return false; } } // the server can't be reached: it checks again on the order
+  return true;
 }
 /* the table picked earlier in this tab, so the cart still knows it after a visit to the home page */
 function remember(n) { try { sessionStorage.setItem("kaapi-table", n); } catch {} }
@@ -888,7 +900,7 @@ async function start() {
   await loadMenu();        // the menu, prices and table count from Supabase
   state.cart = getCart();  // drops anything that is no longer on the menu
   state.draft ||= savedForm();
-  await readTableQr();
+  const scanned = await readTableQr();
   readTable();
   state.cat = new URLSearchParams(location.search).get("cat") || "";
   state.dish = new URLSearchParams(location.search).get("dish") || "";
@@ -907,6 +919,7 @@ async function start() {
   }
   go(fromHash() || (!canOrderHere() ? "menu" : !state.user ? "login" : state.table ? "menu" : "tables"), false);
   history.replaceState({ view: state.view }, "");
+  if (ORDERING_AREA_ON && scanned && state.user) await askForLocation(); // already logged in: there is no log in to ask at
   if (!cameForDish && ["menu", "tables"].includes(state.view)) showSpecial(false); // once per visit; not over the login or the cart
 }
 start();

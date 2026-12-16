@@ -9,6 +9,7 @@ import { MENU, findItem, isServedNow, SPECIALS_DAYS, SPECIALS_HOURS, ORDER_NEWS,
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
+import { orderingAreaProblem } from "./ordering-area.js";
 
 const MIN = 60_000, DAY = 24 * 60 * MIN;
 const MENU_LIFE = 30_000; // a menu change in Supabase reaches the site within 30 seconds
@@ -22,7 +23,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const same = (a, b) => timingSafeEqual(Buffer.from(sha(String(a))), Buffer.from(sha(String(b))));
 const monthNow = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
-class Fail extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+class Fail extends Error { constructor(status, msg, code) { super(msg); this.status = status; this.code = code; } } // code: for the page to act on, if it needs to
 
 /* ---------- Supabase rows → the same answers the pages have always had ---------- */
 const CUSTOMER_COLUMNS = "id, phone, name, stars, drink_stars, stars_month, rewards, drinks";
@@ -286,6 +287,14 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     if (!row || !same(row.qr_key, key)) throw new Fail(403, "This QR code isn't working any more. Please scan the QR code on your table, or ask our staff.");
   }
 
+  /* Ordering only near the café (admin > Settings > Ordering area, 034_ordering-area.sql). Read fresh for every order, so
+     a change in Settings counts at once. The customer's location is checked here and not kept. */
+  async function checkOrderingArea(location) {
+    const settings = must(await db().from("cafe_settings").select("*").maybeSingle(), "read ordering area");
+    const problem = orderingAreaProblem(settings, location);
+    if (problem) throw new Fail(403, problem.message, problem.code);
+  }
+
   /* The admin's own Supabase login (sent as "Authorization: Bearer …"), checked here: only an active owner may
      manage staff. Returns the owner's Supabase user. */
   async function needOwner(req) {
@@ -536,6 +545,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
         if (!m || !Number.isInteger(qty) || qty < 1 || qty > 20 || qty > dishes) throw new Fail(400, "Something in your order has changed. Please check it again.");
         return { id: m.id, name: m.name, price: priceNow(m), qty }; // priceNow: today's special may have money off
       });
+      await checkOrderingArea(body.location);
       limit("order" + u.phone, 20, 60 * MIN, "Too many orders. Please wait a while.");
       const orderId = await placeOrder(u, table, items, key, body.service !== false);
       if (items.some((i) => findItem(i.id.split("~").pop())?.stockLeft !== undefined)) menuReadAt = 0; // stock went down: the next menu read shows it
@@ -621,7 +631,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     } catch (e) {
       if (!(e instanceof Fail)) console.error("[kaapi]", e);
       res.statusCode = e.status || 500;
-      res.end(JSON.stringify({ error: e instanceof Fail ? e.message : "Something went wrong. Please try again." }));
+      res.end(JSON.stringify({ error: e instanceof Fail ? e.message : "Something went wrong. Please try again.", ...(e instanceof Fail && e.code && { code: e.code }) }));
     }
   }, { advanceOrders });
 }
