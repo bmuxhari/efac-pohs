@@ -21,7 +21,7 @@ import { DAY, rupees, startOfDay } from "../sample-data/sampleCafeHistory";
 import { canSeeCustomers, useStaffMember } from "../supabase/useAdminSession";
 import { useSupabaseData } from "../supabase/useSupabaseData";
 import { readReports, type ReportOrder, type ReportRange, type ReportsData } from "./useReportsData";
-import { paidAmounts } from "../payments/usePaymentsData";
+import { paidAmounts, paidByText } from "../payments/usePaymentsData";
 import { DownloadReportModal } from "./DownloadReportModal";
 import styles from "./ReportsPage.module.css";
 
@@ -111,7 +111,7 @@ function downloadCsv(orders: ReportOrder[], fileLabel: string, showsPhones: bool
       order.number, order.kotNumber ?? "", placed.toLocaleDateString("en-CA"), placed.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
       order.table, order.peopleCount ?? "", order.isDeletedCustomer ? `${order.customerName} (inactive)` : order.customerName, ...(showsPhones ? [order.customerPhone ? `+91 ${order.customerPhone}` : ""] : []),
       order.items.map((item) => `${item.qty} x ${item.name}`).join("; "),
-      order.subtotal, order.drinkOff ?? 0, order.dessertOff ?? 0, order.reward ? rewardText(order.reward) : "", order.discount, order.serviceCharge ?? 0, order.cgst ?? 0, order.sgst ?? 0, order.total, order.paymentMethod ?? "",
+      order.subtotal, order.drinkOff ?? 0, order.dessertOff ?? 0, order.reward ? rewardText(order.reward) : "", order.discount, order.serviceCharge ?? 0, order.cgst ?? 0, order.sgst ?? 0, order.total, order.paymentMethod ? paidByText(order) : "", // a split bill: "UPI ₹200 + Cash ₹100"
       order.isCancelled ? "Cancelled" : order.paymentStatus === "waiting" ? "Not paid yet" : "Paid",
       order.cancelReason ?? "", order.cancelledBy ?? "",
     ];
