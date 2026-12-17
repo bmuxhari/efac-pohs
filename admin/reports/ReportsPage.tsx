@@ -1,6 +1,6 @@
 /* Reports, from Supabase: sales for today, yesterday, the last 7 days, this week, month or year, or any dates picked on the calendar —
-   over time, by category, by payment method, the best-selling items and the top customers — with a CSV download of
-   every order for the accountant. Owners and managers also see each customer's phone number.
+   over time, by category, by payment method, the best-selling items and the top customers — with "Download reports": a CSV of
+   every order for the accountant, for one date, between dates or a whole month (DownloadReportModal.tsx). Owners and managers also see each customer's phone number.
    Cancelled orders are never counted as sales (the CSV lists them with their reason). Fetched again every minute.
    The search box, category and sorting work on the item and customer lists; the cards and charts always show everything. */
 import { useEffect, useState } from "react";
@@ -22,6 +22,7 @@ import { canSeeCustomers, useStaffMember } from "../supabase/useAdminSession";
 import { useSupabaseData } from "../supabase/useSupabaseData";
 import { readReports, type ReportOrder, type ReportRange, type ReportsData } from "./useReportsData";
 import { paidAmounts } from "../payments/usePaymentsData";
+import { DownloadReportModal } from "./DownloadReportModal";
 import styles from "./ReportsPage.module.css";
 
 const DATE_CHOICES: DateChoice[] = ["today", "yesterday", "last-7-days", "this-week", "this-month", "last-month", "this-year", "one-date", "between"];
@@ -163,6 +164,7 @@ export function ReportsBoard({ data, isStale, searchText, dateFilter, period, is
   const [customerSort, setCustomerSort] = useState<CustomerSortKey>("spent");
   const [showsAllItems, setShowsAllItems] = useState(false);
   const [showsAllCustomers, setShowsAllCustomers] = useState(false);
+  const [isDownloadOpen, setIsDownloadOpen] = useState(false);
   const { toast, showToast } = useAdminToast();
 
   const inPeriod = orders.filter((order) => order.placedAt >= period.start && order.placedAt < period.end);
@@ -251,10 +253,9 @@ export function ReportsBoard({ data, isStale, searchText, dateFilter, period, is
       <PageHeaderActions>
         <AdminButton
           Icon={Download}
-          disabled={isLoadingNewDates}
-          onClick={() => { downloadCsv(inPeriod, period.fileLabel, showsPhones); showToast(`${inPeriod.length} orders downloaded`); }}
+          onClick={() => setIsDownloadOpen(true)}
         >
-          Download CSV
+          Download reports
         </AdminButton>
       </PageHeaderActions>
 
@@ -368,6 +369,17 @@ export function ReportsBoard({ data, isStale, searchText, dateFilter, period, is
 
       </div>
 
+      {isDownloadOpen && (
+        <DownloadReportModal
+          withPhones={showsPhones}
+          onClose={() => setIsDownloadOpen(false)}
+          onDownload={(chosenOrders, fileLabel, withPhoneNumbers) => {
+            downloadCsv(chosenOrders, fileLabel, withPhoneNumbers);
+            showToast(`${chosenOrders.length} ${chosenOrders.length === 1 ? "order" : "orders"} downloaded`);
+            setIsDownloadOpen(false);
+          }}
+        />
+      )}
       {toast}
     </>
   );

@@ -22,3 +22,9 @@
 
 @media (max-width: 1100px) { .report-chart-grid { grid-template-columns: 1fr; } }
 @media (max-width: 720px) { .customer-cell { gap: var(--space-4); } }
+
+/* Download reports window: one date, between dates or a month, then how many orders that is */
+.download-report { display: grid; gap: var(--space-16); min-width: 0; }
+.download-report-month { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-12); }
+.download-report-summary { display: grid; gap: var(--space-4); padding: var(--space-12) var(--space-16); border-radius: 14px; background: var(--admin-sage-light); color: var(--admin-text-dark); overflow-wrap: anywhere; }
+.download-report-summary span { color: var(--admin-text-muted); font-size: var(--text-body-size); }

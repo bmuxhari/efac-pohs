@@ -8,8 +8,8 @@
 .order-cell small { font-size: var(--text-small-size); color: var(--admin-text-muted); }
 .amount-cell { display: grid; justify-items: center; }
 .amount-cell small { font-size: var(--text-small-size); color: var(--admin-text-muted); }
-/* Mark paid (UPI, cash, card) and View bill: icon buttons in each row, named on hover */
-.row-icon-buttons { display: inline-flex; gap: var(--space-8); flex-wrap: nowrap; vertical-align: middle; }
+.amount-split-text { white-space: nowrap; }
+/* View bill, Cancel and Edit: icon buttons in each row, named on hover */
 .row-icon-button { padding-inline: var(--space-8); }
 .row-icon-none { color: var(--admin-text-muted); }
 /* the dates shown, and unpaid bills from before them */
@@ -18,13 +18,9 @@
 .older-unpaid-toggle { margin-left: auto; padding: var(--space-4) var(--space-12); border-radius: 999px; border: 1px solid #c46a1b; background: transparent; color: #a3540f; font: inherit; font-weight: 600; cursor: pointer; }
 .older-unpaid-toggle:hover { background: #fbe3cc; }
 .payments-loading { opacity: .45; pointer-events: none; transition: opacity .2s; }
-/* each way to pay has its own colour: on the "Mark paid" buttons and in the "Paid by" column */
-.pay-upi { --pay-colour: #6d3fc0; --pay-tint: #f1ebfb; }
-.pay-cash { --pay-colour: #2e7d4f; --pay-tint: #e6f4ec; }
-.pay-card { --pay-colour: #2563b8; --pay-tint: #e7effb; }
-.row-icon-button.pay-button { color: var(--pay-colour); background: var(--pay-tint); border-color: color-mix(in srgb, var(--pay-colour) 30%, transparent); }
-.row-icon-button.pay-button:hover:not(:disabled) { border-color: var(--pay-colour); background: var(--pay-tint); }
-.paid-by-cell { display: inline-flex; align-items: center; gap: var(--space-4); color: var(--pay-colour); font-weight: 600; }
+/* "Paid by": UPI, Cash, Card or Split as text, and "Edited" under it when the payment was changed */
+.paid-by-cell { display: inline-grid; justify-items: center; gap: 2px; font-weight: 600; }
+.paid-by-edited-tag { padding: 1px var(--space-8); border-radius: 999px; background: var(--admin-orange-pale); color: #8a4a12; font-size: var(--text-small-size); font-weight: 600; }
 .row-cancel-button { color: var(--admin-red); }
 .row-cancel-button:hover:not(:disabled) { border-color: var(--admin-red); }
 /* the status, and for a cancelled bill the reason under it */
@@ -49,3 +45,12 @@
   .order-cell { gap: var(--space-4); }
   .order-cell small { font-weight: var(--weight-regular); }
 }
+
+/* Edit payment window: how it's paid now (and the last change), the new way, the reason */
+.edit-payment-now { display: grid; gap: var(--space-4); margin-bottom: var(--space-16); padding: var(--space-12) var(--space-16); border-radius: 14px; background: var(--admin-sage-light); }
+.edit-payment-now p:first-child { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--space-8); color: var(--admin-text-dark); }
+.edit-payment-now p:first-child span { color: var(--admin-text-muted); }
+.edit-payment-last { font-size: var(--text-small-size); color: var(--admin-text-muted); overflow-wrap: anywhere; }
+.edit-payment-heading { margin-bottom: var(--space-8); font-weight: var(--weight-semibold); color: var(--admin-text-dark); }
+.edit-payment-same { margin-top: var(--space-12); text-align: center; font-weight: var(--weight-semibold); color: #8a4a12; }
+.edit-payment-reason-input { min-height: 88px; resize: vertical; font: inherit; line-height: 1.45; }

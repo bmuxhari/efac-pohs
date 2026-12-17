@@ -2,7 +2,7 @@
    plus any older bill still not paid
    (paid_at and payment_method, supabase/migrations/013_admin-alerts-and-payments.sql; cancelling, 014_order-cancel.sql).
    Marking the last unpaid order on a table as paid frees the table for the next guests (a database trigger does it). */
-import { adminReadAll, adminSave, AdminRequestError, explainSupabaseError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
+import { adminReadAll, AdminRequestError, explainSupabaseError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import { ORDER_COLUMNS, toLiveOrder, type OrderRow } from "../live-orders/useLiveOrders";
 import { DAY, startOfDay, type HistoryOrder, type PaymentMethod, type PaymentSplit } from "../sample-data/sampleCafeHistory";
 
@@ -12,6 +12,7 @@ const CANCEL_COLUMNS = ", cancel_reason, cancelled_by_name, cancelled_at";
 
 type PaymentRow = OrderRow & {
   paid_at: string | null; payment_method: PaymentMethod | null; payment_split?: PaymentSplit | null;
+  payment_edited_at?: string | null; payment_edited_by_name?: string | null; payment_edit_reason?: string | null;
   cancel_reason?: string | null; cancelled_by_name?: string | null; cancelled_at?: string | null;
 };
 
@@ -26,6 +27,7 @@ export const toBill = (row: PaymentRow): HistoryOrder => {
     percent: order.percent, usedReward: order.usedReward, discount: order.discount, serviceCharge: order.serviceCharge, cgst: order.cgst, sgst: order.sgst, total: order.total, placedAt: order.placedAt,
     paymentMethod: row.paid_at ? row.payment_method : null,
     paymentSplit: row.paid_at ? row.payment_split ?? null : null,
+    paymentEdit: row.paid_at && row.payment_edited_at ? { at: Date.parse(row.payment_edited_at), by: row.payment_edited_by_name ?? null, reason: row.payment_edit_reason ?? "" } : null,
     paymentStatus: isCancelled ? "cancelled" : row.paid_at ? "paid" : "waiting",
     refundedAmount: 0, starEarned: order.starEarned,
     cancelReason: row.cancel_reason ?? null, cancelledBy: row.cancelled_by_name ?? null,
@@ -127,18 +129,30 @@ export async function payOrders(orderIds: string[], payments: PaymentSplit): Pro
   return { tableFreed: Boolean((data as { table_freed?: boolean } | null)?.table_freed) };
 }
 
-/* Marks the bill paid. Returns whether its table is now free (every order on it paid). */
-export async function markBillPaid(bill: HistoryOrder, method: PaymentMethod): Promise<{ tableFreed: boolean }> {
-  const supabase = needAdminSupabase();
-  const lastCleared = async () => {
-    const { data, error } = await supabase.from("table_clearings").select("cleared_at").eq("table_number", bill.table).maybeSingle();
-    if (error) throw new AdminRequestError(explainSupabaseError(error));
-    return (data as { cleared_at: string } | null)?.cleared_at ?? null;
-  };
-  const clearedBefore = await lastCleared();
-  await adminSave(
-    supabase.from("orders").update({ paid_at: new Date().toISOString(), payment_method: method }).eq("id", bill.id).is("paid_at", null).neq("status", "cancelled").select("id"),
-    { mustChangeRows: true },
-  );
-  return { tableFreed: (await lastCleared()) !== clearedBefore }; // the trigger cleared the table just now
+/* The "Paid by" column: UPI, Cash, Card, or Split when more than one method paid it */
+export const isSplitBill = (bill: Pick<HistoryOrder, "paymentSplit">) => Boolean(bill.paymentSplit && Object.keys(bill.paymentSplit).length > 1);
+export const paidByLabel = (bill: Pick<HistoryOrder, "paymentMethod" | "paymentSplit">) => isSplitBill(bill) ? "Split" : bill.paymentMethod ?? "";
+
+/* The owner or a manager changes how a paid bill was paid, with the reason (edit_payment, 044_payment-edits.sql).
+   The new amounts must add up to the bill. Every change is kept in payment_edits. */
+export const PAYMENT_EDIT_REASON_MIN = 3;
+export const PAYMENT_EDIT_REASON_MAX = 300;
+const EDIT_PROBLEMS: Record<string, string> = {
+  not_allowed: "Only the owner or a manager can change a payment.",
+  reason_needed: "Please write why the payment is changing.",
+  reason_too_long: `Please keep the reason under ${PAYMENT_EDIT_REASON_MAX} letters.`,
+  bad_payment: "Please check the amounts: whole rupees, none below zero.",
+  amounts_dont_match: "The amounts don't add up to the bill. Please check them.",
+  no_change: "That's how the bill is paid already. Pick the new way it was paid.",
+  not_paid: "This bill isn't paid yet. Take the payment on Tables.",
+  already_cancelled: "This order was cancelled, so its payment can't change.",
+  order_not_found: "That order isn't there any more.",
+};
+export async function editPayment(bill: HistoryOrder, payments: PaymentSplit, reason: string): Promise<void> {
+  const { error } = await needAdminSupabase().rpc("edit_payment", { p_order_id: bill.id, p_payments: payments, p_reason: reason });
+  if (error) {
+    if (EDIT_PROBLEMS[error.message]) throw new AdminRequestError(EDIT_PROBLEMS[error.message]);
+    if (error.code === "PGRST202") throw new AdminRequestError("Editing payments isn't set up yet. Run supabase/migrations/044_payment-edits.sql in the Supabase SQL Editor.");
+    throw new AdminRequestError(explainSupabaseError(error));
+  }
 }

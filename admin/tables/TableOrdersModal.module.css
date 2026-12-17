@@ -67,6 +67,8 @@
 .payment-choice:hover:not(:disabled) { border-color: var(--payment-colour); transform: translateY(-2px); }
 .payment-choice:focus-visible { outline: 3px solid var(--payment-colour); outline-offset: 2px; }
 .payment-choice:disabled { opacity: .5; cursor: default; }
+/* Payments > Edit payment: the way picked (the tiles there choose, they don't save at once) */
+.payment-choice-selected { border-color: var(--payment-colour); box-shadow: 0 0 0 2px var(--payment-colour) inset; }
 .payment-split { display: grid; gap: var(--space-12); }
 .payment-split-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); padding: var(--space-8) var(--space-12); border-radius: 14px; background: var(--payment-tint); }
 .payment-split-method { display: flex; align-items: center; gap: var(--space-8); color: var(--payment-colour); font-weight: var(--weight-bold); }

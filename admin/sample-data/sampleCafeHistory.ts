@@ -36,6 +36,7 @@ export type HistoryOrder = {
   placedAt: number;
   paymentMethod: PaymentMethod | null; // null while waiting to pay
   paymentSplit?: PaymentSplit | null;  // real bills paid by more than one method, e.g. { UPI: 200, Cash: 100 } (042_split-payments.sql)
+  paymentEdit?: { at: number; by: string | null; reason: string } | null; // the last time the payment was changed on Payments (044_payment-edits.sql)
   paymentStatus: PaymentStatus;
   refundedAmount: number;
   starEarned: boolean;

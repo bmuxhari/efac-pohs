@@ -1,8 +1,8 @@
 /* Payments: every real order's bill on the dates picked (the last 7 days to begin with), waiting to pay, paid or cancelled, with how it was paid.
-   Staff mark counter payments as paid here. Once every order on a table is paid, the table is free again.
-   The owner or a manager can cancel a bill that isn't paid (an emergency), with the reason. */
+   Bills are paid on Tables (UPI, Cash, Card or Split); here "Paid by" shows how, and a split bill shows its parts under the amount.
+   The owner or a manager can cancel a bill that isn't paid (an emergency), or change how a paid bill was paid (Edit), each with the reason. */
 import { useEffect, useState } from "react";
-import { BadgeIndianRupee, CreditCard, Hourglass, IndianRupee, QrCode, ReceiptText, Wallet, XCircle } from "lucide-react";
+import { Hourglass, IndianRupee, Pencil, QrCode, ReceiptText, Wallet, XCircle } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
@@ -12,7 +12,7 @@ import { DataTable } from "../components/DataTable";
 import { AdminButton } from "../components/AdminButton";
 import { CustomerName } from "../components/CustomerName";
 import { useAdminToast } from "../components/useAdminToast";
-import { dayAndTime, rupees, type HistoryOrder, type PaymentMethod } from "../sample-data/sampleCafeHistory";
+import { dayAndTime, rupees, type HistoryOrder, type PaymentMethod, type PaymentSplit } from "../sample-data/sampleCafeHistory";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { useSupabaseData } from "../supabase/useSupabaseData";
 import { canCancelOrders, canChangeServiceCharge, useStaffMember } from "../supabase/useAdminSession";
@@ -20,8 +20,9 @@ import { cancelOrder } from "../live-orders/useLiveOrders";
 import { CancelOrderModal } from "../live-orders/CancelOrderModal";
 import { DateCalendar, DateSelect, useDateFilter, type DateChoice, type DateFilter } from "../components/DateFilter";
 import { FilterBar, NAME_SORTS, SortSelect, compareNames } from "../components/FilterBar";
-import { markBillPaid, paidAmounts, paidByText, readPaymentsPage, setServiceCharge, type PaymentsData } from "./usePaymentsData";
+import { editPayment, isSplitBill, paidAmounts, paidByLabel, paidByText, PAY_METHODS, readPaymentsPage, setServiceCharge, type PaymentsData } from "./usePaymentsData";
 import { OrderBillModal } from "./OrderBillModal";
+import { EditPaymentModal } from "./EditPaymentModal";
 import { ticketName, useStationOf } from "../live-orders/orderStations";
 import styles from "./PaymentsPage.module.css";
 
@@ -50,14 +51,6 @@ const STATUS_PILL: Record<BillStatus, { label: string; tone: "sage" | "orange" |
 };
 const PAGE_SIZE = 30;
 const REFRESH_EVERY_MS = 15_000; // new orders show up by themselves
-// the "Mark paid" buttons in each waiting bill's row: an icon and a colour for each way to pay, no text
-// (UPI: scan the QR code, purple; Cash: a rupee coin, green; Card: blue). The "Paid by" column uses the same.
-const PAY_BUTTONS: { method: PaymentMethod; label: string; Icon: typeof QrCode; colourClass: string }[] = [
-  { method: "UPI", label: "Paid by UPI", Icon: QrCode, colourClass: "pay-upi" },
-  { method: "Cash", label: "Paid by cash", Icon: BadgeIndianRupee, colourClass: "pay-cash" },
-  { method: "Card", label: "Paid by card", Icon: CreditCard, colourClass: "pay-card" },
-];
-const PAY_LOOK = Object.fromEntries(PAY_BUTTONS.map((button) => [button.method, button])) as Partial<Record<PaymentMethod, (typeof PAY_BUTTONS)[number]>>;
 const statusOf = (order: HistoryOrder): BillStatus =>
   order.paymentStatus === "cancelled" ? "cancelled" : order.paymentStatus === "waiting" ? "waiting" : "paid";
 
@@ -98,12 +91,14 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
   const [showsOlderUnpaid, setShowsOlderUnpaid] = useState(false);
   const [shownCount, setShownCount] = useState(PAGE_SIZE);
   const [billToShow, setBillToShow] = useState<HistoryOrder | null>(null);
-  const [payingId, setPayingId] = useState<string | null>(null);
+  const [billToEdit, setBillToEdit] = useState<HistoryOrder | null>(null);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [billToCancel, setBillToCancel] = useState<HistoryOrder | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
   const [isSavingCharge, setIsSavingCharge] = useState(false);
   const staffMember = useStaffMember();
   const canCancel = canCancelOrders(staffMember);
+  const canEditPayments = canCancel; // the same people: the owner and managers
   const { toast, showToast } = useAdminToast();
   useStationOf(); // "BOT #" or "KOT #" on each bill: draws again once the menu sections are read
 
@@ -158,17 +153,19 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
   const countOf = (status: BillStatus) => ordersInPeriod.filter((order) => statusOf(order) === status && matchesChoices(order)).length;
   const hasCancelled = ordersInPeriod.some((order) => statusOf(order) === "cancelled") || statusFilter === "cancelled";
 
-  async function markPaid(order: HistoryOrder, method: PaymentMethod) {
-    setPayingId(order.id);
+  async function saveEdit(order: HistoryOrder, payments: PaymentSplit, reason: string) {
+    setIsSavingEdit(true);
     try {
-      const { tableFreed } = await markBillPaid(order, method);
-      showToast(`Order #${order.number} paid by ${method}${tableFreed ? `. Table ${order.table} is free for the next guests` : ""}`);
+      await editPayment(order, payments, reason);
+      const parts = PAY_METHODS.filter((method) => payments[method]);
+      showToast(`Bill #${order.number} is now paid by ${parts.length > 1 ? parts.map((method) => `${method} ${rupees(payments[method]!)}`).join(" + ") : parts[0]}`);
+      setBillToEdit(null);
       await reload();
     } catch (problem) {
       showToast(problemMessage(problem), "error");
-      await reload(); // someone may have marked it already
+      await reload(); // someone may have changed it already
     } finally {
-      setPayingId(null);
+      setIsSavingEdit(false);
     }
   }
   // another filter, dates or sorting starts from the first page of bills again
@@ -213,7 +210,7 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
             label="Paid by"
             value={methodFilter}
             onChange={setMethodFilter}
-            options={[{ value: "all", label: "Any payment" }, ...PAY_BUTTONS.map(({ method, label }) => ({ value: method, label }))]}
+            options={[{ value: "all", label: "Any payment" }, ...PAY_METHODS.map((method) => ({ value: method, label: `Paid by ${method === "UPI" ? method : method.toLowerCase()}` }))]}
           />
           <PillSelect
             label="Table"
@@ -246,16 +243,18 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
             { key: "order", header: "Bill", isMainColumn: true, render: (order) => <span className={styles["order-cell"]}><b>#{order.number}</b><small>{ticketName(order.items)} #{order.kotNumber} · {dayAndTime(order.placedAt)}</small></span> },
             { key: "table", header: "Table", render: (order) => `Table ${order.table}` },
             { key: "customer", header: "Customer", render: (order) => <CustomerName name={order.customerName} isInactive={order.isInactiveCustomer} /> },
-            { key: "method", header: "Paid by", isHiddenOnSmallTablet: true, render: (order) => {
-              const look = order.paymentMethod ? PAY_LOOK[order.paymentMethod] : undefined;
-              if (order.paymentSplit && Object.keys(order.paymentSplit).length > 1) return <span className={styles["paid-by-cell"]}>{paidByText(order)}</span>; // paid by more than one method
-              if (!look) return order.paymentMethod ?? "—";
-              return <span className={`${styles["paid-by-cell"]} ${styles[look.colourClass]}`}><look.Icon size={16} aria-hidden="true" />{order.paymentMethod}</span>;
-            } },
+            // UPI, Cash, Card or Split as text; "Edited" when the owner or a manager changed it (the reason on hover and in Edit)
+            { key: "method", header: "Paid by", isHiddenOnSmallTablet: true, render: (order) => order.paymentMethod ? (
+              <span className={styles["paid-by-cell"]} title={order.paymentEdit ? `Changed: ${order.paymentEdit.reason}` : undefined}>
+                {paidByLabel(order)}
+                {order.paymentEdit && <small className={styles["paid-by-edited-tag"]}>Edited</small>}
+              </span>
+            ) : <span className={styles["row-icon-none"]}>—</span> },
             {
               key: "amount", header: "Amount", render: (order) => (
                 <span className={styles["amount-cell"]}>
                   <b>{rupees(order.total)}</b>
+                  {isSplitBill(order) && <small className={styles["amount-split-text"]}>{paidByText(order)}</small>}
                   {(order.dessertOff ?? 0) > 0 && <small>free dessert</small>}
                   {order.discount > 0 && <small>{order.usedReward && !order.dessertOff ? "star reward" : `${order.percent}% off`}</small>}
                 </span>
@@ -268,20 +267,6 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
                   {order.cancelReason && <small>{order.cancelReason}</small>}
                 </span>
               ),
-            },
-            {
-              // one tap marks the bill paid: an icon button for each way to pay, named on hover; only while it waits to be paid
-              key: "mark-paid", header: "Mark paid", render: (order) => statusOf(order) === "waiting" ? (
-                <span className={styles["row-icon-buttons"]}>
-                  {PAY_BUTTONS.map(({ method, label, Icon, colourClass }) => (
-                    <AdminButton
-                      key={method} variant="secondary" isSmall Icon={Icon} className={`${styles["row-icon-button"]} ${styles["pay-button"]} ${styles[colourClass]}`}
-                      title={`${label} (order #${order.number})`} aria-label={`${label}, order #${order.number}`}
-                      disabled={payingId !== null} onClick={() => void markPaid(order, method)}
-                    />
-                  ))}
-                </span>
-              ) : <span className={styles["row-icon-none"]}>—</span>,
             },
             {
               key: "bill", header: "Bill", render: (order) => (
@@ -298,7 +283,17 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
                 <AdminButton
                   variant="secondary" isSmall Icon={XCircle} className={`${styles["row-icon-button"]} ${styles["row-cancel-button"]}`}
                   title={`Cancel order #${order.number}`} aria-label={`Cancel order #${order.number}`}
-                  disabled={payingId !== null || isCancelling} onClick={() => setBillToCancel(order)}
+                  disabled={isCancelling} onClick={() => setBillToCancel(order)}
+                />
+              ) : <span className={styles["row-icon-none"]}>—</span>,
+            }] : []),
+            // owner and managers: change how a paid bill was paid, with the reason
+            ...(canEditPayments ? [{
+              key: "edit", header: "Edit", render: (order: HistoryOrder) => statusOf(order) === "paid" ? (
+                <AdminButton
+                  variant="secondary" isSmall Icon={Pencil} className={styles["row-icon-button"]}
+                  title={`Edit payment (bill #${order.number})`} aria-label={`Edit payment, bill #${order.number}`}
+                  disabled={isSavingEdit} onClick={() => setBillToEdit(order)}
                 />
               ) : <span className={styles["row-icon-none"]}>—</span>,
             }] : []),
@@ -320,6 +315,14 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
           isSaving={isSavingCharge}
           onServiceCharge={canChangeServiceCharge(staffMember) ? (isOn) => void changeServiceCharge(openBill, isOn) : undefined}
           onClose={() => setBillToShow(null)}
+        />
+      )}
+      {billToEdit && (
+        <EditPaymentModal
+          bill={billToEdit}
+          isSaving={isSavingEdit}
+          onSave={(payments, reason) => void saveEdit(billToEdit, payments, reason)}
+          onClose={() => setBillToEdit(null)}
         />
       )}
       {billToCancel && (
