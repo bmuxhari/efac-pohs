@@ -10,10 +10,10 @@ const NORMAL = [GS, 0x21, 0x00], TALL = [GS, 0x21, 0x01]; // normal, double heig
 const CUT = [GS, 0x56, 0x42, 0x00];             // feed the paper up to the cutter and cut
 
 // the printer only knows plain letters: "Café" becomes "Cafe", anything else becomes "?"
-const plain = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/[^\x20-\x7e]/g, "?");
+export const plain = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/[^\x20-\x7e]/g, "?");
 
 // a long line broken into lines of "width" letters, later lines indented by "indent" spaces
-function wrap(text, width, indent = 0) {
+export function wrap(text, width, indent = 0) {
   const lines = [];
   let line = "";
   for (const word of plain(text).split(/\s+/).filter(Boolean)) {

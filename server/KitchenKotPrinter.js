@@ -12,16 +12,21 @@
    on a BOT ticket and food on a KOT ticket, never mixed: a printer printing everything prints the two one after the other. Before
    sending one, the ticket is claimed for that printer (kot_prints), so two computers never print it twice. If the printer
    doesn't take it, the claim comes off and it prints once the printer is back; the other printers carry on meanwhile.
-   Once all of them have printed it, the order gets its kot_printed_at. */
+   Once all of them have printed it, the order gets its kot_printed_at.
+   It also prints the table's final bill when the admin asks ("Print on BOT", bill_prints, 044_bill-prints.sql): on the BOT
+   printer, or with none on, the one printing everything (KitchenBillTicket.js). */
 import { Socket } from "node:net";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { kitchenKotTicket, kotLineWidth } from "./KitchenKotTicket.js";
 import { orderPart, partsName, partsOf, sharePrinting } from "./KitchenKotSplit.js";
+import { billFor, kitchenBillTicket } from "./KitchenBillTicket.js";
 
 const LOOK_EVERY = 4000;           // how often to check for tickets still to print
 const SEND_TIMEOUT = 8000;         // a printer that hasn't answered by then is off or unreachable
 const KEEP_TRYING = 12 * 3600_000; // a ticket still unprinted 12 hours after it was asked for is left
 const KOT_COLUMNS = "*, order_items(id, menu_item_id, item_name, quantity)";
+const BILL_FRESH = 30 * 60_000;    // a bill asked for longer ago than this, and still not printed, is left
+const BILL_CLAIM = 60_000;         // a bill claimed this long ago and not printed (the computer stopped) is taken again
 
 /* sends the bytes to host:port, the way LAN receipt printers take print jobs */
 export function sendToKotPrinter(host, port, bytes) {
@@ -151,6 +156,50 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
     }
   }
 
+  /* The final bills asked for in the admin, on the BOT printer (044_bill-prints.sql). Until 044 has been run there are
+     none to print: that is checked again every 5 minutes, so running it needs no restart. */
+  let billsMissingAt = 0;
+  const billPrinter = (printers) => printers.find((p) => p.prints === "drinks") || printers.find((p) => !p.prints || p.prints === "all") || printers[0];
+  async function printBills(db, printers) {
+    if (Date.now() - billsMissingAt < 5 * 60_000) return;
+    const printer = billPrinter(printers);
+    if (!printer?.id) return;
+    const stale = new Date(Date.now() - BILL_CLAIM).toISOString();
+    const { data, error } = await db.from("bill_prints").select("*").is("printed_at", null)
+      .gte("requested_at", new Date(Date.now() - BILL_FRESH).toISOString()).order("requested_at").limit(5);
+    if (error) {
+      if (/bill_prints/.test(error.message)) { billsMissingAt = Date.now(); return; }
+      return trouble("", "Bill printing", "can't read the bills to print", error);
+    }
+    const waiting = data.filter((b) => !b.claimed_at || b.claimed_at < stale);
+    const key = keyOf(printer), label = labelOf(printer);
+    if (!waiting.length || working.has(key)) return;
+    working.add(key);
+    try {
+      for (const b of waiting) {
+        const at = new Date().toISOString();
+        const claimed = await db.from("bill_prints").update({ claimed_at: at }).eq("id", b.id).is("printed_at", null)
+          .or(`claimed_at.is.null,claimed_at.lt."${stale}"`).select("id");
+        if (claimed.error) return trouble("", "Bill printing", "can't claim a bill", claimed.error);
+        if (!claimed.data.length) continue; // another computer has it
+        const rows = await db.from("orders").select("*, order_items(id, menu_item_id, item_name, unit_price, quantity)").in("id", b.order_ids);
+        if (rows.error) { await db.from("bill_prints").update({ claimed_at: null }).eq("id", b.id); return trouble("", "Bill printing", "can't read the orders", rows.error); }
+        const bill = billFor(rows.data);
+        if (!bill) { await db.from("bill_prints").update({ printed_at: at, problem: "Its orders were cancelled: nothing to print." }).eq("id", b.id); continue; }
+        try { await sendToKotPrinter(printer.ip, printer.port, kitchenBillTicket(bill, { width: kotLineWidth(printer.paper_width) })); } catch (e) {
+          trouble(key, label, "isn't taking the bill", e);
+          await db.from("bill_prints").update({ claimed_at: null, problem: String(e.message || e).slice(0, 200) }).eq("id", b.id);
+          await note(db, printer, { problem: String(e.message || e).slice(0, 200), problem_at: at });
+          return; // tried again on the next look
+        }
+        fine(key, label);
+        await db.from("bill_prints").update({ printed_at: new Date().toISOString(), printer_id: printer.id, problem: null }).eq("id", b.id);
+        await note(db, printer, { problem: null, problem_at: null, last_printed_at: new Date().toISOString() });
+        console.log(`[kaapi] Bill printed on ${printer.name}: table ${bill.table}, bill ${bill.billNumbers}, Rs ${bill.total}`);
+      }
+    } finally { working.delete(key); }
+  }
+
   const working = new Set(); // printers busy right now: a slow one never holds up the others
   let checkedIn = 0;
   async function look() {
@@ -172,6 +221,7 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
     if (managed && printers.length) for (const o of waiting.filter((o) => printers.every((p) => hasAll(o, p) && printOf(o, p).printed_at))) { // printed everywhere
       await db.from("orders").update({ kot_printed_at: new Date().toISOString(), kot_reprint: false }).eq("id", o.id).eq("kot_requested_at", o.kot_requested_at);
     }
+    if (managed && on && printers.length) await printBills(db, printers).catch((e) => trouble("", "Bill printing", "failed", e));
     for (const printer of printers) {
       const key = keyOf(printer), todo = waiting.filter((o) => { const print = printOf(o, printer); return !print || (print.printed_at && !hasAll(o, printer)); }), test = printer.test_requested_at;
       if (working.has(key) || !(todo.length || test) || (!on && !test)) continue;

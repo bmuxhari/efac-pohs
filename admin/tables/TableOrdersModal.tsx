@@ -3,7 +3,7 @@
    "One bill for the table" (the switch): the cards are only to look at, cancel or print, and the whole table pays once,
    on the table's bill below the switch, which also shows every order on one printed bill (View bill).
    Paying asks how: UPI, Cash, Card, or Split over several (PaymentMethodModal.tsx, 042_split-payments.sql). */
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, Ban, PartyPopper, Printer, ReceiptText } from "lucide-react";
 import { AdminModal } from "../components/AdminModal";
 import { AdminButton } from "../components/AdminButton";
@@ -16,6 +16,7 @@ import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { canCancelOrders, useStaffMember } from "../supabase/useAdminSession";
 import { rupees, type PaymentSplit } from "../sample-data/sampleCafeHistory";
 import { billAmount, billPaperFor, printTableBill, type BillPaper } from "./printTableBill";
+import { printBillOnBot } from "./printBillOnBot";
 import { peopleText } from "./tablePeople";
 import type { TableSummary } from "./useTablesData";
 import { PaymentMethodModal } from "./PaymentMethodModal";
@@ -56,6 +57,19 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onChanged,
   function print(ordersToPrint: LiveOrder[]) {
     if (!printTableBill(ordersToPrint)) showToast("Your browser blocked the bill window. Allow pop-ups for this site and try again.", "error");
   }
+  /* the same bill on the BOT printer in the café (044_bill-prints.sql) */
+  const [isSendingToBot, setIsSendingToBot] = useState(false);
+  async function printOnBot(ordersToPrint: LiveOrder[]) {
+    if (isSendingToBot) return;
+    setIsSendingToBot(true);
+    try {
+      const answer = await printBillOnBot(ordersToPrint.map((order) => order.id));
+      showToast(answer.text, answer.isError ? "error" : undefined);
+    } finally { setIsSendingToBot(false); }
+  }
+  const botButton = (ordersToPrint: LiveOrder[], isSmall = false) => (
+    <AdminButton variant="secondary" isSmall={isSmall} Icon={Printer} disabled={isSendingToBot} onClick={() => void printOnBot(ordersToPrint)}>{isSendingToBot ? "Sending…" : "Print on BOT"}</AdminButton>
+  );
 
   async function pay(payments: PaymentSplit) {
     if (!paying || isSaving) return;
@@ -105,6 +119,7 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onChanged,
         footer={
           <>
             <AdminButton variant="secondary" onClick={() => setIsFullBillOpen(false)}>Back</AdminButton>
+            {botButton(orders)}
             <AdminButton Icon={Printer} onClick={() => print(orders)}>Download / print</AdminButton>
           </>
         }
@@ -138,6 +153,7 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onChanged,
           order={openOrder} isOneBill={isOneBill} canCancel={canCancel}
           onBack={() => setOpenOrderId(null)}
           onPrint={() => print([openOrder])}
+          printOnBot={botButton([openOrder], true)}
           onCancel={() => setOrderToCancel(openOrder)}
           onPay={() => setPaying({ orders: [openOrder], title: `Bill No ${openOrder.number}` })}
         />
@@ -156,6 +172,7 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onChanged,
               <div className={styles["table-bill-card-actions"]}>
                 <AdminButton variant="secondary" isSmall Icon={ReceiptText} onClick={() => setIsFullBillOpen(true)}>View bill</AdminButton>
                 <AdminButton variant="secondary" isSmall Icon={Printer} onClick={() => print(orders)}>Download / print</AdminButton>
+                {botButton(orders, true)}
               </div>
               <header className={styles["table-bill-card-header"]}>
                 <h3>Table {table.number} bill</h3>
@@ -199,9 +216,9 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onChanged,
 }
 
 /* One order, in full: who, when, every item, the money off, the charges and the total */
-function OrderDetails({ order, isOneBill, canCancel, onBack, onPrint, onCancel, onPay }: {
+function OrderDetails({ order, isOneBill, canCancel, onBack, onPrint, printOnBot, onCancel, onPay }: {
   order: LiveOrder; isOneBill: boolean; canCancel: boolean;
-  onBack: () => void; onPrint: () => void; onCancel: () => void; onPay: () => void;
+  onBack: () => void; onPrint: () => void; printOnBot: ReactNode; onCancel: () => void; onPay: () => void;
 }) {
   const paper = billPaperFor([order]);
   const isPaid = order.paidAt !== null;
@@ -212,6 +229,7 @@ function OrderDetails({ order, isOneBill, canCancel, onBack, onPrint, onCancel, 
         <div className={styles["order-details-actions"]}>
           {canCancel && !isPaid && <AdminButton variant="secondary" isSmall Icon={Ban} className={styles["order-cancel-button"]} onClick={onCancel}>Cancel order</AdminButton>}
           <AdminButton variant="secondary" isSmall Icon={Printer} onClick={onPrint}>Download / print</AdminButton>
+          {printOnBot}
         </div>
       </div>
 
