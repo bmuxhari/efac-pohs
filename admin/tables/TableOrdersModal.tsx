@@ -57,7 +57,7 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onChanged,
   function print(ordersToPrint: LiveOrder[]) {
     if (!printTableBill(ordersToPrint)) showToast("Your browser blocked the bill window. Allow pop-ups for this site and try again.", "error");
   }
-  /* the same bill on the BOT printer in the café (044_bill-prints.sql) */
+  /* the same bill on the BOT printer in the café (045_bill-prints.sql) */
   const [isSendingToBot, setIsSendingToBot] = useState(false);
   async function printOnBot(ordersToPrint: LiveOrder[]) {
     if (isSendingToBot) return;
@@ -76,9 +76,13 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onChanged,
     setIsSaving(true);
     try {
       const { tableFreed } = await payOrders(paying.orders.map((order) => order.id), payments);
+      // the final bill comes out on the BOT printer by itself: the whole table's once every order is paid, else what was paid
+      const printed = await printBillOnBot((tableFreed ? orders : paying.orders).map((order) => order.id)).catch(() => ({ text: "The bill didn't print. Use Print on BOT.", isError: true }));
       await onChanged();
       setPaying(null);
-      showToast(`${paying.title} paid by ${paidText(payments)}${tableFreed ? `. Table ${table.number} is free for the next guests` : ""}`);
+      const paid = `${paying.title} paid by ${paidText(payments)}${tableFreed ? `. Table ${table.number} is free for the next guests` : ""}`;
+      if (printed.isError) showToast(`${paid}. But the bill didn't print: ${printed.text}`, "error");
+      else showToast(`${paid}. The bill is printing on the BOT printer.`);
     } catch (problem) {
       showToast(problemMessage(problem), "error");
     } finally {

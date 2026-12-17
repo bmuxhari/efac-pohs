@@ -59,10 +59,10 @@ const { error: peopleError } = await supabase.from("orders").select("people_coun
 if (!peopleError) console.log("  ✓ People at the table: ready");
 else fail(`People at the table isn't set up yet (${peopleError.message}). Run supabase/migrations/039_people-at-table.sql in the Supabase SQL Editor.`);
 
-// The table's final bill on the BOT printer (044_bill-prints.sql)
+// The table's final bill on the BOT printer (045_bill-prints.sql)
 const { error: billPrintsError } = await supabase.from("bill_prints").select("id").limit(1);
 if (!billPrintsError) console.log("  ✓ Final bill on the BOT printer: ready");
-else fail(`Printing the final bill on the BOT printer isn't set up yet (${billPrintsError.message}). Run supabase/migrations/044_bill-prints.sql in the Supabase SQL Editor.`);
+else fail(`Printing the final bill on the BOT printer isn't set up yet (${billPrintsError.message}). Run supabase/migrations/045_bill-prints.sql in the Supabase SQL Editor.`);
 
 // The rewards (040_rewards.sql): Reward 249, 499, 999, 1999 and the first-order offer, with what they can give
 // (prizes read on their own: from 042 the two tables are linked twice, so one can't be read inside the other)

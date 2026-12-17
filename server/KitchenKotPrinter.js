@@ -13,7 +13,7 @@
    sending one, the ticket is claimed for that printer (kot_prints), so two computers never print it twice. If the printer
    doesn't take it, the claim comes off and it prints once the printer is back; the other printers carry on meanwhile.
    Once all of them have printed it, the order gets its kot_printed_at.
-   It also prints the table's final bill when the admin asks ("Print on BOT", bill_prints, 044_bill-prints.sql): on the BOT
+   It also prints the table's final bill when the admin asks ("Print on BOT", bill_prints, 045_bill-prints.sql): on the BOT
    printer, or with none on, the one printing everything (KitchenBillTicket.js). */
 import { Socket } from "node:net";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
@@ -156,7 +156,7 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
     }
   }
 
-  /* The final bills asked for in the admin, on the BOT printer (044_bill-prints.sql). Until 044 has been run there are
+  /* The final bills asked for in the admin, on the BOT printer (045_bill-prints.sql). Until 045 has been run there are
      none to print: that is checked again every 5 minutes, so running it needs no restart. */
   let billsMissingAt = 0;
   const billPrinter = (printers) => printers.find((p) => p.prints === "drinks") || printers.find((p) => !p.prints || p.prints === "all") || printers[0];

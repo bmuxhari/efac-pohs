@@ -1,4 +1,4 @@
-/* The table's final bill, as ESC/POS commands for the BOT printer ("Print on BOT" in the admin, 044_bill-prints.sql).
+/* The table's final bill, as ESC/POS commands for the BOT printer ("Print on BOT" in the admin, 045_bill-prints.sql).
    The same lines as the bill on screen and the printed paper (admin/tables/printTableBill.ts, billPaperFor): every order of
    the table on one bill, the same dish on one line, add-ons under their dish, reward items as FREE, then the money. */
 import { CHARGES, FIRST_ORDER } from "../menu-data.js";

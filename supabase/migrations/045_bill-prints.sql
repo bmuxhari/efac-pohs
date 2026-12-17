@@ -1,4 +1,4 @@
--- Kaapi: print the table's final bill on the BOT printer. Run in Supabase > SQL Editor, after 043. Safe to run again.
+-- Kaapi: print the table's final bill on the BOT printer. Run in Supabase > SQL Editor, after 044. Safe to run again. (It was 044_bill-prints.sql before: already run = nothing to do.)
 -- Nothing is dropped, so Supabase shouldn't warn.
 --
 --   bill_prints   the bills asked for with "Print on BOT" in the admin (Tables > a table's bill). The print helper in

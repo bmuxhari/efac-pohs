@@ -1,9 +1,9 @@
-/* "Print on BOT": the table's final bill on the BOT printer in the café. The browser can't reach the printer, so this
-   asks for it (request_bill_print, 044_bill-prints.sql) and the print helper on the café computer prints it within a
+/* "Print on BOT", and on every payment in the table window: the final bill on the BOT printer in the café. The browser can't reach the printer, so this
+   asks for it (request_bill_print, 045_bill-prints.sql) and the print helper on the café computer prints it within a
    few seconds (server/KitchenKotPrinter.js, KitchenBillTicket.js). Returns the message for the toast. */
 import { explainSupabaseError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 
-const NOT_SET_UP = "Printing bills on the BOT printer isn't set up yet. Run supabase/migrations/044_bill-prints.sql in the Supabase SQL Editor.";
+const NOT_SET_UP = "Printing bills on the BOT printer isn't set up yet. Run supabase/migrations/045_bill-prints.sql in the Supabase SQL Editor.";
 const HINTS: Record<string, string> = {
   not_allowed: "Only staff can print bills.",
   order_not_found: "An order was cancelled or isn't there any more. Open the table again.",
