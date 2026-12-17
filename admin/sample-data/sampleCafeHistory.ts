@@ -7,6 +7,7 @@ import type { OrderReward } from "../live-orders/useLiveOrders";
 import { createSampleStore } from "./sampleStore";
 
 export type PaymentMethod = "UPI" | "Cash" | "Card";
+export type PaymentSplit = Partial<Record<PaymentMethod, number>>;
 export type PaymentStatus = "paid" | "waiting" | "refunded" | "cancelled"; // cancelled: by the owner or a manager, never paid (014_order-cancel.sql)
 export type HistoryOrderItem = { id: string; name: string; category: string; price: number; qty: number };
 export type HistoryOrder = {
@@ -34,6 +35,7 @@ export type HistoryOrder = {
   total: number;
   placedAt: number;
   paymentMethod: PaymentMethod | null; // null while waiting to pay
+  paymentSplit?: PaymentSplit | null;  // real bills paid by more than one method, e.g. { UPI: 200, Cash: 100 } (042_split-payments.sql)
   paymentStatus: PaymentStatus;
   refundedAmount: number;
   starEarned: boolean;

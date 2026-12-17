@@ -6,7 +6,7 @@
 import { adminReadAll, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import { ORDER_COLUMNS, toLiveOrder, type OrderRow } from "../live-orders/useLiveOrders";
 import { readRefundsBetween, type RefundGiven } from "../refunds/useRefundsData";
-import { type HistoryOrder, type PaymentMethod } from "../sample-data/sampleCafeHistory";
+import { type HistoryOrder, type PaymentMethod, type PaymentSplit } from "../sample-data/sampleCafeHistory";
 
 export type ReportOrder = HistoryOrder & {
   customerId: string | null;          // null once the customer deleted their account
@@ -22,7 +22,7 @@ export type ReportsData = {
 };
 
 type ReportRow = OrderRow & {
-  paid_at?: string | null; payment_method?: PaymentMethod | null;
+  paid_at?: string | null; payment_method?: PaymentMethod | null; payment_split?: PaymentSplit | null;
   cancel_reason?: string | null; cancelled_by_name?: string | null; cancelled_at?: string | null;
 };
 
@@ -62,6 +62,7 @@ export async function readReports(withPhones: boolean, range: ReportRange): Prom
       subtotal: order.subtotal, freeDrinkName: order.freeDrinkName, drinkOff: order.drinkOff, freeDessertName: order.freeDessertName, dessertOff: order.dessertOff, reward: order.reward,
       percent: order.percent, usedReward: order.usedReward, discount: order.discount, serviceCharge: order.serviceCharge, cgst: order.cgst, sgst: order.sgst, total: order.total, placedAt: order.placedAt,
       paymentMethod: row.paid_at ? row.payment_method ?? null : null,
+      paymentSplit: row.paid_at ? row.payment_split ?? null : null, // 042_split-payments.sql
       paymentStatus: isCancelled ? "cancelled" : row.paid_at ? "paid" : "waiting",
       refundedAmount: 0, // refunds are shown on their own (data.refunds); the bill stays as billed
       starEarned: order.starEarned,

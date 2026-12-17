@@ -21,6 +21,7 @@ import { DAY, rupees, startOfDay } from "../sample-data/sampleCafeHistory";
 import { canSeeCustomers, useStaffMember } from "../supabase/useAdminSession";
 import { useSupabaseData } from "../supabase/useSupabaseData";
 import { readReports, type ReportOrder, type ReportRange, type ReportsData } from "./useReportsData";
+import { paidAmounts } from "../payments/usePaymentsData";
 import styles from "./ReportsPage.module.css";
 
 const DATE_CHOICES: DateChoice[] = ["today", "yesterday", "last-7-days", "this-week", "this-month", "last-month", "this-year", "one-date", "between"];
@@ -215,8 +216,9 @@ export function ReportsBoard({ data, isStale, searchText, dateFilter, period, is
   const shownItems = showsAllItems ? listedItems : listedItems.slice(0, TOP_COUNT);
   const methodPoints = [
     ...(["UPI", "Cash", "Card"] as const).map((method) => {
-      const methodOrders = periodOrders.filter((order) => order.paymentStatus === "paid" && order.paymentMethod === method);
-      return { label: method, value: methodOrders.reduce((sum, order) => sum + order.total, 0), detail: `${methodOrders.length} orders` };
+      // a split bill counts under each method it was paid by, with that method's part of it
+      const methodOrders = periodOrders.filter((order) => order.paymentStatus === "paid" && (paidAmounts(order)[method] ?? 0) > 0);
+      return { label: method, value: methodOrders.reduce((sum, order) => sum + (paidAmounts(order)[method] ?? 0), 0), detail: `${methodOrders.length} orders` };
     }),
     { label: "Not paid yet", value: waitingToPay, detail: `${periodOrders.filter((order) => order.paymentStatus === "waiting").length} orders` },
   ].filter((point) => point.value > 0).sort((a, b) => b.value - a.value);

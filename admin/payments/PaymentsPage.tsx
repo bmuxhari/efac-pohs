@@ -20,7 +20,7 @@ import { cancelOrder } from "../live-orders/useLiveOrders";
 import { CancelOrderModal } from "../live-orders/CancelOrderModal";
 import { DateCalendar, DateSelect, useDateFilter, type DateChoice, type DateFilter } from "../components/DateFilter";
 import { FilterBar, NAME_SORTS, SortSelect, compareNames } from "../components/FilterBar";
-import { markBillPaid, readPaymentsPage, setServiceCharge, type PaymentsData } from "./usePaymentsData";
+import { markBillPaid, paidAmounts, paidByText, readPaymentsPage, setServiceCharge, type PaymentsData } from "./usePaymentsData";
 import { OrderBillModal } from "./OrderBillModal";
 import styles from "./PaymentsPage.module.css";
 
@@ -138,7 +138,7 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
   const words = searchText.trim().toLowerCase().replace(/^#/, "");
   // All: paid and yet to pay. Unpaid bills from before these dates join in when asked for ("Show them").
   const withOlder = showsOlderUnpaid && (statusFilter === "all" || statusFilter === "waiting") ? [...ordersInPeriod, ...olderUnpaid] : ordersInPeriod;
-  const matchesChoices = (order: HistoryOrder) => (methodFilter === "all" || order.paymentMethod === methodFilter) && (tableFilter === "all" || String(order.table) === tableFilter);
+  const matchesChoices = (order: HistoryOrder) => (methodFilter === "all" || (paidAmounts(order)[methodFilter] ?? 0) > 0) && (tableFilter === "all" || String(order.table) === tableFilter);
   const visibleOrders = withOlder
     .filter(matchesChoices)
     .filter((order) => (statusFilter === "all" ? statusOf(order) !== "cancelled" : statusOf(order) === statusFilter))
@@ -150,7 +150,7 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
   const paidOrders = ordersInPeriod.filter((order) => statusOf(order) === "paid");
   const collected = paidOrders.reduce((sum, order) => sum + order.total, 0);
   const waiting = ordersInPeriod.filter((order) => statusOf(order) === "waiting");
-  const paidBy = (method: PaymentMethod) => paidOrders.filter((order) => order.paymentMethod === method).reduce((sum, order) => sum + order.total, 0);
+  const paidBy = (method: PaymentMethod) => paidOrders.reduce((sum, order) => sum + (paidAmounts(order)[method] ?? 0), 0); // a split bill counts under each of its methods
   const upiShare = collected ? Math.round((paidBy("UPI") / collected) * 100) : 0;
   // on the status buttons: the bills that fit the payment method and table picked
   const countOf = (status: BillStatus) => ordersInPeriod.filter((order) => statusOf(order) === status && matchesChoices(order)).length;
@@ -246,6 +246,7 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
             { key: "customer", header: "Customer", render: (order) => <CustomerName name={order.customerName} isInactive={order.isInactiveCustomer} /> },
             { key: "method", header: "Paid by", isHiddenOnSmallTablet: true, render: (order) => {
               const look = order.paymentMethod ? PAY_LOOK[order.paymentMethod] : undefined;
+              if (order.paymentSplit && Object.keys(order.paymentSplit).length > 1) return <span className={styles["paid-by-cell"]}>{paidByText(order)}</span>; // paid by more than one method
               if (!look) return order.paymentMethod ?? "—";
               return <span className={`${styles["paid-by-cell"]} ${styles[look.colourClass]}`}><look.Icon size={16} aria-hidden="true" />{order.paymentMethod}</span>;
             } },

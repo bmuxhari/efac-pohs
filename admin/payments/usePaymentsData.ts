@@ -4,14 +4,14 @@
    Marking the last unpaid order on a table as paid frees the table for the next guests (a database trigger does it). */
 import { adminReadAll, adminSave, AdminRequestError, explainSupabaseError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import { ORDER_COLUMNS, toLiveOrder, type OrderRow } from "../live-orders/useLiveOrders";
-import { DAY, startOfDay, type HistoryOrder, type PaymentMethod } from "../sample-data/sampleCafeHistory";
+import { DAY, startOfDay, type HistoryOrder, type PaymentMethod, type PaymentSplit } from "../sample-data/sampleCafeHistory";
 
 export const PAYMENT_DAYS = 30; // when no dates are given: the last 30 days
 const NOT_SET_UP = "Payments aren't set up yet. Run supabase/migrations/013_admin-alerts-and-payments.sql in the Supabase SQL Editor.";
 const CANCEL_COLUMNS = ", cancel_reason, cancelled_by_name, cancelled_at";
 
 type PaymentRow = OrderRow & {
-  paid_at: string | null; payment_method: PaymentMethod | null;
+  paid_at: string | null; payment_method: PaymentMethod | null; payment_split?: PaymentSplit | null;
   cancel_reason?: string | null; cancelled_by_name?: string | null; cancelled_at?: string | null;
 };
 
@@ -25,6 +25,7 @@ export const toBill = (row: PaymentRow): HistoryOrder => {
     subtotal: order.subtotal, freeDrinkName: order.freeDrinkName, drinkOff: order.drinkOff, freeDessertName: order.freeDessertName, dessertOff: order.dessertOff, reward: order.reward,
     percent: order.percent, usedReward: order.usedReward, discount: order.discount, serviceCharge: order.serviceCharge, cgst: order.cgst, sgst: order.sgst, total: order.total, placedAt: order.placedAt,
     paymentMethod: row.paid_at ? row.payment_method : null,
+    paymentSplit: row.paid_at ? row.payment_split ?? null : null,
     paymentStatus: isCancelled ? "cancelled" : row.paid_at ? "paid" : "waiting",
     refundedAmount: 0, starEarned: order.starEarned,
     cancelReason: row.cancel_reason ?? null, cancelledBy: row.cancelled_by_name ?? null,
@@ -89,6 +90,41 @@ export async function setServiceCharge(bill: HistoryOrder, isOn: boolean): Promi
     throw new AdminRequestError(explainSupabaseError(error));
   }
   return { total: data as number };
+}
+
+/* How much each method paid on a bill: its split (042_split-payments.sql), or all of it by its one method. Payments and
+   Reports add these up, so a ₹300 bill paid ₹200 by UPI and ₹100 in cash counts ₹200 under UPI and ₹100 under cash. */
+export const PAY_METHODS: PaymentMethod[] = ["UPI", "Cash", "Card"];
+export function paidAmounts(bill: Pick<HistoryOrder, "paymentMethod" | "paymentSplit" | "total">): PaymentSplit {
+  if (bill.paymentSplit && Object.keys(bill.paymentSplit).length) return bill.paymentSplit;
+  return bill.paymentMethod ? { [bill.paymentMethod]: bill.total } : {};
+}
+/* "UPI ₹200 + Cash ₹100", or just "UPI" */
+export const paidByText = (bill: Pick<HistoryOrder, "paymentMethod" | "paymentSplit" | "total">) => {
+  const split = bill.paymentSplit && Object.keys(bill.paymentSplit).length > 1 ? bill.paymentSplit : null;
+  return split ? PAY_METHODS.filter((method) => split[method]).map((method) => `${method} ₹${split[method]!.toLocaleString("en-IN")}`).join(" + ") : bill.paymentMethod ?? "";
+};
+
+/* Pays one order, or every unpaid order of a table together, by one method or split over several
+   (pay_orders, 042_split-payments.sql). Money for a whole table is shared out over its orders, oldest first.
+   Returns whether the table is now free (every order on it paid). */
+const PAY_PROBLEMS: Record<string, string> = {
+  not_allowed: "Your login can't take payments.",
+  bad_payment: "Please check the amounts: whole rupees, none below zero.",
+  amounts_dont_match: "The amounts don't add up to the bill. Please check them.",
+  already_paid: "This bill was paid a moment ago, on another screen.",
+  already_cancelled: "This order was cancelled, so it can't be paid.",
+  different_tables: "These orders are from different tables.",
+  order_not_found: "That order isn't there any more.",
+};
+export async function payOrders(orderIds: string[], payments: PaymentSplit): Promise<{ tableFreed: boolean }> {
+  const { data, error } = await needAdminSupabase().rpc("pay_orders", { p_order_ids: orderIds, p_payments: payments });
+  if (error) {
+    if (PAY_PROBLEMS[error.message]) throw new AdminRequestError(PAY_PROBLEMS[error.message]);
+    if (error.code === "PGRST202") throw new AdminRequestError("Split payments aren't set up yet. Run supabase/migrations/042_split-payments.sql in the Supabase SQL Editor.");
+    throw new AdminRequestError(explainSupabaseError(error));
+  }
+  return { tableFreed: Boolean((data as { table_freed?: boolean } | null)?.table_freed) };
 }
 
 /* Marks the bill paid. Returns whether its table is now free (every order on it paid). */
