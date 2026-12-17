@@ -2,6 +2,7 @@ import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton, smooth } from "./header.js";
 import { openTodaysSpecial, TODAYS_SPECIAL } from "./todays-special.js";
+import { openNotice } from "./site-notice.js";
 import { AWAY, checkArea, checkAreaQuietly, isAreaProblem } from "./ordering-area.js";
 import { photoSrc, MENU, menuNow, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, MOST_PEOPLE, GOOGLE_REVIEW_URL, OFFERS, FIRST_ORDER, rewardRule, starRewards, firstOffer, rewardFor, rangeText, rewardCard, lastDay, rewardEnds, prizeChoices, prizeSlots, ORDER_NEWS, priceOrder, getCart, saveCart, claimCart, emptyCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, WEEKEND_OFFERS, offersOn, WEB_ORDERING, tablePass, saveTablePass, canOrderHere, isAway, setAway, ORDERING_AREA_ON, CHARGES, CHARGES_ON, CAFE } from "./menu-data.js";
 
@@ -729,6 +730,7 @@ document.addEventListener("submit", (e) => {
     setAway(false); areaUntil = 0; // checked again below, for this log in
     const next = state.next, cameForDish = state.dish || state.cat; state.next = "";
     go(next || (state.table ? "menu" : "tables"));
+    await openNotice({ everyTime: true }); // "Before you order": every log in, before anything else opens
     if (ORDERING_AREA_ON) await checkPlace(); // every log in
     if (!(await checkTableFree())) return; // someone else is at this table: the pop-up instead of today's special
     if (!cameForDish) showSpecial(true); // every log in, unless they just came from it to a dish
@@ -1146,6 +1148,7 @@ async function start() {
   }
   go(fromHash() || (!canOrderHere() ? "menu" : !state.user ? "login" : state.table ? "menu" : "tables"), false);
   history.replaceState({ view: state.view }, "");
+  await openNotice(); // "Before you order": once per visit, before anything else opens
   if (ORDERING_AREA_ON && state.user && !me.areaLeft) {
     if (scanned) await checkPlace(); // already logged in: there is no log in to ask at
     else checkPlace(true); // opened without a scan: no pop-up, but away from the café it's the menu only

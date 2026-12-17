@@ -3,6 +3,7 @@ import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
 import { openTodaysSpecial } from "./todays-special.js";
+import { openNotice } from "./site-notice.js";
 
 /* ================= Helpers ================= */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -264,4 +265,4 @@ async function runIntro() {
   intro.remove();
 }
 /* the Today's special pop-up, once per visit, after the opening and with the real menu */
-Promise.all([runIntro(), loadMenu()]).then(() => openTodaysSpecial());
+Promise.all([runIntro(), loadMenu()]).then(() => openNotice()).then(() => openTodaysSpecial()); // the notice first, once per visit
