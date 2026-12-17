@@ -351,6 +351,24 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     if (!row || !same(row.qr_key, key)) throw new Fail(403, "This QR code isn't working any more. Please scan the QR code on your table, or ask our staff.");
   }
 
+  /* One customer per table: a table is in use from its first order of the day until everyone there has paid (Supabase
+     clears it then) or staff clear it, the same rule as admin > Tables (summariseTables). The tables someone else is using,
+     so this customer can't order there; a table with one of their own orders today is theirs (u null: every table in use). */
+  async function tablesInUseByOthers(u) {
+    const [orders, clearings] = await Promise.all([
+      db().from("orders").select("table_number, customer_id, placed_at").gte("placed_at", cafeDayStart().toISOString()).neq("status", "cancelled"),
+      db().from("table_clearings").select("table_number, cleared_at"),
+    ]);
+    const clearedAt = Object.fromEntries(must(clearings, "read table clearings").map((row) => [row.table_number, Date.parse(row.cleared_at)]));
+    const seated = new Map(); // table -> is this customer one of the people there?
+    for (const o of must(orders, "read tables in use")) {
+      if (Date.parse(o.placed_at) <= (clearedAt[o.table_number] ?? 0)) continue; // from before the table was last cleared
+      seated.set(o.table_number, seated.get(o.table_number) || (Boolean(u) && o.customer_id === u.id));
+    }
+    return [...seated].filter(([, mine]) => !mine).map(([table]) => table).sort((a, b) => a - b);
+  }
+  const tableInUseText = (table) => `Table ${table} is already in use. Please choose another table.`;
+
   /* Ordering only near the café (admin > Settings > Ordering area, 034_ordering-area.sql). The setting is read fresh each
      time, so a change counts at once. The customer's location is checked here and not kept: a customer who is at the café
      gets a pass for AREA_PASS_LIFE, and orders without being asked again until it runs out. The pass is a cookie only this
@@ -529,6 +547,13 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
 
     "GET /api/menu": async () => ({ menu: await freshMenu() }),
 
+    /* the tables other customers are sitting at: the menu page warns before this customer tries to order at one */
+    "GET /api/tables-in-use": async (req) => {
+      const u = await needUser(req);
+      limit("in-use" + u.phone, 60, MIN, "Too many tries. Please wait a minute.");
+      return { inUse: await tablesInUseByOthers(u) };
+    },
+
     /* a table's QR was just scanned: is its code right? (the menu page asks before showing the order buttons) */
     "POST /api/table-pass": async (req, body) => {
       limit("pass" + clientIp(req), 30, MIN, "Too many tries. Please wait a minute.");
@@ -632,6 +657,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
         const sent = await findOrder((q) => q.eq("customer_id", u.id).eq("request_key", key), "read order");
         if (sent) return { order: publicOrder(sent), user: await userOut(u) };
       }
+      if ((await tablesInUseByOthers(u)).includes(table)) throw new Fail(409, tableInUseText(table), "table_in_use"); // someone else is sitting there
       const items = readItems(body);
       const area = await readArea();
       if (area?.ordering_area_on && !areaPassLeft(req, area)) needInside(area, body.location); // no pass, or it has run out

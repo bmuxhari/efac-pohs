@@ -14,7 +14,7 @@ const app = $("#app");
 /* the customer's choices in the cart for a reward: { pick: the free item picked, first: "percent" or "spin" on the first order } */
 const readChoice = () => { try { return JSON.parse(sessionStorage.getItem("kaapi-reward")) || {}; } catch { return {}; } };
 const saveChoice = () => { try { sessionStorage.setItem("kaapi-reward", JSON.stringify(state.choice)); } catch {} };
-const state = { user: null, table: 0, people: 0, view: "", login: null, draft: null, order: null, orders: [], history: [], choice: readChoice(), cart: getCart(), next: "", fromCart: false, cat: "", dish: "" }; // cat, dish: the part of the menu, or the dish, to open it at
+const state = { user: null, table: 0, people: 0, view: "", login: null, draft: null, order: null, orders: [], history: [], choice: readChoice(), cart: getCart(), next: "", fromCart: false, cat: "", dish: "", inUse: [] }; // cat, dish: the part of the menu, or the dish, to open it at; inUse: tables other customers are at
 let poll, tick;
 
 /* ================= Talking to the server ================= */
@@ -335,7 +335,9 @@ const views = {
   tables() {
     return `${trackBar()}${starCard()}
       <div class="head"><div><h1>Hi ${esc(state.user.name.split(" ")[0])}, where are you sitting?</h1><p>Select your table to see the menu.</p></div></div>
-      <div class="tables">${TABLE_NUMBERS.map((n, i) => `<button class="table" style="--i:${i}" data-table="${n}" aria-label="Select table ${n}">${tableArt(n)}</button>`).join("")}</div>`;
+      <div class="tables">${TABLE_NUMBERS.map((n, i) => state.inUse.includes(n)
+        ? `<button class="table table--in-use" style="--i:${i}" data-table="${n}" aria-label="Table ${n} is in use">${tableArt(n)}<span class="table-in-use-label">In use</span></button>`
+        : `<button class="table" style="--i:${i}" data-table="${n}" aria-label="Select table ${n}">${tableArt(n)}</button>`).join("")}</div>`;
   },
 
   menu() {
@@ -699,6 +701,7 @@ document.addEventListener("submit", (e) => {
     const next = state.next, cameForDish = state.dish || state.cat; state.next = "";
     go(next || (state.table ? "menu" : "tables"));
     if (ORDERING_AREA_ON) await checkPlace(); // every log in
+    if (!(await checkTableFree())) return; // someone else is at this table: the pop-up instead of today's special
     if (!cameForDish) showSpecial(true); // every log in, unless they just came from it to a dish
   });
 });
@@ -809,6 +812,7 @@ async function place() {
       done = await send();
     }
   } catch (e) {
+    if (e.code === "table_in_use") { orderKey = ""; tableInUse(state.table, e.message); return; } // someone else sat there first: the cart stays
     if (e.status === 403 && !isAreaProblem(e)) { // website ordering was just switched off, or this QR code has changed: the menu becomes look-only
       orderKey = "";
       if (tableKey) saveTablePass(null);
@@ -930,7 +934,44 @@ function confetti(box) {
   }
 }
 
-function openTable(n) { state.table = n; go(state.fromCart ? "cart" : "menu"); }
+async function openTable(n) {
+  state.table = n;
+  if (!(await checkTableFree())) return; // someone else is sitting there: back to the tables, with the pop-up
+  go(state.fromCart ? "cart" : "menu");
+}
+
+/* One customer per table (Hari, 2026-12-17): once a table has an order from someone, only they can order there until
+   everyone has paid or staff clear it. Asked after a scan, a log in or picking a table; the server checks again on the order.
+   false: the table is taken, and the pop-up is showing. */
+async function checkTableFree() {
+  if (!state.user || !canOrderHere()) return true;
+  const before = state.inUse.join();
+  try { state.inUse = (await call("tables-in-use")).inUse || []; } catch { return true; } // can't ask now: the order is checked anyway
+  if (state.view === "tables" && state.inUse.join() !== before) render(); // website ordering on: the tables in use show as taken
+  if (!state.inUse.includes(state.table)) return true;
+  tableInUse(state.table);
+  return false;
+}
+/* the table is taken: drop it (with website ordering off, its QR code too, so the menu says to scan a table), then say why */
+function tableInUse(n, message) {
+  if (!state.inUse.includes(n)) state.inUse.push(n);
+  if (tablePass()?.table === n) saveTablePass(null);
+  state.table = 0; state.people = 0; remember(0); // the number of people was for that table
+  go(WEB_ORDERING ? "tables" : "menu");
+  document.querySelector(".table-in-use-popup")?.remove();
+  const box = document.createElement("dialog");
+  box.className = "area table-in-use-popup";
+  box.setAttribute("aria-labelledby", "tableInUseTitle");
+  box.innerHTML = `<span class="area__icon">${TABLE_TAKEN_ICON}</span>
+    <h2 id="tableInUseTitle">Table ${n} is already in use</h2>
+    <p>${esc(message?.replace(/^Table \d+ is already in use\. /, "") || "Please choose another table.")}</p>
+    <div class="area__btns"><button class="btn btn--orange" type="button" data-close-table-popup>OK</button></div>`;
+  box.addEventListener("click", (e) => { if (e.target.closest("[data-close-table-popup]")) box.close(); });
+  box.addEventListener("close", () => box.remove());
+  document.body.append(box);
+  box.showModal();
+}
+const TABLE_TAKEN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16M6 10v9M18 10v9M8 6h8"/><path d="M3 3l18 18"/></svg>';
 
 /* logged out or account deleted: the next person on this phone starts with an empty cart and their own location check */
 function leaveCart() { setAway(false); areaUntil = 0; emptyCart(); state.cart = {}; state.people = 0; state.choice = {}; saveChoice(); try { sessionStorage.removeItem("kaapi-people"); } catch {} orderKey = ""; paintCart(state.cart); }
@@ -939,7 +980,7 @@ function leaveCart() { setAway(false); areaUntil = 0; emptyCart(); state.cart = 
 const actions = {
   resend: (b) => busy(b, () => askCode(state.draft)).then(() => state.login && countdown()),
   renumber: () => { state.login = null; render(); },
-  tables: () => { state.table = 0; go("tables"); },
+  tables: () => { state.table = 0; go("tables"); checkTableFree(); }, // fresh list of the tables in use
   menu: () => go("menu"),
   here: (b) => busy(b, () => checkPlace()), // away: "I'm at the cafe now"
   cats: (b) => showCats(b.getAttribute("aria-expanded") !== "true"),
@@ -1071,6 +1112,7 @@ async function start() {
     if (scanned) await checkPlace(); // already logged in: there is no log in to ask at
     else checkPlace(true); // opened without a scan: no pop-up, but away from the café it's the menu only
   }
+  if (!(await checkTableFree())) return; // someone else is at this table: the pop-up instead of today's special
   if (!cameForDish && ["menu", "tables"].includes(state.view)) showSpecial(false); // once per visit; not over the login or the cart
 }
 start();

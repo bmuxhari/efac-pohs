@@ -153,6 +153,14 @@
 .table:is(:hover, :focus-visible, .picked) .room > img:first-child { opacity: 0; transition-delay: .12s; }
 .table:is(:hover, :focus-visible, .picked) .table__name { background: var(--green); color: #fff; }
 .table:focus-visible { outline: 3px solid var(--green); outline-offset: -3px; }
+/* a table another customer is at: faded, and tapping it shows why (the "Table N is already in use" pop-up) */
+.table--in-use { cursor: not-allowed; }
+.table--in-use .room { opacity: .45; filter: grayscale(.7); }
+.table.table--in-use:is(:hover, :focus-visible, .picked) .room { transform: none; }
+.table.table--in-use:is(:hover, :focus-visible, .picked) .room__open { opacity: 0; }
+.table.table--in-use:is(:hover, :focus-visible, .picked) .room > img:first-child { opacity: 1; }
+.table.table--in-use:is(:hover, :focus-visible, .picked) .table__name { background: none; color: var(--ink); }
+.table-in-use-label { margin-top: .15rem; padding: .1rem .6rem; border-radius: 99px; background: var(--orange); color: #fff; font-size: .75rem; font-weight: 700; }
 .track { width: 100%; display: flex; justify-content: space-between; background: var(--sage-3); color: var(--ink); border-radius: 16px; padding: .9rem 1.2rem; margin-bottom: 1.4rem; font-weight: 600; }
 
 /* menu */
