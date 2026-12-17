@@ -7,6 +7,7 @@ import { Armchair, ChevronLeft, ChevronRight, Copy, ExternalLink, PartyPopper, P
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
+import { FilterBar, SortSelect } from "../components/FilterBar";
 import { StatusPill } from "../components/StatusPill";
 import { AdminButton } from "../components/AdminButton";
 import { AdminModal, FormField, formInputClass } from "../components/AdminModal";
@@ -21,11 +22,21 @@ import { addTables, clearTable, MAX_TABLES, nextTableNumbers, readTables, remove
 import { orderLinkFor } from "./tableQrCodes";
 import { openTableQr } from "./tableQrSheet";
 import type { LiveOrder } from "../live-orders/useLiveOrders";
+import { peopleText } from "./tablePeople";
 import styles from "./TablesPage.module.css";
 
 const REFRESH_EVERY_MS = 10_000;
 
 type TableFilterKey = "all" | "in-use" | "free";
+type SortKey = "number" | "longest" | "amount-high";
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: "number", label: "Table number" }, { value: "longest", label: "Longest seated" }, { value: "amount-high", label: "Highest bill" },
+];
+const SORT_TABLES: Record<SortKey, (a: TableSummary, b: TableSummary) => number> = {
+  number: () => 0, // by number whenever two tables are level
+  longest: (a, b) => Number(!a.seatedAt) - Number(!b.seatedAt) || (a.seatedAt ?? 0) - (b.seatedAt ?? 0), // free tables last
+  "amount-high": (a, b) => b.total - a.total,
+};
 
 const TABLE_STATE_TEXT: Record<TableState, { label: string; tone: "grey" | "orange" | "sage" }> = {
   free: { label: "Free", tone: "grey" },
@@ -202,6 +213,7 @@ export function TablesPage({ searchText }: { searchText: string }) {
 function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; isStale: boolean; reload: () => Promise<void>; searchText: string }) {
   const [activeFilter, setActiveFilter] = useState<TableFilterKey>("all");
   const [openTableNumber, setOpenTableNumber] = useState<number | null>(null); // the table whose bills are open
+  const [sortKey, setSortKey] = useState<SortKey>("number");
   const [tableToClear, setTableToClear] = useState<TableSummary | null>(null);
   const [isClearing, setIsClearing] = useState(false);
   const [isAddingTables, setIsAddingTables] = useState(false);
@@ -220,9 +232,11 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
   const TABLES = tables.length; // tables in use (removed ones left out)
 
   const words = searchText.trim().toLowerCase().replace(/^table\s+/, "");
+  const matchesSearch = (table: TableSummary) => !words || String(table.number) === words || table.guests.toLowerCase().includes(words);
   const visibleTables = tables
     .filter((table) => activeFilter === "all" || (activeFilter === "free" ? table.state === "free" : table.state !== "free"))
-    .filter((table) => !words || String(table.number) === words || table.guests.toLowerCase().includes(words));
+    .filter(matchesSearch)
+    .sort((a, b) => SORT_TABLES[sortKey](a, b) || a.number - b.number);
   const tablesInUse = tables.filter((table) => table.state !== "free");
   const openTable = tablesInUse.find((table) => table.number === openTableNumber); // always the latest orders
 
@@ -325,6 +339,14 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
           />
         }
       >
+        <FilterBar
+          searchText={searchText}
+          isChanged={activeFilter !== "all" || sortKey !== "number"}
+          onClear={() => { setActiveFilter("all"); setSortKey("number"); }}
+          note={`${visibleTables.length} ${visibleTables.length === 1 ? "table" : "tables"}`}
+        >
+          <SortSelect value={sortKey} onChange={setSortKey} options={SORT_OPTIONS} />
+        </FilterBar>
         {visibleTables.length === 0 ? (
           <p className={styles["empty-tables-message"]}>{words ? `No table matches "${searchText.trim()}".` : "No tables here right now."}</p>
         ) : (
@@ -338,6 +360,7 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
                 <span className={styles["table-card-number"]}>Table {table.number}</span>
                 <StatusPill tone={TABLE_STATE_TEXT[table.state].tone}>{TABLE_STATE_TEXT[table.state].label}</StatusPill>
                 {table.state !== "free" && <span className={styles["table-card-guests"]}><CustomerNameList people={table.orders} /></span>}
+                {table.state !== "free" && table.people !== null && <span className={styles["table-card-people"]}>{peopleText(table.people)}</span>}
               </button>
             ))}
           </div>
@@ -349,9 +372,9 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
       <SectionCard title="Ordering links for QR stickers" subtitle="Each table has its own link. Customers scan it and the order comes in with the table number.">
         <DataTable
           caption="Ordering link for each table"
-          rows={tables}
+          rows={tables.filter(matchesSearch)}
           rowKey={(table) => String(table.number)}
-          emptyMessage="No tables."
+          emptyMessage={words ? `No table matches "${searchText.trim()}".` : "No tables."}
           columns={[
             { key: "table", header: "Table", isMainColumn: true, render: (table) => <b>Table {table.number}</b> },
             // one kind of option per column, each with its heading; on smaller screens the buttons show as icons, named on hover
@@ -383,7 +406,7 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
       {openTable && !tableToClear && (
         <AdminModal
           title={`Table ${openTable.number}`}
-          subtitle={`Seated ${minutesSince(openTable.seatedAt!, now)} · ${openTable.orders.length} ${openTable.orders.length === 1 ? "order" : "orders"} · ${rupees(openTable.total)}`}
+          subtitle={`${openTable.people !== null ? `${peopleText(openTable.people)} · ` : ""}Seated ${minutesSince(openTable.seatedAt!, now)} · ${openTable.orders.length} ${openTable.orders.length === 1 ? "order" : "orders"} · ${rupees(openTable.total)}`}
           onClose={() => setOpenTableNumber(null)}
           footer={
             <>

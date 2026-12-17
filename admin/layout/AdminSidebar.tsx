@@ -24,7 +24,7 @@ export const ADMIN_NAV_GROUPS: { heading: string; pages: AdminPage[] }[] = [
   ] },
   { heading: "Menu", pages: [
     { key: "menu", label: "Menu & pricing", subtitle: "Items, prices, photos and what is sold out", Icon: Coffee },
-    { key: "offers", label: "Offers", subtitle: "Discounts, stars and the treat wheel", Icon: TicketPercent },
+    { key: "offers", label: "Offers", subtitle: "Discounts and rewards", Icon: TicketPercent },
   ] },
   { heading: "Business", pages: [
     { key: "customers", label: "Customers", subtitle: "Everyone who orders at Social Crust", Icon: UserRound },

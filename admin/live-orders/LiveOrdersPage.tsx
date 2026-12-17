@@ -1,7 +1,7 @@
 /* Live orders, from Supabase, grouped by table. Orders don't move through steps: once a customer places one, it is
    "New" here (and counted on the sidebar and the bell) until someone on the staff taps it to see it in full, or clears it
-   on the bell; then it is "Seen" for everybody. Shows today's orders by default, or any dates (yesterday, this or last month, or From / To on the
-   calendar), for all tables or one. Today is fetched again every 5 seconds, other dates every 30. */
+   on the bell; then it is "Seen" for everybody. Shows today's orders by default, or any dates (yesterday, the last 7 days, this or last month, or picked on the
+   calendar), for all tables or one, sorted as you like. Today is fetched again every 5 seconds, other dates every 30. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Armchair, BellRing, ChevronDown, Clock, Cookie, CupSoda, Gift, IndianRupee, ReceiptText, XCircle } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
@@ -9,16 +9,17 @@ import { SectionCard } from "../components/SectionCard";
 import { PillSelect } from "../components/PillSelect";
 import { AdminButton } from "../components/AdminButton";
 import { CustomerName } from "../components/CustomerName";
-import { DateRangePicker, dateFromText, dateText, shortDay, type DateRange } from "../components/DateRangePicker";
+import { DateCalendar, DateSelect, useDateFilter, type DateChoice, type DateFilter } from "../components/DateFilter";
+import { FilterBar, SortSelect } from "../components/FilterBar";
 import { useAdminToast } from "../components/useAdminToast";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { useSupabaseData } from "../supabase/useSupabaseData";
-import { DAY, startOfDay } from "../sample-data/sampleCafeHistory";
 import { canCancelOrders, useStaffMember } from "../supabase/useAdminSession";
-import { CLEARED_FROM_BELL, OPEN_ORDER_EVENT, ORDERS_SEEN_EVENT, cancelOrder, markOrderSeen, readOrdersBetween, takeOrderToOpen, type LiveOrder, type OrderRange, type RangeOrders } from "./useLiveOrders";
+import { CLEARED_FROM_BELL, OPEN_ORDER_EVENT, ORDERS_SEEN_EVENT, cancelOrder, markOrderSeen, readOrdersBetween, rewardText, takeOrderToOpen, type LiveOrder, type RangeOrders } from "./useLiveOrders";
 import { readLiveToday, type LiveToday } from "./useLiveToday";
 import { CancelOrderModal } from "./CancelOrderModal";
 import { LiveOrderDetailsModal } from "./LiveOrderDetailsModal";
+import { peopleText } from "../tables/tablePeople";
 import styles from "./LiveOrdersPage.module.css";
 
 const REFRESH_EVERY_MS = 5_000; // asks if anything changed; the orders are loaded again only then (adminLiveChanges.ts)
@@ -26,28 +27,14 @@ const RANGE_REFRESH_EVERY_MS = 30_000;
 const TABLES_PER_PAGE = 30;
 const SHOWN_ITEMS = 2; // items on a row; "+ N more" for the rest, all of them in the details
 
-/* The dates shown: one day, a calendar month, or From / To on the calendar (both days included) */
-export type DateChoice = "today" | "yesterday" | "this-month" | "last-month" | "custom";
-const DATE_CHOICES: { value: DateChoice; label: string }[] = [
-  { value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" },
-  { value: "this-month", label: "This month" }, { value: "last-month", label: "Last month" }, { value: "custom", label: "Choose dates…" },
+const DATE_CHOICES: DateChoice[] = ["today", "yesterday", "last-7-days", "this-month", "last-month", "this-year", "one-date", "between"];
+
+/* How the tables, and the orders inside each one, are sorted */
+type SortKey = "new-first" | "newest" | "oldest" | "table" | "amount-high";
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: "new-first", label: "New orders first" }, { value: "newest", label: "Latest order first" }, { value: "oldest", label: "Oldest order first" },
+  { value: "table", label: "Table number" }, { value: "amount-high", label: "Highest amount" },
 ];
-export function rangeFor(choice: DateChoice, custom: DateRange, now = Date.now()): OrderRange & { label: string } {
-  const today = startOfDay(now), date = new Date(today);
-  const named = (from: number, to: number, label: string) => ({ key: `${choice}:${from}:${to}`, from, to, label });
-  const monthName = (time: number) => new Date(time).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
-  if (choice === "yesterday") return named(today - DAY, today, `Yesterday, ${shortDay(today - DAY)}`);
-  if (choice === "this-month") { const first = new Date(date.getFullYear(), date.getMonth(), 1).getTime(); return named(first, today + DAY, `${monthName(first)}, up to today`); }
-  if (choice === "last-month") {
-    const first = new Date(date.getFullYear(), date.getMonth() - 1, 1).getTime(), end = new Date(date.getFullYear(), date.getMonth(), 1).getTime();
-    return named(first, end, monthName(first));
-  }
-  if (choice === "custom") {
-    const from = dateFromText(custom.from), to = dateFromText(custom.to, 1);
-    return named(from, to, custom.from === custom.to ? shortDay(from) : `${shortDay(from)} to ${shortDay(to - DAY)}`);
-  }
-  return named(today, today + DAY, `Today, ${shortDay(today)}`);
-}
 
 const rupees = (amount: number) => "₹" + amount.toLocaleString("en-IN");
 const clockTime = (time: number) => new Date(time).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
@@ -59,15 +46,15 @@ function orderMatchesSearch(order: LiveOrder, searchText: string) {
   if (!words) return true;
   return String(order.table) === words
     || String(order.number).includes(words)
+    || `kot ${order.kotNumber}` === words.replace(/^kot\s*#?\s*/, "kot ")
     || order.customerName.toLowerCase().includes(words)
     || order.items.some((item) => item.name.toLowerCase().includes(words));
 }
 
 export function LiveOrdersPage({ searchText }: { searchText: string }) {
-  const [dateChoice, setDateChoice] = useState<DateChoice>("today");
-  const [custom, setCustom] = useState<DateRange>(() => ({ from: dateText(Date.now()), to: dateText(Date.now()) }));
-  const range = rangeFor(dateChoice, custom);
-  const isToday = dateChoice === "today";
+  const dateFilter = useDateFilter("today");
+  const { range } = dateFilter;
+  const isToday = dateFilter.choice === "today";
   const today = useSupabaseData(readLiveToday, REFRESH_EVERY_MS, { onlyWhenChanged: true });
   // other dates: read only when picked (today's orders come with the 5-second read above)
   const ranged = useSupabaseData(() => (isToday ? Promise.resolve(null) : readOrdersBetween(range)), RANGE_REFRESH_EVERY_MS, { onlyWhenChanged: true });
@@ -100,19 +87,21 @@ export function LiveOrdersPage({ searchText }: { searchText: string }) {
       reload={async () => { await Promise.all([today.reload(), isToday ? Promise.resolve() : ranged.reload()]); }} searchText={searchText}
       ranged={!isToday && ranged.state.status === "ready" && rangedFor === range.key ? ranged.state.data : null}
       rangeProblem={!isToday && ranged.state.status === "problem" ? ranged.state.message : null}
-      dateChoice={dateChoice} onDateChoice={setDateChoice} custom={custom} onCustom={setCustom} rangeLabel={range.label}
+      dateFilter={dateFilter}
     />
   );
 }
 
-export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, rangeProblem = null, dateChoice, onDateChoice, custom, onCustom, rangeLabel, startTable = "all" }: {
+export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, rangeProblem = null, dateFilter, startTable = "all" }: {
   today: LiveToday; isStale: boolean; reload: () => Promise<void>; searchText: string;
   ranged: RangeOrders | null;        // other dates' orders; null for today, or while they load
   rangeProblem?: string | null;
-  dateChoice: DateChoice; onDateChoice: (choice: DateChoice) => void; custom: DateRange; onCustom: (dates: DateRange) => void; rangeLabel: string;
+  dateFilter: DateFilter;
   startTable?: string; // where the page opens (tests use this)
 }) {
   const [tableChoice, setTableChoice] = useState(startTable); // "all" or a table number
+  const [showsOnlyNew, setShowsOnlyNew] = useState(false);
+  const [sortKey, setSortKey] = useState<SortKey>("new-first");
   const [shownTables, setShownTables] = useState(TABLES_PER_PAGE);
   const [orderToCancel, setOrderToCancel] = useState<LiveOrder | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
@@ -122,7 +111,7 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
   const { toast, showToast } = useAdminToast();
   const isNew = (order: LiveOrder) => order.isNew && !seenHere.has(order.id);
 
-  const isToday = dateChoice === "today";
+  const isToday = dateFilter.choice === "today";
   const shownOrders = isToday ? today.orders : ranged?.orders ?? [];
   const isLoadingDates = !isToday && !ranged;
   const pickedTable = tableChoice === "all" ? null : Number(tableChoice);
@@ -136,21 +125,30 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
 
   const visibleOrders = useMemo(() => shownOrders
     .filter((order) => pickedTable === null || order.table === pickedTable)
+    .filter((order) => !showsOnlyNew || isNew(order))
     .filter((order) => orderMatchesSearch(order, searchText))
-    .sort((a, b) => a.placedAt - b.placedAt), [shownOrders, pickedTable, searchText]);
+    .sort((a, b) => a.placedAt - b.placedAt), [shownOrders, pickedTable, searchText, showsOnlyNew, seenHere]); // eslint-disable-line react-hooks/exhaustive-deps
   const visibleTotal = visibleOrders.reduce((sum, order) => sum + order.total, 0);
 
   const tableGroups = useMemo(() => {
     const ordersByTable = new Map<number, LiveOrder[]>();
     for (const order of visibleOrders) ordersByTable.set(order.table, [...(ordersByTable.get(order.table) ?? []), order]);
     return [...ordersByTable.entries()]
-      .map(([table, tableOrders]) => ({ table, orders: tableOrders, newCount: tableOrders.filter(isNew).length, lastPlacedAt: tableOrders[tableOrders.length - 1].placedAt }))
-      // tables with new orders first, then the one that ordered last
-      .sort((a, b) => Number(b.newCount > 0) - Number(a.newCount > 0) || b.lastPlacedAt - a.lastPlacedAt);
-  }, [visibleOrders, seenHere]); // eslint-disable-line react-hooks/exhaustive-deps
+      .map(([table, tableOrders]) => ({
+        table, newCount: tableOrders.filter(isNew).length, total: tableOrders.reduce((sum, order) => sum + order.total, 0),
+        firstPlacedAt: tableOrders[0].placedAt, lastPlacedAt: tableOrders[tableOrders.length - 1].placedAt,
+        // the orders on a table go in the order they came, unless sorted by latest or amount
+        orders: sortKey === "newest" ? [...tableOrders].reverse() : sortKey === "amount-high" ? [...tableOrders].sort((a, b) => b.total - a.total) : tableOrders,
+      }))
+      .sort((a, b) => sortKey === "table" ? a.table - b.table
+        : sortKey === "oldest" ? a.firstPlacedAt - b.firstPlacedAt
+        : sortKey === "amount-high" ? b.total - a.total
+        // tables with new orders first (when asked), then the one that ordered last
+        : (sortKey === "new-first" ? Number(b.newCount > 0) - Number(a.newCount > 0) : 0) || b.lastPlacedAt - a.lastPlacedAt);
+  }, [visibleOrders, seenHere, sortKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // a new table or dates starts from the first page of tables again
-  useEffect(() => setShownTables(TABLES_PER_PAGE), [tableChoice, dateChoice, custom.from, custom.to]);
+  // a new table, dates, filter or sorting starts from the first page of tables again
+  useEffect(() => setShownTables(TABLES_PER_PAGE), [tableChoice, dateFilter.range.key, showsOnlyNew, sortKey]);
 
   // Open or closed tables: by default a table is open if it has a new order, or it's the one table picked.
   // A table staff open or close stays that way while the list refreshes.
@@ -222,7 +220,7 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
         />
         <StatCard label="Orders today" value={today.orders.length} Icon={ReceiptText} note={today.orders.length ? `First at ${clockTime(today.orders[0].placedAt)}` : "No orders yet today"} />
         <StatCard label="Sales today" value={rupees(todaySales)} Icon={IndianRupee} note="After offers and rewards" />
-        <StatCard label="Tables in use" value={`${today.tablesInUse} of ${today.tables.length}`} Icon={Armchair} note="Until everyone there has paid" />
+        <StatCard label="Tables in use" value={`${today.tablesInUse} of ${today.tables.length}`} Icon={Armchair} note={today.peopleNow ? `${peopleText(today.peopleNow)} seated` : "Until everyone there has paid"} />
       </StatCardRow>
 
       {isStale && <p className={styles["live-orders-stale-note"]} role="status">We can't reach the server right now, so this list may be out of date. It will catch up by itself.</p>}
@@ -231,22 +229,24 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
         title="Orders by table"
         subtitle="A new order shows here the moment it's placed. Tap a table to open or close it, and an order to see it in full: that marks it seen. Updates by itself."
       >
-        <div className={styles["live-orders-choices"]}>
-          <PillSelect label="Dates" value={dateChoice} onChange={onDateChoice} options={DATE_CHOICES} />
+        <FilterBar
+          searchText={searchText}
+          isChanged={dateFilter.isChanged || tableChoice !== "all" || showsOnlyNew || sortKey !== "new-first"}
+          onClear={() => { dateFilter.reset(); setTableChoice("all"); setShowsOnlyNew(false); setSortKey("new-first"); }}
+          note={isLoadingDates ? "Loading…"
+            : <><b>{dateFilter.range.label}</b> · {pickedTable === null ? "All tables" : `Table ${pickedTable}`} · {visibleOrders.length} {visibleOrders.length === 1 ? "order" : "orders"} · <b>{rupees(visibleTotal)}</b></>}
+        >
+          <DateSelect filter={dateFilter} choices={DATE_CHOICES} />
           <PillSelect
             label="Table"
             value={tableChoice}
             onChange={setTableChoice}
             options={[{ value: "all", label: "All tables" }, ...tableOptions.map((number) => ({ value: String(number), label: `Table ${number}` }))]}
           />
-          <p className={styles["live-orders-summary"]} role="status">
-            {isLoadingDates ? "Loading…"
-              : <><b>{rangeLabel}</b> · {pickedTable === null ? "All tables" : `Table ${pickedTable}`} · {visibleOrders.length} {visibleOrders.length === 1 ? "order" : "orders"} · <b>{rupees(visibleTotal)}</b></>}
-          </p>
-        </div>
-        {dateChoice === "custom" && (
-          <DateRangePicker key={`${custom.from}:${custom.to}`} label="Orders between dates" value={custom} onApply={onCustom} />
-        )}
+          <PillSelect label="New or all orders" value={showsOnlyNew ? "new" : "all"} onChange={(value) => setShowsOnlyNew(value === "new")} options={[{ value: "all", label: "All orders" }, { value: "new", label: "New only" }]} />
+          <SortSelect value={sortKey} onChange={setSortKey} options={SORT_OPTIONS} />
+        </FilterBar>
+        <DateCalendar filter={dateFilter} label="Orders" />
 
         {rangeProblem && !ranged ? (
           <p className={styles["empty-orders-message"]} role="alert">We couldn't load the orders for these dates. {rangeProblem}</p>
@@ -255,6 +255,7 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
         ) : tableGroups.length === 0 ? (
           <p className={styles["empty-orders-message"]}>
             {searchText.trim() ? `No orders match "${searchText.trim()}".`
+              : showsOnlyNew ? "No new orders here. Every one has been opened."
               : pickedTable !== null ? `No orders on table ${pickedTable} ${isToday ? "today" : "in these dates"}.`
               : isToday ? "No orders yet today. New orders appear here as soon as a table orders."
               : "No orders in these dates."}
@@ -262,7 +263,6 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
         ) : (
           <div className={styles["table-bar-list"]}>
             {tableGroups.slice(0, shownTables).map((group) => {
-              const tableTotal = group.orders.reduce((sum, order) => sum + order.total, 0);
               const isOpen = isTableOpen(group);
               const rowsId = `table-${group.table}-orders`;
               return (
@@ -275,7 +275,7 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
                       <ChevronDown aria-hidden="true" strokeWidth={2} />
                     </button>
                     {group.newCount > 0 && <span className={styles["table-bar-new"]}>{group.newCount} new</span>}
-                    <span className={styles["table-bar-total"]}>{rupees(tableTotal)}</span>
+                    <span className={styles["table-bar-total"]}>{rupees(group.total)}</span>
                     <button type="button" className={styles["table-bar-chevron"]} aria-expanded={isOpen} aria-controls={rowsId} aria-label={isOpen ? `Close table ${group.table}` : `Open table ${group.table}`} onClick={() => toggleTable(group)}>
                       <ChevronDown aria-hidden="true" strokeWidth={2} />
                     </button>
@@ -293,15 +293,15 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
                             key={order.id}
                             className={`${styles["order-row"]} ${orderIsNew ? styles["order-row-new"] : ""}`}
                             tabIndex={0}
-                            aria-label={`Order #${order.number}, ${order.customerName}${orderIsNew ? ", new" : ""}. Open the order details.`}
+                            aria-label={`Bill ${order.number}, KOT #${order.kotNumber}, ${order.customerName}${orderIsNew ? ", new" : ""}. Open the order details.`}
                             onClick={() => void openOrder(order)}
                             onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); void openOrder(order); } }}
                           >
                             <span className={styles["order-number-and-name"]}>
-                              <span className={styles["order-number-pill"]}>#{order.number}</span>
+                              <span className={styles["order-number-pill"]}>Bill {order.number} · KOT #{order.kotNumber}</span>
                               <span className={styles["order-customer"]}><CustomerName name={order.customerName} isInactive={!order.customerId} /></span>
                               <span className={styles["order-time"]}>
-                                <Clock aria-hidden="true" strokeWidth={1.8} />{whenText(order.placedAt)}
+                                <Clock aria-hidden="true" strokeWidth={1.8} />{whenText(order.placedAt)}{order.peopleCount !== null && ` · ${peopleText(order.peopleCount)}`}
                               </span>
                             </span>
                             <span className={`${styles["order-tag"]} ${styles[orderIsNew ? "order-tag-new" : "order-tag-seen"]}`}>{orderIsNew ? "New" : "Seen"}</span>
@@ -310,6 +310,7 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
                               {moreItems > 0 && <span className={styles["more-items"]}> + {moreItems} more</span>}
                             </span>
                             <span className={styles["order-extras"]}>
+                              {order.reward && <span className={styles["extra-pill"]} title={`${rewardText(order.reward)}${order.reward.off ? ` (worth ${rupees(order.reward.off)})` : ""}`}><Gift aria-hidden="true" strokeWidth={1.8} />{order.reward.itemName ? `${order.reward.itemName} free` : `${order.reward.name} ${order.reward.label}`}</span>}
                               {order.prize && <span className={styles["extra-pill"]} title="Free treat from the wheel"><Gift aria-hidden="true" strokeWidth={1.8} />{order.prize}</span>}
                               {!order.prize && order.spin && <span className={`${styles["extra-pill"]} ${styles["extra-pill-waiting"]}`} title="The customer hasn't spun the wheel yet"><Gift aria-hidden="true" strokeWidth={1.8} />Not spun yet</span>}
                               {order.freeDessertName && <span className={styles["extra-pill"]} title={`Loyalty reward: free dessert (−${rupees(order.dessertOff)})`}><Cookie aria-hidden="true" strokeWidth={1.8} />{order.freeDessertName}</span>}
@@ -317,7 +318,7 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
                             </span>
                             <span className={styles["order-amount"]}>
                               {rupees(order.total)}
-                              {order.discount > 0 && <small className={styles["discount-pill"]}>{order.usedReward && !order.dessertOff ? `star reward ${order.percent}% off` : `${order.percent}% off`}</small>}
+                              {order.discount > 0 && <small className={styles["discount-pill"]}>{order.reward ? `${order.reward.name} ${order.percent}% off` : order.usedReward && !order.dessertOff ? `star reward ${order.percent}% off` : `${order.percent}% off`}</small>}
                             </span>
                             {/* the button does its own job; a tap anywhere else on the row opens the details */}
                             <span className={styles["order-actions"]} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>

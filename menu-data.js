@@ -246,6 +246,7 @@ export function findItem(id, now = Date.now()) {
 export let POPULAR = ["spanish-latte", "social-crust-ice-latte", "classic-matcha", "hazelnut-frappe"];
 
 /* Café rules (starting values: the live ones are in Supabase, cafe_settings / order_offers / wheel_prizes) */
+export const MOST_PEOPLE = 50; // the most people one order can be for (the database has the same limit: 039_people-at-table.sql)
 export let TABLES = 12; // the highest table number
 // the café's name, phone, address and map link from the admin's Settings; null until the menu comes from Supabase
 export let CAFE = null;
@@ -279,10 +280,63 @@ export const ORDER_NEWS = {
   ready: (o) => ["Your order is ready ☕", `${dishesOf(o)} ${are(o) === "are" ? "are on their way" : "is on its way"} to table ${o.table}. Enjoy, and thanks for choosing Social Crust 💚`],
   cancelled: (o) => ["Your order was cancelled", `Order #${o.number} was cancelled by the café, so you won't be charged for it. Any reward you used on it is back in your account. Please ask our staff if you have a question.`],
 };
-/* Stars (loyalty points), by the food and drink total before tax, service and any discount. Two kinds, one star per order:
-   STAR_MIN_ORDER or more earns a dessert star (customers.stars); DRINK_MIN_ORDER or more earns a beverage star instead (drink_stars).
-   Five of a kind in one calendar month = a reward waiting for the next order of at least that amount: a brownie, cookie or
-   croissant free (customers.rewards), or any one beverage free (customers.drinks). Without one in the order, it waits. */
+/* Rewards (supabase/migrations/040_rewards.sql), by the food and drink total before tax, service and any discount.
+   Four rewards by the size of the order, each with its own stars. An order earns one star, only for the reward its size
+   falls in (none below the smallest). The first star starts that reward's month (validMonths): stars, and a reward not
+   used by the end of it, are gone, and the next star starts a new month.
+   With all its stars, the reward is used by the next order in the same range: a coin toss or a spin in the cart, before
+   ordering, gives a free item (added at ₹0) or money off. That order earns no star and gets none of the normal offers.
+   spinMin: on reward orders below it, percentOff instead of a spin (Reward 1999: 10% off, a spin from ₹3,999).
+   "first": a customer's first order of min or more chooses percentOff or a spin, and earns its star as well.
+   Prizes: item (that item free), pick (the customer picks one of itemIds, or of the menu section categoryId), percent (money off).
+   The admin changes all of it (Offers > Rewards); applyMenu() swaps in the café's. The names here are the starting values. */
+const prizeItem = (label, id) => ({ kind: "item", label, itemIds: [id], categoryId: null });
+const prizePick = (label, itemIds, categoryId = null) => ({ kind: "pick", label, itemIds, categoryId });
+export const FIRST_ORDER = "first";
+export let REWARDS = [
+  { id: "r249", name: "Reward 249", min: 249, max: 498, starsNeeded: 5, validMonths: 1, play: "toss", spinMin: null, percentOff: 0, isOn: true,
+    prizes: [prizeItem("Ginger Honey Lemon Tea", "ginger-honey-lemon-tea"), prizePick("Croissant", ["mediterranean-croissant", "greek-caress-croissant"])] },
+  { id: "r499", name: "Reward 499", min: 499, max: 998, starsNeeded: 5, validMonths: 1, play: "spin", spinMin: null, percentOff: 0, isOn: true,
+    prizes: [prizeItem("Guava Zing", "guava-zing"), prizeItem("Lemon Iced Tea", "lemon-iced-tea"), prizeItem("Cookie with Ice Cream", "double-chocolate-cookie-with-ice-cream")] },
+  { id: "r999", name: "Reward 999", min: 999, max: 1998, starsNeeded: 5, validMonths: 1, play: "spin", spinMin: null, percentOff: 0, isOn: true,
+    prizes: [prizeItem("Hazelnut Frappe", "hazelnut-frappe"), prizeItem("Hot Mocha", "hot-mocha"), prizePick("Dessert", [], "desserts"), prizeItem("Classic Tres Leches", "classic-tres-leches")] },
+  { id: "r1999", name: "Reward 1999", min: 1999, max: null, starsNeeded: 5, validMonths: 1, play: "spin", spinMin: 3999, percentOff: 10, isOn: true,
+    prizes: [prizePick("Cheesecake", ["biscoff-cheesecake", "strawberry-cheesecake"]), prizeItem("Classic Matcha", "classic-matcha"), prizePick("Garlic Bread", ["cheesy-garlic-bread", "roasted-mushroom-cheese-garlic-bread"]), { kind: "percent", label: "50% off", itemIds: [], categoryId: null, percent: 50 }] },
+  { id: FIRST_ORDER, name: "First order", min: 3999, max: null, starsNeeded: 1, validMonths: 1, play: "spin", spinMin: null, percentOff: 10, isOn: true,
+    prizes: [prizeItem("Jalapeno Cheese Balls", "jalapeno-cheese-balls"), prizeItem("Fresh Lime Soda", "fresh-lime-soda"), prizePick("Hot Tea", ["turmeric-ginger-herbal-tea", "green-tea", "ginger-honey-lemon-tea"])] },
+].map((rule) => ({ ...rule, prizes: rule.prizes.map((prize, i) => ({ id: `${rule.id}-${i + 1}`, ...prize })) }));
+export const rewardRule = (id) => REWARDS.find((r) => r.id === id) || null;
+/* the four rewards that collect stars, smallest first (only those switched on) */
+export const starRewards = () => REWARDS.filter((r) => r.id !== FIRST_ORDER && r.isOn).sort((a, b) => a.min - b.min);
+export const firstOffer = () => REWARDS.find((r) => r.id === FIRST_ORDER && r.isOn) || null;
+/* the reward an order of this size collects stars for, or uses */
+export const rewardFor = (subtotal) => starRewards().filter((r) => subtotal >= r.min && (r.max == null || subtotal <= r.max)).pop() || null;
+/* "₹249 to ₹498", "₹1,999 or more" */
+export const rangeText = (r) => r.max == null ? `₹${r.min.toLocaleString("en-IN")} or more` : `₹${r.min.toLocaleString("en-IN")} to ₹${r.max.toLocaleString("en-IN")}`;
+/* the customer's stars for one reward, as they are now: a month that has ended counts as nothing.
+   user.loyalty.cards[id] = { stars, ready, startedAt, endsAt (ms; the moment it ends), prize (the toss or spin, kept) } */
+const NO_CARD = { stars: 0, ready: false, startedAt: null, endsAt: null, prize: null };
+export function rewardCard(user, id, now = Date.now()) {
+  const card = user?.loyalty?.cards?.[id];
+  return card && !(card.endsAt && card.endsAt <= now) ? card : NO_CARD;
+}
+/* the last day a reward's month runs to, for "valid till 17/01/2027" */
+export const lastDay = (endsAt) => new Date(endsAt - 1);
+/* when a reward's month that starts now ends: midnight after the same date months later, India time (17/12 -> the end of
+   17/01). A shorter month ends on its last day, as in the database (040_rewards.sql) */
+export function rewardEnds(start, months) {
+  const d = new Date(start + 19_800_000), y = d.getUTCFullYear(), m = d.getUTCMonth() + months;
+  return Date.UTC(y, m, Math.min(d.getUTCDate(), new Date(Date.UTC(y, m + 1, 0)).getUTCDate()) + 1) - 19_800_000;
+}
+/* what a prize can be right now: the items on the menu and in stock (a pick from a menu section: everything in it) */
+export function prizeChoices(prize, now = Date.now()) {
+  if (!prize || prize.kind === "percent") return [];
+  const ids = prize.kind === "pick" && prize.categoryId ? MENU.filter((m) => m.cat === prize.categoryId).map((m) => m.id) : prize.itemIds || [];
+  return ids.map((id) => findItem(id, now)).filter((m) => m && !m.dish && !isOutOfStock(m));
+}
+/* the prizes a toss or spin can land on now: money off, or an item that is in stock */
+export const prizeSlots = (rule, now = Date.now()) => (rule?.prizes || []).filter((p) => p.kind === "percent" || prizeChoices(p, now).length > 0);
+/* the old dessert and beverage stars (before 040), kept for old orders and the admin's sample history */
 export let STARS_NEEDED = 5;
 export let STAR_MIN_ORDER = 499;    // earns a dessert star; the free dessert comes off orders this big
 export let DRINK_MIN_ORDER = 999;   // earns a beverage star instead; the free beverage comes off orders this big
@@ -368,28 +422,45 @@ export function chargesOn(food) {
   const serviceCharge = part(food, CHARGES.service);
   return { serviceCharge, cgst: part(food + serviceCharge, CHARGES.cgst), sgst: part(food + serviceCharge, CHARGES.sgst) };
 }
-/* What an order costs. items: [{ id, name, price, qty }]; user: { rewards, drinks } = free desserts and free beverages waiting.
-   A free dessert waiting takes the dearest brownie, cookie or croissant off an order of STAR_MIN_ORDER or more; a free beverage
-   the dearest beverage off an order of DRINK_MIN_ORDER or more (one piece or cup).
-   The normal offers (OFFERS and the big-order spin) are only for orders that use no reward, and only while offersOn().
-   An order big enough for REWARD_TIERS gets that money off and a spin instead (starOff).
-   usedReward: any reward was used; usedDessertReward / usedDrinkReward say which.
-   spin: the order gets a turn on the treat wheel (a big order, or a starOff one). */
-export function priceOrder(items, { rewards = 0, drinks = 0 } = {}, now = Date.now()) {
+/* What an order costs. items: [{ id, name, price, qty }]; user: the customer (user.loyalty, see rewardCard; loyalty.firstOrder:
+   the first-order offer is theirs). choice: { pick: the item chosen for a "pick" prize, first: "percent" or "spin" }.
+   reward: the reward this order uses, { rule, name, prize, item: the free item or null, off: what it is worth }, and freeLine
+   the free item to add to the order at ₹0. needs: what the customer still has to do before ordering: "spin" (the toss or spin
+   of needsRule), "pick" (choose the free item), "first" (money off or a spin), or "".
+   starRule: the reward this order earns a star for. The normal offers (OFFERS, while offersOn()) are for orders with no reward. */
+export function priceOrder(items, user = {}, now = Date.now(), choice = {}) {
   const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
-  const dearest = (fits) => items.filter((i) => !String(i.id).includes("~") && fits(findItem(i.id))).sort((a, b) => b.price - a.price)[0];
-  const asFree = (i) => i ? { id: i.id, name: i.name, price: i.price } : null;
-  const tier = (list) => list.reduce((b, [min, off]) => (subtotal >= min ? off : b), 0);
-  const starPercent = rewards > 0 || drinks > 0 ? tier(REWARD_TIERS) : 0, starOff = starPercent > 0;
-  const freeDrink = asFree(drinks > 0 && !starOff && subtotal >= DRINK_MIN_ORDER ? dearest(isFreeDrink) : null), drinkOff = freeDrink?.price || 0;
-  const freeDessert = asFree(rewards > 0 && !starOff && subtotal >= STAR_MIN_ORDER ? dearest(isFreeDessert) : null), dessertOff = freeDessert?.price || 0;
-  const normal = !starOff && !freeDrink && !freeDessert && offersOn(now); // the normal offers don't add to a reward
-  const percent = starOff ? starPercent : normal ? tier(OFFERS) : 0, discount = Math.floor((subtotal - drinkOff - dessertOff) * percent / 100);
-  const usedDessertReward = !!freeDessert || (starOff && rewards > 0), usedDrinkReward = !!freeDrink || (starOff && !usedDessertReward);
-  const food = subtotal - drinkOff - dessertOff - discount, charges = chargesOn(food);
-  return { subtotal, freeDrink, drinkOff, freeDessert, dessertOff, usedReward: usedDessertReward || usedDrinkReward, usedDessertReward, usedDrinkReward, starOff, spin: WHEEL_IS_ON && (starOff || (normal && subtotal >= SPIN_MIN_ORDER)), percent, discount, ...charges, total: food + charges.serviceCharge + charges.cgst + charges.sgst };
+  const rule = rewardFor(subtotal), card = rule ? rewardCard(user, rule.id, now) : NO_CARD, first = firstOffer();
+  const money = (r) => ({ kind: "percent", label: `${r.percentOff}% off`, percent: r.percentOff });
+  let use = null, prize = null, needs = "";
+  if (rule && card.ready) {
+    use = rule;
+    if (rule.spinMin != null && subtotal < rule.spinMin) prize = money(rule); // Reward 1999 under ₹3,999: 10% off
+    else if (card.prize) prize = card.prize; else needs = "spin";
+  } else if (first && user?.loyalty?.firstOrder && subtotal >= first.min) {
+    use = first;
+    const saved = rewardCard(user, FIRST_ORDER, now).prize; // spun already: that's the choice
+    if (saved) prize = saved;
+    else if (choice.first === "percent") prize = money(first);
+    else needs = choice.first === "spin" ? "spin" : "first";
+  }
+  let item = null;
+  if (prize && prize.kind !== "percent") {
+    const choices = prizeChoices(prize, now);
+    item = prize.kind === "pick" ? choices.find((m) => m.id === choice.pick) || null : choices[0] || null;
+    if (!item) needs = prize.kind === "pick" && choices.length ? "pick" : "spin"; // what was won has run out since: spin again
+  }
+  const tier = OFFERS.reduce((best, [min, off]) => (subtotal >= min ? off : best), 0);
+  const percent = use ? (!needs && prize?.kind === "percent" ? prize.percent : 0) : offersOn(now) ? tier : 0;
+  const discount = Math.floor(subtotal * percent / 100), value = item ? priceNow(item, now) : 0;
+  const reward = use && !needs ? { rule: use.id, name: use.name, prize, item: item && { id: item.id, name: item.name, price: value }, off: item ? value : discount } : null;
+  const freeLine = reward?.item ? { id: item.id, name: `${item.name} (FREE)`, price: 0, qty: 1, img: item.img, free: true } : null;
+  const food = subtotal - discount, charges = chargesOn(food);
+  return { subtotal, reward, freeLine, needs, needsRule: needs ? use.id : null, prize: needs === "pick" ? prize : null, starRule: rule && !card.ready ? rule.id : null,
+    usedReward: Boolean(reward), percent, discount, ...charges, total: food + charges.serviceCharge + charges.cgst + charges.sgst,
+    freeDrink: null, drinkOff: 0, freeDessert: null, dessertOff: 0, starOff: false, spin: false }; // the old free treats and wheel: never now
 }
-/* the bill for a subtotal alone, with no free treats (the admin's sample history uses it) */
+/* the bill for a subtotal alone, with no reward (the admin's sample history uses it) */
 export function discountFor(subtotal, now = Date.now()) {
   const { percent, discount } = priceOrder([{ id: "", price: subtotal, qty: 1 }], {}, now);
   return { percent, usedReward: false, discount };
@@ -421,6 +492,7 @@ export function applyMenu(menu) {
   OFFERS = menu.offers || [];
   PRIZES = menu.prizes || [];
   PRIZE_PHOTOS = menu.prizePhotos || {};
+  REWARDS = Array.isArray(menu.rewards) ? menu.rewards : []; // none before 040_rewards.sql has been run
   CAFE = menu.cafe || null;
   return true;
 }

@@ -9,8 +9,10 @@ export type LiveOrderStatus = "placed" | "preparing" | "ready" | "served";
 export type LiveOrderItem = { id: string; name: string; price: number; qty: number };
 export type LiveOrder = {
   id: string;
-  number: number;
+  number: number;    // the bill number: carries on from day to day (037_continuous-bill-numbers.sql)
+  kotNumber: number; // the kitchen ticket's number: from 1 each day
   table: number;
+  peopleCount: number | null; // how many are at the table; null on orders from before 039_people-at-table.sql
   customerId: string | null; // null once the customer has deleted their account (009_push-and-delete.sql)
   customerName: string;
   items: LiveOrderItem[];
@@ -30,10 +32,21 @@ export type LiveOrder = {
   placedAt: number;
   starEarned: boolean;          // a loyalty star
   drinkStarEarned: boolean;
-  spin: boolean;          // ordered enough for a spin of the treat wheel
-  prize: string | null;   // what the wheel gave, once they spun
+  spin: boolean;          // older orders: ordered enough for a spin of the treat wheel
+  prize: string | null;   // older orders: what the wheel gave, once they spun
+  reward: OrderReward | null; // the reward this order used (040_rewards.sql)
+  starRule: string | null;    // the reward it earned a star for: r249, r499, r999 or r1999
+  paidAt: number | null;
   isNew: boolean;         // nobody on the staff has opened it yet (only read by Live orders; false elsewhere)
 };
+
+/* A reward an order used: its free item (in the order at ₹0, worth "off") or its money off */
+export type OrderReward = { rule: string; name: string; label: string; itemName: string | null; percent: number | null; off: number };
+/* "Reward 249" from r249; "First order" for the first-order offer */
+export const rewardName = (rule: string) => (rule === "first" ? "First order" : `Reward ${rule.replace(/^r/, "")}`);
+/* "Reward 499: Guava Zing free", "Reward 1999: 10% off" */
+export const rewardText = (reward: OrderReward) => `${reward.name}: ${reward.itemName ? `${reward.itemName} free` : reward.label}`;
+type RewardPrizeRow = { label?: string; percent?: number | null; item?: { name?: string } | null } | null;
 
 // every column, so the admin keeps working before a migration that adds some has been run (033_gst-and-daily-bills.sql)
 export const ORDER_COLUMNS: string = "*, order_items(id, menu_item_id, item_name, unit_price, quantity)";
@@ -42,20 +55,27 @@ const LIVE_COLUMNS = ORDER_COLUMNS + ", seen_at";
 
 type OrderItemRow = { id: number; menu_item_id: string; item_name: string; unit_price: number; quantity: number };
 export type OrderRow = {
-  id: string; order_number: number; bill_number?: number | null; customer_id: string | null; customer_name: string; table_number: number;
+  id: string; order_number: number; bill_number?: number | null; running_bill_number?: number | null; customer_id: string | null; customer_name: string; table_number: number; people_count?: number | null; paid_at?: string | null;
   subtotal: number; free_drink_name: string | null; drink_off: number; free_dessert_name: string | null; dessert_off: number; discount: number; discount_percent: number; used_reward: boolean; service_charge?: number; cgst?: number; sgst?: number; total: number;
   status: LiveOrderStatus; star_earned: boolean; drink_star_earned: boolean; has_spin: boolean; prize: string | null;
   placed_at: string; seen_at?: string | null; order_items: OrderItemRow[];
+  star_rule?: string | null; reward_rule?: string | null; reward_prize?: RewardPrizeRow; reward_off?: number | null; // 040_rewards.sql
 };
+const toReward = (row: OrderRow): OrderReward | null => row.reward_rule ? {
+  rule: row.reward_rule, name: rewardName(row.reward_rule), label: row.reward_prize?.label ?? (row.reward_prize?.percent ? `${row.reward_prize.percent}% off` : "Reward"),
+  itemName: row.reward_prize?.item?.name ?? null, percent: row.reward_prize?.percent ?? null, off: row.reward_off ?? 0,
+} : null;
 
 export const toLiveOrder = (row: OrderRow): LiveOrder => ({
-  id: row.id, number: row.bill_number ?? row.order_number, // starts from 1 each day (033_gst-and-daily-bills.sql); older orders keep their number
-  table: row.table_number, customerId: row.customer_id, customerName: row.customer_name,
+  id: row.id, number: row.running_bill_number ?? row.bill_number ?? row.order_number,
+  kotNumber: row.bill_number ?? row.order_number, // orders.bill_number is the number of the day (033_gst-and-daily-bills.sql)
+  table: row.table_number, peopleCount: row.people_count ?? null, customerId: row.customer_id, customerName: row.customer_name,
   items: [...row.order_items].sort((a, b) => a.id - b.id).map((item) => ({ id: item.menu_item_id, name: item.item_name, price: item.unit_price, qty: item.quantity })),
   subtotal: row.subtotal, freeDrinkName: row.free_drink_name, drinkOff: row.drink_off, freeDessertName: row.free_dessert_name, dessertOff: row.dessert_off ?? 0,
   percent: row.discount_percent, usedReward: row.used_reward, discount: row.discount, serviceCharge: row.service_charge ?? 0, cgst: row.cgst ?? 0, sgst: row.sgst ?? 0, total: row.total,
   status: row.status, placedAt: Date.parse(row.placed_at), starEarned: row.star_earned, drinkStarEarned: row.drink_star_earned,
-  spin: row.has_spin, prize: row.prize, isNew: row.seen_at === null,
+  spin: row.has_spin, prize: row.prize, paidAt: row.paid_at ? Date.parse(row.paid_at) : null, isNew: row.seen_at === null,
+  reward: toReward(row), starRule: row.star_rule ?? null,
 });
 
 /* Placed orders that match "narrow", oldest first, every one of them (in batches).

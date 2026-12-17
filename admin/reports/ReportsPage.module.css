@@ -1,4 +1,6 @@
-.report-period-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); flex-wrap: wrap; margin-bottom: var(--card-gap); }
+.report-show-all { display: flex; justify-content: center; margin-top: var(--space-16); }
+.report-search-note { font-size: var(--text-body-size); font-weight: var(--weight-semibold); color: var(--admin-green); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 720px) { .report-search-note { grid-column: 1 / -1; } }
 .report-chart-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--card-gap); margin: var(--card-gap) 0; align-items: start; }
 
 /* "Loading sales…" or a problem with a Try again button */
@@ -15,9 +17,6 @@
 .refunds-total span, .refunds-none { color: var(--admin-text-muted); font-size: var(--text-body-size); }
 @media (max-width: 720px) { .refunds-summary { grid-template-columns: 1fr; gap: var(--space-12); } }
 
-/* the dates being shown, and the From / To calendar for Custom dates */
-.report-period-label { font-size: var(--text-body-size); color: var(--admin-text-muted); }
-.report-period-label b { color: var(--admin-text-dark); }
 /* new dates are loading: the old numbers fade until the new ones arrive */
 .reports-loading { opacity: .45; pointer-events: none; transition: opacity .2s; }
 

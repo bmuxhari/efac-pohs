@@ -19,10 +19,10 @@ export const toBill = (row: PaymentRow): HistoryOrder => {
   const order = toLiveOrder(row);
   const isCancelled = (row.status as string) === "cancelled";
   return {
-    id: order.id, number: order.number, table: order.table, customerPhone: "", customerName: order.customerName,
+    id: order.id, number: order.number, kotNumber: order.kotNumber, table: order.table, customerPhone: "", customerName: order.customerName,
     isInactiveCustomer: !order.customerId,
     items: order.items.map((item) => ({ ...item, category: "" })),
-    subtotal: order.subtotal, freeDrinkName: order.freeDrinkName, drinkOff: order.drinkOff, freeDessertName: order.freeDessertName, dessertOff: order.dessertOff,
+    subtotal: order.subtotal, freeDrinkName: order.freeDrinkName, drinkOff: order.drinkOff, freeDessertName: order.freeDessertName, dessertOff: order.dessertOff, reward: order.reward,
     percent: order.percent, usedReward: order.usedReward, discount: order.discount, serviceCharge: order.serviceCharge, cgst: order.cgst, sgst: order.sgst, total: order.total, placedAt: order.placedAt,
     paymentMethod: row.paid_at ? row.payment_method : null,
     paymentStatus: isCancelled ? "cancelled" : row.paid_at ? "paid" : "waiting",

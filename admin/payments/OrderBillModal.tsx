@@ -3,6 +3,7 @@
 import { AdminModal } from "../components/AdminModal";
 import { AdminButton } from "../components/AdminButton";
 import { dayAndTime, rupees, type HistoryOrder } from "../sample-data/sampleCafeHistory";
+import { rewardText } from "../live-orders/useLiveOrders";
 import styles from "./PaymentsPage.module.css";
 
 export function OrderBillModal({ order, onClose, onServiceCharge, isSaving = false }: {
@@ -15,21 +16,22 @@ export function OrderBillModal({ order, onClose, onServiceCharge, isSaving = fal
   const canChange = onServiceCharge && order.paymentStatus === "waiting" && (hasCharge || isChargeOff);
   return (
     <AdminModal
-      title={`Order #${order.number}`}
-      subtitle={`Table ${order.table} · ${order.customerName} · ${dayAndTime(order.placedAt)}`}
+      title={`Bill No ${order.number}`}
+      subtitle={`${order.kotNumber ? `KOT #${order.kotNumber} · ` : ""}Table ${order.table} · ${order.customerName} · ${dayAndTime(order.placedAt)}`}
       onClose={onClose}
       footer={<AdminButton variant="secondary" onClick={onClose}>Close</AdminButton>}
     >
       <ul className={styles["bill-item-list"]}>
         {order.items.map((item) => (
-          <li key={item.id}><span>{item.qty} × {item.name}</span><span>{rupees(item.price * item.qty)}</span></li>
+          <li key={item.id}><span>{item.qty} × {item.name}</span><span>{item.price === 0 && / \(FREE\)$/.test(item.name) ? "FREE" : rupees(item.price * item.qty)}</span></li>
         ))}
       </ul>
       <dl className={styles["bill-sum-list"]}>
         <div><dt>Items</dt><dd>{rupees(order.subtotal)}</dd></div>
         {(order.drinkOff ?? 0) > 0 && <div><dt>Free drink{order.freeDrinkName ? ` (${order.freeDrinkName})` : ""}</dt><dd>− {rupees(order.drinkOff!)}</dd></div>}
         {(order.dessertOff ?? 0) > 0 && <div><dt>Free dessert{order.freeDessertName ? ` (${order.freeDessertName})` : ""}</dt><dd>− {rupees(order.dessertOff!)}</dd></div>}
-        {order.discount > 0 && <div><dt>{order.usedReward && !order.dessertOff ? `Star reward (${order.percent}% off)` : `Offer (${order.percent}% off)`}</dt><dd>− {rupees(order.discount)}</dd></div>}
+        {order.reward && <div><dt>{rewardText(order.reward)}</dt><dd>{order.reward.itemName ? `worth ${rupees(order.reward.off)}` : ""}</dd></div>}
+        {order.discount > 0 && <div><dt>{order.reward ? `${order.reward.name} (${order.percent}% off)` : order.usedReward && !order.dessertOff ? `Star reward (${order.percent}% off)` : `Offer (${order.percent}% off)`}</dt><dd>− {rupees(order.discount)}</dd></div>}
         {(hasCharge || canChange) && (
           <div>
             <dt className={styles["bill-charge-name"]}>

@@ -54,12 +54,12 @@ export async function readReports(withPhones: boolean, range: ReportRange): Prom
     const isDeletedCustomer = !row.customer_id;
     const isCancelled = (row.status as string) === "cancelled";
     return {
-      id: order.id, number: order.number, table: order.table,
+      id: order.id, number: order.number, kotNumber: order.kotNumber, table: order.table, peopleCount: order.peopleCount,
       customerId: row.customer_id, isDeletedCustomer, isCancelled,
       customerName: order.customerName, isInactiveCustomer: isDeletedCustomer,
       customerPhone: row.customer_id ? phoneOf.get(row.customer_id) ?? "" : "",
       items: order.items.map((item) => ({ ...item, category: categoryOf.get(item.id) ?? "other" })), // an item since taken off the menu: "other"
-      subtotal: order.subtotal, freeDrinkName: order.freeDrinkName, drinkOff: order.drinkOff, freeDessertName: order.freeDessertName, dessertOff: order.dessertOff,
+      subtotal: order.subtotal, freeDrinkName: order.freeDrinkName, drinkOff: order.drinkOff, freeDessertName: order.freeDessertName, dessertOff: order.dessertOff, reward: order.reward,
       percent: order.percent, usedReward: order.usedReward, discount: order.discount, serviceCharge: order.serviceCharge, cgst: order.cgst, sgst: order.sgst, total: order.total, placedAt: order.placedAt,
       paymentMethod: row.paid_at ? row.payment_method ?? null : null,
       paymentStatus: isCancelled ? "cancelled" : row.paid_at ? "paid" : "waiting",

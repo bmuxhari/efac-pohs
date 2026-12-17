@@ -6,9 +6,9 @@ export const STICKER_NOTE_MAX = 1200;
 
 // the agreed wording; used until 026_qr-sticker-note.sql has been run (then the saved text is used)
 export const DEFAULT_STICKER_NOTE = `Loyalty rewards
-- Spend ₹499 or more on an order five times, and your sixth visit earns you a free brownie, croissant or cookie. The visits don't have to be in a row.
-- Spend ₹999 or more on an order five times, and your sixth visit earns you a free beverage. The visits don't have to be in a row.
-- On your sixth order, get a flat 25% off on a bill of ₹1,999 or more, or a flat 50% off on a bill of ₹3,999 or more.`;
+- Every order earns a star in its range: Reward 249 (₹249 to ₹498), Reward 499 (₹499 to ₹998), Reward 999 (₹999 to ₹1,998) or Reward 1999 (₹1,999 and above).
+- Collect 5 stars in one range within a month, and your next order in that range gets a coin toss or a spin for a free treat.
+- First order of ₹3,999 or more: 10% off, or a spin.`;
 
 export type StickerLine = { text: string; isBullet: boolean };
 export type StickerBlock = { heading: string; lines: StickerLine[] };

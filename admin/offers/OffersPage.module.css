@@ -52,3 +52,13 @@
 @media (max-width: 1100px) { .offer-card-grid { grid-template-columns: 1fr; } }
 .prize-week-note { margin-top: var(--space-16); color: var(--admin-text-muted); font-size: var(--text-body-size); }
 .prize-chip-list li.prize-chip--this-week { background: var(--admin-green); color: #fff; }
+
+/* Rewards (040_rewards.sql) */
+.offer-section-gap { margin-top: var(--card-gap); }
+.reward-name-cell, .reward-prize-chip > span { display: grid; gap: 2px; }
+.reward-name-cell small, .reward-prize-chip small:not(.prize-out-of-stock-label) { font-size: var(--text-small-size); color: var(--admin-text-muted); font-weight: normal; }
+.reward-gives-cell { display: block; max-width: 28rem; text-align: left; }
+.reward-prize-chip { align-items: center; }
+.reward-error { margin-top: var(--space-8); color: #a3361b; font-size: var(--text-body-size); }
+.reward-add-box { display: grid; gap: var(--space-12); margin-top: var(--space-16); padding: var(--space-16); border-radius: 14px; background: var(--admin-sage-light); }
+.reward-add-box > button { justify-self: start; }

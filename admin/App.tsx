@@ -6,6 +6,7 @@ import { AdminLayout } from "./layout/AdminLayout";
 import { ADMIN_PAGES, type AdminPageKey } from "./layout/AdminSidebar";
 import { AdminLoginChecking, AdminLoginPage } from "./login/AdminLoginPage";
 import { AdminSetPasswordPage } from "./login/AdminSetPasswordPage";
+import { ClearSearchContext } from "./components/FilterBar";
 import { StaffMemberContext, canOpenPage, useAdminSession } from "./supabase/useAdminSession";
 import { DashboardPage } from "./dashboard/DashboardPage";
 import { LiveOrdersPage } from "./live-orders/LiveOrdersPage";
@@ -26,11 +27,11 @@ const PAGE_CONTENT: Record<AdminPageKey, { Page: ComponentType<{ searchText: str
   "live-orders": { Page: LiveOrdersPage, searchPlaceholder: "Table, order no. or item…" },
   tables: { Page: TablesPage, searchPlaceholder: "Table number or guest…" },
   payments: { Page: PaymentsPage, searchPlaceholder: "Order no., table or customer…" },
-  refunds: { Page: RefundsPage, searchPlaceholder: "Order no., customer or problem…" },
+  refunds: { Page: RefundsPage, searchPlaceholder: "Order no., table, customer or problem…" },
   menu: { Page: MenuPage, searchPlaceholder: "Item or category…" },
   offers: { Page: OffersPage },
   customers: { Page: CustomersPage, searchPlaceholder: "Name or phone…" },
-  reports: { Page: ReportsPage, searchPlaceholder: "Customer, phone, order no. or item…" },
+  reports: { Page: ReportsPage, searchPlaceholder: "Item, customer or phone…" },
   staff: { Page: StaffPage, searchPlaceholder: "Name, email or phone…" },
   roles: { Page: RolesPage },
   settings: { Page: SettingsPage },
@@ -81,7 +82,9 @@ export function App() {
         staffMember={session.staffMember}
         onLogOut={logOut}
       >
-        <Page key={activePage.key} searchText={searchText} />
+        <ClearSearchContext.Provider value={() => setSearchText("")}>
+          <Page key={activePage.key} searchText={searchText} />
+        </ClearSearchContext.Provider>
       </AdminLayout>
     </StaffMemberContext.Provider>
   );

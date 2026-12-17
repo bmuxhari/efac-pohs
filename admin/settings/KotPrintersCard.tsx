@@ -1,5 +1,5 @@
-/* Kitchen printers (KOT): the printers kitchen tickets come out of, as many as the café needs. Every printer that is on
-   prints every order. The owner adds them by IP address; the print helper in the café (npm run kot-helper) picks up a
+/* Kitchen printers (KOT): the printers kitchen tickets come out of, as many as the café needs. Each one prints
+   the beverages (BOT), the food (KOT) or the whole order. The owner adds them by IP address; the print helper in the café (npm run kot-helper) picks up a
    change within a few seconds, and tells this page how each printer is doing. */
 import { useState } from "react";
 import { Pencil, Plus, Printer, Trash2, TriangleAlert } from "lucide-react";
@@ -15,10 +15,10 @@ import { dayAndTime } from "../sample-data/sampleCafeHistory";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { isOwner, useStaffMember } from "../supabase/useAdminSession";
 import { useSupabaseData } from "../supabase/useSupabaseData";
-import { addPrinter, isPrinterIp, readKotPrinters, removePrinter, switchKotPrinting, switchPrinter, testPrinter, updatePrinter, type KotPrinter, type PaperWidth, type PrinterDetails } from "./useKotPrintersData";
+import { PRINTS_LABELS, addPrinter, isPrinterIp, readKotPrinters, removePrinter, switchKotPrinting, switchPrinter, testPrinter, updatePrinter, type KotPrinter, type PaperWidth, type PrinterDetails, type PrinterPrints } from "./useKotPrintersData";
 import styles from "./KotPrintersCard.module.css";
 
-const TITLE = "Kitchen printers (KOT)";
+const TITLE = "Kitchen printers (KOT and BOT)";
 
 function PrinterStatus({ printer, isWorking }: { printer: KotPrinter; isWorking: boolean }) {
   if (!printer.isOn) return <StatusPill tone="grey">Off</StatusPill>;
@@ -62,7 +62,7 @@ export function KotPrintersCard({ showToast }: { showToast: ReturnType<typeof us
   return (
     <SectionCard
       title={TITLE}
-      subtitle={`${isPrintingOn ? "On: every order prints on each printer that is switched on." : "Off: no tickets print. Orders placed while this is off won't print later."}${canEdit ? "" : " Only the owner can change this."}`}
+      subtitle={`${isPrintingOn ? "On: each printer prints its part of every order. If one is switched off, its part prints on the other." : "Off: no tickets print. Orders placed while this is off won't print later."}${canEdit ? "" : " Only the owner can change this."}`}
       tools={<ToggleSwitch isOn={isPrintingOn} label="KOT printing" onText="On" offText="Off" isDisabled={!canEdit || isSaving} onChange={(next) => void run(() => switchKotPrinting(next), next ? "KOT printing is on" : "KOT printing is off")} />}
     >
       {!isHelperRunning && (
@@ -86,6 +86,7 @@ export function KotPrintersCard({ showToast }: { showToast: ReturnType<typeof us
               </span>
             ),
           },
+          { key: "prints", header: "Prints", render: (printer) => PRINTS_LABELS[printer.prints] },
           { key: "paper", header: "Paper", render: (printer) => `${printer.paperWidth} mm` },
           { key: "status", header: "Status", render: (printer) => <PrinterStatus printer={printer} isWorking={isHelperRunning} /> },
           { key: "last", header: "Last printed", render: (printer) => (printer.lastPrintedAt ? dayAndTime(printer.lastPrintedAt) : "Never") },
@@ -145,6 +146,7 @@ function PrinterModal({ printer, others, isSaving, onSave, onClose }: {
   const [ip, setIp] = useState(printer?.ip ?? "");
   const [port, setPort] = useState(String(printer?.port ?? 9100));
   const [paperWidth, setPaperWidth] = useState<PaperWidth>(printer?.paperWidth ?? 80);
+  const [prints, setPrints] = useState<PrinterPrints>(printer?.prints ?? "all");
   const [errors, setErrors] = useState<Partial<Record<"name" | "ip" | "port", string>>>({});
 
   function save() {
@@ -157,7 +159,7 @@ function PrinterModal({ printer, others, isSaving, onSave, onClose }: {
     setErrors(nextErrors);
     const firstError = (["name", "ip", "port"] as const).find((field) => nextErrors[field]);
     if (firstError) { document.getElementById(`printer-${firstError}`)?.focus(); return; }
-    onSave({ name: name.trim(), ip, port: portNumber, paperWidth });
+    onSave({ name: name.trim(), ip, port: portNumber, paperWidth, prints });
   }
 
   return (
@@ -170,6 +172,11 @@ function PrinterModal({ printer, others, isSaving, onSave, onClose }: {
       <ModalSection number={1} title="The printer" note="Any ESC/POS thermal printer with a network (LAN) connection.">
         <FormField label="Name" htmlFor="printer-name" error={errors.name}>
           <input id="printer-name" className={formInputClass} value={name} placeholder="Kitchen" onChange={(event) => setName(event.target.value)} aria-invalid={Boolean(errors.name)} maxLength={40} />
+        </FormField>
+        <FormField label="Prints" htmlFor="printer-prints">
+          <select id="printer-prints" className={formInputClass} value={prints} onChange={(event) => setPrints(event.target.value as PrinterPrints)}>
+            {(Object.keys(PRINTS_LABELS) as PrinterPrints[]).map((value) => <option key={value} value={value}>{PRINTS_LABELS[value]}</option>)}
+          </select>
         </FormField>
         <FormField label="Paper width" htmlFor="printer-paper">
           <select id="printer-paper" className={formInputClass} value={paperWidth} onChange={(event) => setPaperWidth(Number(event.target.value) as PaperWidth)}>

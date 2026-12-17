@@ -1,11 +1,13 @@
-/* Customers, from Supabase: everyone who has ordered (they log in with WhatsApp on the customer site), their stars this
-   month, rewards waiting, how often they come and what they spend. Stars and rewards are the ones the site keeps
-   (place_customer_order); the rules shown are the ones set on the Offers page. Owners and managers only. */
+/* Customers, from Supabase: everyone who has ordered (they log in with WhatsApp on the customer site), their stars for
+   each reward, rewards waiting, how often they come and what they spend. Stars and rewards are the ones the site keeps
+   (place_customer_order, 040_rewards.sql); the rewards are set on the Offers page. Owners and managers only. */
 import { useState } from "react";
-import { Cookie, Copy, CupSoda, Gift, Phone, ReceiptText, Repeat, UserPlus, UsersRound } from "lucide-react";
+import { Copy, Gift, Phone, ReceiptText, Repeat, Star, UserPlus, UsersRound } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
+import { DateCalendar, DateSelect, isInDates, useDateFilter, type DateChoice } from "../components/DateFilter";
+import { FilterBar, NAME_SORTS, SortSelect, compareNames } from "../components/FilterBar";
 import { StatusPill } from "../components/StatusPill";
 import { DataTable } from "../components/DataTable";
 import { RowActionsMenu } from "../components/RowActionsMenu";
@@ -15,12 +17,29 @@ import { useAdminToast } from "../components/useAdminToast";
 import { canSeeCustomers, useStaffMember } from "../supabase/useAdminSession";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { useSupabaseData } from "../supabase/useSupabaseData";
-import { dayAndTime, rupees, shortDate } from "../sample-data/sampleCafeHistory";
+import { DAY, dayAndTime, rupees, shortDate } from "../sample-data/sampleCafeHistory";
 import type { LiveOrder } from "../live-orders/useLiveOrders";
 import { readCustomerOrders, readCustomers, type CustomerSummary, type CustomersData } from "./useCustomersData";
+import { rewardName, rewardText } from "../live-orders/useLiveOrders";
 import styles from "./CustomersPage.module.css";
 
-type FilterKey = "all" | "reward" | "regulars" | "new";
+type FilterKey = "all" | "reward" | "regulars" | "new" | "away";
+const AWAY_DAYS = 30; // "Not in for 30 days"
+const DATE_CHOICES: DateChoice[] = ["all", "today", "yesterday", "last-7-days", "last-30-days", "one-date", "between"];
+type SortKey = "last-new" | "last-old" | "name-az" | "name-za" | "spent" | "orders" | "stars";
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: "last-new", label: "Last order, newest" }, { value: "last-old", label: "Last order, oldest" }, ...NAME_SORTS,
+  { value: "spent", label: "Most spent" }, { value: "orders", label: "Most orders" }, { value: "stars", label: "Most stars" },
+];
+const SORT_CUSTOMERS: Record<SortKey, (a: CustomerSummary, b: CustomerSummary) => number> = {
+  "last-new": () => 0, // the latest comes first whenever two customers are level
+  "last-old": (a, b) => (a.lastVisit ?? 0) - (b.lastVisit ?? 0),
+  "name-az": (a, b) => compareNames(a.name, b.name),
+  "name-za": (a, b) => compareNames(b.name, a.name),
+  spent: (a, b) => b.spent - a.spent,
+  orders: (a, b) => b.orderCount - a.orderCount,
+  stars: (a, b) => starCount(b) - starCount(a),
+};
 type CustomerOrdersState = { status: "loading" } | { status: "problem"; message: string } | { status: "ready"; orders: LiveOrder[] };
 
 const formatPhone = (phone: string) => `+91 ${phone.slice(0, 5)} ${phone.slice(5)}`;
@@ -47,8 +66,10 @@ function CustomersLoader({ searchText }: { searchText: string }) {
 }
 
 function CustomersList({ data, searchText }: { data: CustomersData; searchText: string }) {
-  const { rules, monthStart } = data;
+  const { monthStart } = data;
   const [activeFilter, setActiveFilter] = useState<FilterKey>("all");
+  const dateFilter = useDateFilter("all"); // by each customer's last order
+  const [sortKey, setSortKey] = useState<SortKey>("last-new");
   const [customerToShow, setCustomerToShow] = useState<CustomerSummary | null>(null);
   const [customerOrders, setCustomerOrders] = useState<CustomerOrdersState>({ status: "loading" });
   const { toast, showToast } = useAdminToast();
@@ -56,15 +77,19 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
   const summaries = data.customers.filter((customer) => customer.orderCount > 0);
   const isRegular = (customer: CustomerSummary) => customer.ordersThisMonth >= 4;
   const isNew = (customer: CustomerSummary) => customer.since >= monthStart;
-  const hasRewardWaiting = (customer: CustomerSummary) => customer.rewards > 0 || customer.drinks > 0;
+  const hasRewardWaiting = (customer: CustomerSummary) => customer.cards.some((card) => card.isReady);
+  const waitingByReward = new Map<string, number>();
+  for (const customer of summaries) for (const card of customer.cards) if (card.isReady) waitingByReward.set(card.name, (waitingByReward.get(card.name) ?? 0) + 1);
+  const isAway = (customer: CustomerSummary) => (customer.lastVisit ?? 0) < Date.now() - AWAY_DAYS * DAY;
   const matchesFilter: Record<FilterKey, (customer: CustomerSummary) => boolean> = {
-    all: () => true, reward: hasRewardWaiting, regulars: isRegular, new: isNew,
+    all: () => true, reward: hasRewardWaiting, regulars: isRegular, new: isNew, away: isAway,
   };
   const words = searchText.trim().toLowerCase().replace(/\s+/g, "");
-  const visibleCustomers = summaries
+  const inDates = summaries.filter((customer) => dateFilter.choice === "all" || isInDates(customer.lastVisit, dateFilter.range));
+  const visibleCustomers = inDates
     .filter(matchesFilter[activeFilter])
     .filter((customer) => !words || customer.name.toLowerCase().replace(/\s+/g, "").includes(words) || customer.phone.includes(words.replace(/^\+?91/, "")))
-    .sort((a, b) => (b.lastVisit ?? 0) - (a.lastVisit ?? 0));
+    .sort((a, b) => SORT_CUSTOMERS[sortKey](a, b) || (b.lastVisit ?? 0) - (a.lastVisit ?? 0));
 
   async function copyPhone(customer: CustomerSummary) {
     try { await navigator.clipboard.writeText(`+91${customer.phone}`); showToast(`${customer.name}'s number copied`); }
@@ -86,44 +111,51 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
         <StatCard label="Regulars" value={summaries.filter(isRegular).length} Icon={Repeat} note="4 or more orders this month" />
         <StatCard
           label="Rewards waiting" value={summaries.filter(hasRewardWaiting).length} Icon={Gift}
-          note={`${summaries.filter((customer) => customer.rewards > 0).length} free dessert, ${summaries.filter((customer) => customer.drinks > 0).length} free beverage`}
+          note={[...waitingByReward].map(([name, count]) => `${count} × ${name}`).join(", ") || "None waiting"}
         />
       </StatCardRow>
 
       <SectionCard
         title="All customers"
-        subtitle={
-          `Each order earns one star: a beverage star from ${rupees(rules.drinkMinOrder)}, a dessert star from ${rupees(rules.goldMinOrder)} (before discounts). ` +
-          `${rules.starsNeeded} of a kind in a month: the next order that size gets a dessert, or a beverage, free. Stars restart on the 1st.`
-        }
+        subtitle="Each order earns one star, for the reward its size falls in (before discounts). With all its stars within a month, the next order in that range gets the reward. Stars and rewards not used in that month are lost. The rewards are set on the Offers page."
         tools={
           <FilterPills
             groupLabel="Show customers"
             activeKey={activeFilter}
             onChange={setActiveFilter}
             options={[
-              { key: "all", label: "All", count: summaries.length },
-              { key: "reward", label: "Reward waiting", count: summaries.filter(matchesFilter.reward).length },
-              { key: "regulars", label: "Regulars", count: summaries.filter(isRegular).length },
-              { key: "new", label: "New", count: summaries.filter(isNew).length },
+              { key: "all", label: "All", count: inDates.length },
+              { key: "reward", label: "Reward waiting", count: inDates.filter(hasRewardWaiting).length },
+              { key: "regulars", label: "Regulars", count: inDates.filter(isRegular).length },
+              { key: "new", label: "New", count: inDates.filter(isNew).length },
+              { key: "away", label: `Not in for ${AWAY_DAYS} days`, count: inDates.filter(isAway).length },
             ]}
           />
         }
       >
+        <FilterBar
+          searchText={searchText}
+          isChanged={activeFilter !== "all" || dateFilter.isChanged || sortKey !== "last-new"}
+          onClear={() => { setActiveFilter("all"); dateFilter.reset(); setSortKey("last-new"); }}
+          note={<>{dateFilter.choice !== "all" && <>Last order: <b>{dateFilter.range.label}</b> · </>}{visibleCustomers.length} {visibleCustomers.length === 1 ? "customer" : "customers"}</>}
+        >
+          <DateSelect filter={dateFilter} choices={DATE_CHOICES} label="Last order" />
+          <SortSelect value={sortKey} onChange={setSortKey} options={SORT_OPTIONS} />
+        </FilterBar>
+        <DateCalendar filter={dateFilter} label="Last order" />
         <DataTable
           caption="Customers"
           rows={visibleCustomers}
           rowKey={(customer) => customer.id}
-          emptyMessage={words ? `No customers match "${searchText.trim()}".` : summaries.length ? "No customers here." : "No customers yet. Everyone who orders on the site will appear here."}
+          emptyMessage={words ? `No customers match "${searchText.trim()}".` : summaries.length ? "No customers here. Try other dates or filters." : "No customers yet. Everyone who orders on the site will appear here."}
           columns={[
             { key: "customer", header: "Customer", isMainColumn: true, render: (customer) => <span className={styles["customer-cell"]}><b>{customer.name}</b><small>{formatPhone(customer.phone)}</small></span> },
             {
               key: "stars", header: "Stars", render: (customer) => (
                 <span className={styles["stars-cell"]}>
-                  <StarRow kind="dessert" stars={customer.stars} starsNeeded={rules.starsNeeded} />
-                  <StarRow kind="beverage" stars={customer.drinkStars} starsNeeded={rules.starsNeeded} />
-                  {customer.rewards > 0 && <StatusPill tone="green">{customer.rewards > 1 ? `${customer.rewards} free desserts waiting` : "Free dessert waiting"}</StatusPill>}
-                  {customer.drinks > 0 && <StatusPill tone="green">{customer.drinks > 1 ? `${customer.drinks} free beverages waiting` : "Free beverage waiting"}</StatusPill>}
+                  {customer.cards.length ? customer.cards.map((card) => card.isReady
+                    ? <StatusPill key={card.rule} tone="green">{card.name} ready{card.endsAt ? ` till ${validTill(card.endsAt)}` : ""}</StatusPill>
+                    : <StarRow key={card.rule} name={card.name} stars={card.stars} starsNeeded={card.starsNeeded} />) : "—"}
                 </span>
               ),
             },
@@ -158,8 +190,7 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
             <div><dt>Orders</dt><dd>{customerToShow.orderCount}</dd></div>
             <div><dt>Spent</dt><dd>{rupees(customerToShow.spent)}</dd></div>
             <div><dt>Average bill</dt><dd>{rupees(customerToShow.orderCount ? customerToShow.spent / customerToShow.orderCount : 0)}</dd></div>
-            <div><dt>Dessert stars this month</dt><dd>{customerToShow.stars} of {rules.starsNeeded}</dd></div>
-            <div><dt>Beverage stars this month</dt><dd>{customerToShow.drinkStars} of {rules.starsNeeded}</dd></div>
+            {customerToShow.cards.map((card) => <div key={card.rule}><dt>{card.name}</dt><dd>{card.isReady ? "Ready" : `${card.stars} of ${card.starsNeeded} stars`}{card.endsAt ? `, till ${validTill(card.endsAt)}` : ""}</dd></div>)}
           </dl>
           <h3 className={styles["customer-orders-title"]}>Last {Math.min(10, customerToShow.orderCount)} orders</h3>
           {customerOrders.status === "loading" && <p className={styles["customer-orders-note"]} role="status">Loading orders…</p>}
@@ -183,7 +214,9 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
                       {rupees(order.total)}
                       {order.freeDrinkName && <small>free {order.freeDrinkName}</small>}
                       {order.freeDessertName && <small>free {order.freeDessertName}</small>}
-                      {order.usedReward && !order.freeDessertName && !order.freeDrinkName && <small>star reward</small>}
+                      {order.reward && <small>{rewardText(order.reward)}</small>}
+                      {order.usedReward && !order.reward && !order.freeDessertName && !order.freeDrinkName && <small>star reward</small>}
+                      {order.starRule && <small>+1 {rewardName(order.starRule)} star</small>}
                       {order.starEarned && <small>+1 dessert star</small>}
                       {order.drinkStarEarned && <small>+1 beverage star</small>}
                     </span>
@@ -199,13 +232,17 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
   );
 }
 
-/* One row of stars: cookies for dessert stars, cups for drink stars (like the two cards on the order page) */
-function StarRow({ kind, stars, starsNeeded }: { kind: "beverage" | "dessert"; stars: number; starsNeeded: number }) {
-  const Icon = kind === "beverage" ? CupSoda : Cookie;
+/* the last day a reward's month runs to: "17/01/2027" */
+const validTill = (endsAt: number) => new Date(endsAt - 1).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata" });
+const starCount = (customer: CustomerSummary) => customer.cards.reduce((sum, card) => sum + (card.isReady ? card.starsNeeded : card.stars), 0);
+
+/* One reward's row of stars, with its name */
+function StarRow({ name, stars, starsNeeded }: { name: string; stars: number; starsNeeded: number }) {
   return (
-    <span className={styles["star-row"]} aria-label={`${stars} of ${starsNeeded} ${kind} stars`}>
+    <span className={styles["star-row"]} aria-label={`${name}: ${stars} of ${starsNeeded} stars`} title={name}>
+      <small>{name.replace(/^Reward /, "")}</small>
       {Array.from({ length: starsNeeded }, (_, index) => (
-        <Icon key={index} aria-hidden="true" strokeWidth={1.8} className={index < stars ? styles["star-earned"] : styles["star-empty"]} />
+        <Star key={index} aria-hidden="true" strokeWidth={1.8} className={index < stars ? styles["star-earned"] : styles["star-empty"]} />
       ))}
     </span>
   );

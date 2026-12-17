@@ -1,4 +1,4 @@
-/* Payments: every real order's bill from the last 30 days, waiting to pay, paid or cancelled, with how it was paid.
+/* Payments: every real order's bill on the dates picked (the last 7 days to begin with), waiting to pay, paid or cancelled, with how it was paid.
    Staff mark counter payments as paid here. Once every order on a table is paid, the table is free again.
    The owner or a manager can cancel a bill that isn't paid (an emergency), with the reason. */
 import { useEffect, useState } from "react";
@@ -12,38 +12,36 @@ import { DataTable } from "../components/DataTable";
 import { AdminButton } from "../components/AdminButton";
 import { CustomerName } from "../components/CustomerName";
 import { useAdminToast } from "../components/useAdminToast";
-import { DAY, dayAndTime, rupees, startOfDay, type HistoryOrder, type PaymentMethod } from "../sample-data/sampleCafeHistory";
+import { dayAndTime, rupees, type HistoryOrder, type PaymentMethod } from "../sample-data/sampleCafeHistory";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { useSupabaseData } from "../supabase/useSupabaseData";
 import { canCancelOrders, canChangeServiceCharge, useStaffMember } from "../supabase/useAdminSession";
 import { cancelOrder } from "../live-orders/useLiveOrders";
 import { CancelOrderModal } from "../live-orders/CancelOrderModal";
-import { DateRangePicker, dateFromText, dateText, shortDay, type DateRange } from "../components/DateRangePicker";
-import { lastDaysRange, markBillPaid, readPaymentsPage, setServiceCharge, type PaymentRange, type PaymentsData } from "./usePaymentsData";
+import { DateCalendar, DateSelect, useDateFilter, type DateChoice, type DateFilter } from "../components/DateFilter";
+import { FilterBar, NAME_SORTS, SortSelect, compareNames } from "../components/FilterBar";
+import { markBillPaid, readPaymentsPage, setServiceCharge, type PaymentsData } from "./usePaymentsData";
 import { OrderBillModal } from "./OrderBillModal";
 import styles from "./PaymentsPage.module.css";
 
-type PeriodKey = "today" | "yesterday" | "7-days" | "30-days" | "custom";
+const DATE_CHOICES: DateChoice[] = ["today", "yesterday", "last-7-days", "last-30-days", "this-month", "last-month", "this-year", "one-date", "between"];
 type BillStatus = "waiting" | "paid" | "cancelled";
 type StatusFilterKey = "all" | BillStatus; // "all" is paid and yet to pay; cancelled bills have their own filter
-const PERIOD_OPTIONS: { value: PeriodKey; label: string }[] = [
-  { value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" },
-  { value: "7-days", label: "Last 7 days" }, { value: "30-days", label: "Last 30 days" }, { value: "custom", label: "Choose dates…" },
+type MethodFilterKey = "all" | PaymentMethod;
+type SortKey = "waiting-first" | "newest" | "oldest" | "name-az" | "name-za" | "amount-high" | "amount-low";
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: "waiting-first", label: "Yet to pay first" }, { value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" },
+  ...NAME_SORTS, { value: "amount-high", label: "Highest amount" }, { value: "amount-low", label: "Lowest amount" },
 ];
-
-/* The dates a choice means: one day, the last few days, or From / To on the calendar (both days included) */
-export function paymentRangeFor(choice: PeriodKey, custom: DateRange, now = Date.now()): PaymentRange & { label: string } {
-  const today = startOfDay(now);
-  const named = (from: number, to: number, label: string) => ({ key: `${choice}:${from}:${to}`, from, to, label });
-  if (choice === "yesterday") return named(today - DAY, today, `Yesterday, ${shortDay(today - DAY)}`);
-  if (choice === "7-days") { const r = lastDaysRange(7, now); return named(r.from, r.to, `${shortDay(r.from)} to today`); }
-  if (choice === "30-days") { const r = lastDaysRange(30, now); return named(r.from, r.to, `${shortDay(r.from)} to today`); }
-  if (choice === "custom") {
-    const from = dateFromText(custom.from), to = dateFromText(custom.to, 1);
-    return named(from, to, custom.from === custom.to ? shortDay(from) : `${shortDay(from)} to ${shortDay(to - DAY)}`);
-  }
-  return named(today, today + DAY, `Today, ${shortDay(today)}`);
-}
+const SORT_BILLS: Record<SortKey, (a: HistoryOrder, b: HistoryOrder) => number> = {
+  "waiting-first": (a, b) => (a.paymentStatus === "waiting" ? 0 : 1) - (b.paymentStatus === "waiting" ? 0 : 1),
+  newest: () => 0, // the latest comes first whenever two bills are level
+  oldest: (a, b) => a.placedAt - b.placedAt,
+  "name-az": (a, b) => compareNames(a.customerName, b.customerName),
+  "name-za": (a, b) => compareNames(b.customerName, a.customerName),
+  "amount-high": (a, b) => b.total - a.total,
+  "amount-low": (a, b) => a.total - b.total,
+};
 const STATUS_PILL: Record<BillStatus, { label: string; tone: "sage" | "orange" | "grey" }> = {
   paid: { label: "Paid", tone: "sage" },
   waiting: { label: "Yet to pay", tone: "orange" },
@@ -63,9 +61,8 @@ const statusOf = (order: HistoryOrder): BillStatus =>
   order.paymentStatus === "cancelled" ? "cancelled" : order.paymentStatus === "waiting" ? "waiting" : "paid";
 
 export function PaymentsPage({ searchText }: { searchText: string }) {
-  const [choice, setChoice] = useState<PeriodKey>("7-days");
-  const [custom, setCustom] = useState<DateRange>(() => ({ from: dateText(Date.now()), to: dateText(Date.now()) }));
-  const range = paymentRangeFor(choice, custom);
+  const dateFilter = useDateFilter("last-7-days");
+  const { range } = dateFilter;
   const { state, reload } = useSupabaseData(() => readPaymentsPage(range), REFRESH_EVERY_MS, { onlyWhenChanged: true });
   const readFor = state.status === "ready" ? state.data.range.key : "";
   // new dates read again; an answer that comes back for older dates is read again too
@@ -82,19 +79,21 @@ export function PaymentsPage({ searchText }: { searchText: string }) {
   return (
     <PaymentsBoard
       data={state.data} isStale={state.isStale} reload={reload} searchText={searchText}
-      choice={choice} onChoose={setChoice} custom={custom} onCustom={setCustom} rangeLabel={range.label}
+      dateFilter={dateFilter}
       isLoadingNewDates={readFor !== range.key}
     />
   );
 }
 
-export function PaymentsBoard({ data, isStale, reload, searchText, choice, onChoose, custom, onCustom, rangeLabel, isLoadingNewDates = false }: {
+export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, isLoadingNewDates = false }: {
   data: PaymentsData; isStale: boolean; reload: () => Promise<void>; searchText: string;
-  choice: PeriodKey; onChoose: (choice: PeriodKey) => void; custom: DateRange; onCustom: (dates: DateRange) => void;
-  rangeLabel: string; isLoadingNewDates?: boolean;
+  dateFilter: DateFilter; isLoadingNewDates?: boolean;
 }) {
   const { bills: ordersInPeriod, olderUnpaid } = data;
   const [statusFilter, setStatusFilter] = useState<StatusFilterKey>("all");
+  const [methodFilter, setMethodFilter] = useState<MethodFilterKey>("all");
+  const [tableFilter, setTableFilter] = useState("all"); // "all" or a table number
+  const [sortKey, setSortKey] = useState<SortKey>("waiting-first");
   const [showsOlderUnpaid, setShowsOlderUnpaid] = useState(false);
   const [shownCount, setShownCount] = useState(PAGE_SIZE);
   const [billToShow, setBillToShow] = useState<HistoryOrder | null>(null);
@@ -139,17 +138,23 @@ export function PaymentsBoard({ data, isStale, reload, searchText, choice, onCho
   const words = searchText.trim().toLowerCase().replace(/^#/, "");
   // All: paid and yet to pay. Unpaid bills from before these dates join in when asked for ("Show them").
   const withOlder = showsOlderUnpaid && (statusFilter === "all" || statusFilter === "waiting") ? [...ordersInPeriod, ...olderUnpaid] : ordersInPeriod;
+  const matchesChoices = (order: HistoryOrder) => (methodFilter === "all" || order.paymentMethod === methodFilter) && (tableFilter === "all" || String(order.table) === tableFilter);
   const visibleOrders = withOlder
+    .filter(matchesChoices)
     .filter((order) => (statusFilter === "all" ? statusOf(order) !== "cancelled" : statusOf(order) === statusFilter))
-    .filter((order) => !words || String(order.number).includes(words) || order.customerName.toLowerCase().includes(words) || `table ${order.table}` === words || String(order.table) === words)
-    .sort((a, b) => (a.paymentStatus === "waiting" ? 0 : 1) - (b.paymentStatus === "waiting" ? 0 : 1) || b.placedAt - a.placedAt);
+    .filter((order) => !words || String(order.number).includes(words) || `kot ${order.kotNumber}` === words.replace(/^kot\s*#?\s*/, "kot ") || order.customerName.toLowerCase().includes(words) || `table ${order.table}` === words || String(order.table) === words)
+    .sort((a, b) => SORT_BILLS[sortKey](a, b) || b.placedAt - a.placedAt);
+  // the tables with bills here, and the one picked even when these dates have none for it
+  const tableOptions = [...new Set([...[...ordersInPeriod, ...olderUnpaid].map((order) => order.table), ...(tableFilter === "all" ? [] : [Number(tableFilter)])])].sort((a, b) => a - b);
 
   const paidOrders = ordersInPeriod.filter((order) => statusOf(order) === "paid");
   const collected = paidOrders.reduce((sum, order) => sum + order.total, 0);
   const waiting = ordersInPeriod.filter((order) => statusOf(order) === "waiting");
   const paidBy = (method: PaymentMethod) => paidOrders.filter((order) => order.paymentMethod === method).reduce((sum, order) => sum + order.total, 0);
   const upiShare = collected ? Math.round((paidBy("UPI") / collected) * 100) : 0;
-  const countOf = (status: BillStatus) => ordersInPeriod.filter((order) => statusOf(order) === status).length;
+  // on the status buttons: the bills that fit the payment method and table picked
+  const countOf = (status: BillStatus) => ordersInPeriod.filter((order) => statusOf(order) === status && matchesChoices(order)).length;
+  const hasCancelled = ordersInPeriod.some((order) => statusOf(order) === "cancelled") || statusFilter === "cancelled";
 
   async function markPaid(order: HistoryOrder, method: PaymentMethod) {
     setPayingId(order.id);
@@ -164,7 +169,8 @@ export function PaymentsBoard({ data, isStale, reload, searchText, choice, onCho
       setPayingId(null);
     }
   }
-  function changeFilter(update: () => void) { update(); setShownCount(PAGE_SIZE); }
+  // another filter, dates or sorting starts from the first page of bills again
+  useEffect(() => setShownCount(PAGE_SIZE), [dateFilter.range.key, statusFilter, methodFilter, tableFilter, sortKey, showsOlderUnpaid, searchText]);
 
   return (
     <>
@@ -179,42 +185,50 @@ export function PaymentsBoard({ data, isStale, reload, searchText, choice, onCho
 
       <SectionCard
         title="Bills"
-        subtitle="Waiting to pay comes first. When every order on a table is paid, the table is free for the next guests."
+        subtitle="Bills yet to pay come first unless you sort another way. When every order on a table is paid, the table is free for the next guests."
         tools={
-          <div className={styles["payments-filter-row"]}>
-            <PillSelect
-              label="Dates"
-              value={choice}
-              onChange={(value) => changeFilter(() => onChoose(value))}
-              options={PERIOD_OPTIONS}
-            />
-            <FilterPills
-              groupLabel="Show bills"
-              activeKey={statusFilter}
-              onChange={(key) => changeFilter(() => setStatusFilter(key))}
-              options={[
-                { key: "all", label: "All", count: countOf("waiting") + countOf("paid") },
-                { key: "waiting", label: "Yet to pay", count: countOf("waiting") },
-                { key: "paid", label: "Paid", count: countOf("paid") },
-                ...(countOf("cancelled") ? [{ key: "cancelled" as const, label: "Cancelled", count: countOf("cancelled") }] : []),
-              ]}
-            />
-          </div>
+          <FilterPills
+            groupLabel="Show bills"
+            activeKey={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              { key: "all", label: "All", count: countOf("waiting") + countOf("paid") },
+              { key: "waiting", label: "Yet to pay", count: countOf("waiting") },
+              { key: "paid", label: "Paid", count: countOf("paid") },
+              ...(hasCancelled ? [{ key: "cancelled" as const, label: "Cancelled", count: countOf("cancelled") }] : []),
+            ]}
+          />
         }
       >
-        {choice === "custom" && (
-          <DateRangePicker key={`${custom.from}:${custom.to}`} label="Bills between dates" value={custom} onApply={(dates) => changeFilter(() => onCustom(dates))} />
-        )}
-        <p className={styles["payments-range-label"]} role="status">
-          {isLoadingNewDates ? "Loading…" : <>Showing <b>{rangeLabel}</b></>}
-        </p>
+        <FilterBar
+          searchText={searchText}
+          isChanged={dateFilter.isChanged || statusFilter !== "all" || methodFilter !== "all" || tableFilter !== "all" || sortKey !== "waiting-first"}
+          onClear={() => { dateFilter.reset(); setStatusFilter("all"); setMethodFilter("all"); setTableFilter("all"); setSortKey("waiting-first"); }}
+          note={isLoadingNewDates ? "Loading…" : <><b>{dateFilter.range.label}</b> · {visibleOrders.length} {visibleOrders.length === 1 ? "bill" : "bills"}</>}
+        >
+          <DateSelect filter={dateFilter} choices={DATE_CHOICES} />
+          <PillSelect
+            label="Paid by"
+            value={methodFilter}
+            onChange={setMethodFilter}
+            options={[{ value: "all", label: "Any payment" }, ...PAY_BUTTONS.map(({ method, label }) => ({ value: method, label }))]}
+          />
+          <PillSelect
+            label="Table"
+            value={tableFilter}
+            onChange={setTableFilter}
+            options={[{ value: "all", label: "All tables" }, ...tableOptions.map((number) => ({ value: String(number), label: `Table ${number}` }))]}
+          />
+          <SortSelect value={sortKey} onChange={setSortKey} options={SORT_OPTIONS} />
+        </FilterBar>
+        <DateCalendar filter={dateFilter} label="Bills" />
         {olderUnpaid.length > 0 && statusFilter !== "paid" && statusFilter !== "cancelled" && (
           <p className={styles["older-unpaid-note"]} role="status">
             <Hourglass size={16} aria-hidden="true" />
             {showsOlderUnpaid
               ? <>Also showing {olderUnpaid.length} unpaid {olderUnpaid.length === 1 ? "bill" : "bills"} from before these dates.</>
               : <><b>{olderUnpaid.length} unpaid {olderUnpaid.length === 1 ? "bill" : "bills"}</b> from before these dates ({rupees(olderUnpaid.reduce((sum, order) => sum + order.total, 0))} to collect).</>}
-            <button type="button" className={styles["older-unpaid-toggle"]} onClick={() => changeFilter(() => setShowsOlderUnpaid(!showsOlderUnpaid))}>
+            <button type="button" className={styles["older-unpaid-toggle"]} onClick={() => setShowsOlderUnpaid(!showsOlderUnpaid)}>
               {showsOlderUnpaid ? "Hide them" : "Show them"}
             </button>
           </p>
@@ -225,9 +239,9 @@ export function PaymentsBoard({ data, isStale, reload, searchText, choice, onCho
           rows={visibleOrders.slice(0, shownCount)}
           rowKey={(order) => order.id}
           isRowHighlighted={(order) => statusOf(order) === "waiting"}
-          emptyMessage={words ? `No bills match "${searchText.trim()}".` : "No bills here."}
+          emptyMessage={words ? `No bills match "${searchText.trim()}".` : "No bills here. Try other dates or filters."}
           columns={[
-            { key: "order", header: "Order", isMainColumn: true, render: (order) => <span className={styles["order-cell"]}><b>#{order.number}</b><small>{dayAndTime(order.placedAt)}</small></span> },
+            { key: "order", header: "Bill", isMainColumn: true, render: (order) => <span className={styles["order-cell"]}><b>#{order.number}</b><small>KOT #{order.kotNumber} · {dayAndTime(order.placedAt)}</small></span> },
             { key: "table", header: "Table", render: (order) => `Table ${order.table}` },
             { key: "customer", header: "Customer", render: (order) => <CustomerName name={order.customerName} isInactive={order.isInactiveCustomer} /> },
             { key: "method", header: "Paid by", isHiddenOnSmallTablet: true, render: (order) => {

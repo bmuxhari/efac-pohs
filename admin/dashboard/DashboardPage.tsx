@@ -45,7 +45,7 @@ function DashboardView({ data, isStale }: { data: DashboardData; isStale: boolea
   const firstTimers = todayCustomerIds.filter((id) => !returningCustomerIds.has(id));
 
   // Right now: orders nobody has opened yet (any day), today's orders and sales, tables with guests
-  const { newCount, tablesInUse } = data;
+  const { newCount, tablesInUse, peopleNow, peopleToday } = data;
 
   // Sales per day, last 14 days
   const dailySales = Array.from({ length: 14 }, (_, index) => {
@@ -102,6 +102,8 @@ function DashboardView({ data, isStale }: { data: DashboardData; isStale: boolea
             <li><ReceiptText aria-hidden="true" strokeWidth={1.8} /><span>Orders today</span><b>{todayOrders.length}</b></li>
             <li><IndianRupee aria-hidden="true" strokeWidth={1.8} /><span>Sales today</span><b>{rupees(todaySales)}</b></li>
             <li><Armchair aria-hidden="true" strokeWidth={1.8} /><span>Tables in use</span><b>{tablesInUse} of {tableCount}</b></li>
+            <li><UsersRound aria-hidden="true" strokeWidth={1.8} /><span>People at tables now</span><b>{peopleNow}</b></li>
+            <li><UsersRound aria-hidden="true" strokeWidth={1.8} /><span>People today</span><b>{peopleToday}</b></li>
           </ul>
           <a href="#/live-orders" className={styles["right-now-link"]}>Open live orders <ArrowRight aria-hidden="true" strokeWidth={1.8} /></a>
         </SectionCard>

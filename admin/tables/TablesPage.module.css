@@ -20,6 +20,7 @@
 .table-card-free { cursor: default; }
 .table-card-number { font-family: var(--font-heading); font-size: var(--text-section-title-size); font-weight: var(--weight-bold); color: var(--admin-text-dark); }
 .table-card-guests { max-width: 100%; overflow-wrap: anywhere; font-size: var(--text-body-size); font-weight: var(--weight-semibold); color: var(--admin-text-dark); }
+.table-card-people { font-size: var(--text-small-size, 13px); color: var(--admin-text-muted, #6b6f66); }
 
 /* A table's bills, one card at a time; swiping sideways changes the bill */
 /* the popup: narrower than the others, but nearly as tall as the screen, so a normal bill shows without scrolling */

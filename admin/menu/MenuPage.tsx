@@ -1,12 +1,13 @@
 /* Menu & pricing, from Supabase: every item with its photo, price and an Available / Sold out switch;
    add, edit and remove items; and choose the 4 "Popular drinks" shown first on the home page.
    Owners and managers can change things; other staff can look. The site shows changes within 30 seconds. */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Coffee, ImageOff, LayoutGrid, Plus, Sparkles, CircleSlash } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
 import { PillSelect } from "../components/PillSelect";
+import { FilterBar, NAME_SORTS, SortSelect, compareNames } from "../components/FilterBar";
 import { StatusPill } from "../components/StatusPill";
 import { AdminButton } from "../components/AdminButton";
 import { AdminModal, FormField, formInputClass } from "../components/AdminModal";
@@ -18,12 +19,43 @@ import { canChangeMenu, useStaffMember } from "../supabase/useAdminSession";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import {
   DRINK_CATEGORY_IDS, POPULAR_DRINK_SLOTS, removeMenuItem, saveMenuItem, savePopularDrinks, setMenuItemAvailability,
-  menuPhotoSrc, stockAmountText, stockStateOf, useMenuData, type AddOnChanges, type AdminMenuItem, type MenuData,
+  isUploadedPhoto, menuPhotoSrc, stockAmountText, stockStateOf, useMenuData, type AddOnChanges, type AdminMenuItem, type MenuData,
 } from "./useMenuData";
 import { MenuItemModal } from "./MenuItemModal";
 import styles from "./MenuPage.module.css";
 
 type AvailabilityFilterKey = "all" | "available" | "sold-out";
+type CheckFilterKey = "all" | "low-stock" | "out-of-stock" | "no-photo";
+type SortKey = "menu" | "name-az" | "name-za" | "price-low" | "price-high";
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: "menu", label: "Menu order" }, ...NAME_SORTS, { value: "price-low", label: "Lowest price" }, { value: "price-high", label: "Highest price" },
+];
+const SORT_ITEMS: Record<SortKey, (a: AdminMenuItem, b: AdminMenuItem) => number> = {
+  menu: () => 0, // as on the customer menu
+  "name-az": (a, b) => compareNames(a.name, b.name),
+  "name-za": (a, b) => compareNames(b.name, a.name),
+  "price-low": (a, b) => a.price - b.price,
+  "price-high": (a, b) => b.price - a.price,
+};
+
+/* Which items have no photo file yet. Asked only once "No photo" is chosen: an uploaded photo is always there, but a file
+   under images/menu may not be. null while checking. */
+function useItemsWithoutPhoto(items: AdminMenuItem[], isWanted: boolean) {
+  const [missingSrcs, setMissingSrcs] = useState<Set<string> | null>(null);
+  const addresses = items.filter((item) => !isUploadedPhoto(item.photo)).map(menuPhotoSrc).join("\n");
+  useEffect(() => {
+    if (!isWanted) return;
+    let isCurrent = true;
+    const isMissing = async (src: string) => {
+      try { const answer = await fetch(src, { method: "HEAD" }); return !answer.ok || !answer.headers.get("content-type")?.startsWith("image/"); }
+      catch { return false; } // no internet: we can't tell
+    };
+    void Promise.all(addresses.split("\n").filter(Boolean).map(async (src) => ((await isMissing(src)) ? [src] : [])))
+      .then((found) => { if (isCurrent) setMissingSrcs(new Set(found.flat())); });
+    return () => { isCurrent = false; };
+  }, [isWanted, addresses]);
+  return missingSrcs && ((item: AdminMenuItem) => missingSrcs.has(menuPhotoSrc(item)));
+}
 
 export function MenuPage({ searchText }: { searchText: string }) {
   const { state, reload } = useMenuData();
@@ -65,6 +97,9 @@ function MenuEditor({ menu, reload, searchText }: { menu: MenuData; reload: () =
   const canEdit = canChangeMenu(useStaffMember());
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [availabilityFilter, setAvailabilityFilter] = useState<AvailabilityFilterKey>("all");
+  const [checkFilter, setCheckFilter] = useState<CheckFilterKey>("all");
+  const [sortKey, setSortKey] = useState<SortKey>("menu");
+  const hasNoPhoto = useItemsWithoutPhoto(menu.items, checkFilter === "no-photo");
   const [itemBeingEdited, setItemBeingEdited] = useState<AdminMenuItem | "new" | null>(null);
   const [itemToRemove, setItemToRemove] = useState<AdminMenuItem | null>(null);
   const [popularSlotToChange, setPopularSlotToChange] = useState<number | null>(null);
@@ -74,10 +109,14 @@ function MenuEditor({ menu, reload, searchText }: { menu: MenuData; reload: () =
 
   const categoryLabel = (categoryId: string) => categories.find((category) => category.id === categoryId)?.label ?? categoryId;
   const words = searchText.trim().toLowerCase();
-  const itemsInCategory = items.filter((item) => categoryFilter === "all" || item.categoryId === categoryFilter);
+  const itemsInCategory = items
+    .filter((item) => categoryFilter === "all" || item.categoryId === categoryFilter)
+    .filter((item) => checkFilter === "all" || (checkFilter === "no-photo" ? hasNoPhoto?.(item) : stockStateOf(item.stock) === checkFilter));
+  const countStock = (state: "low-stock" | "out-of-stock") => items.filter((item) => stockStateOf(item.stock) === state).length;
   const visibleItems = itemsInCategory
     .filter((item) => availabilityFilter === "all" || (availabilityFilter === "available") === item.isAvailable)
-    .filter((item) => !words || item.name.toLowerCase().includes(words) || categoryLabel(item.categoryId).toLowerCase().includes(words));
+    .filter((item) => !words || item.name.toLowerCase().includes(words) || categoryLabel(item.categoryId).toLowerCase().includes(words))
+    .sort((a, b) => SORT_ITEMS[sortKey](a, b));
   const soldOutCount = items.filter((item) => !item.isAvailable).length;
   const drinks = items.filter((item) => DRINK_CATEGORY_IDS.includes(item.categoryId));
   const popularIds = items.filter((item) => item.popularRank).sort((a, b) => a.popularRank! - b.popularRank!).map((item) => item.id);
@@ -178,31 +217,47 @@ function MenuEditor({ menu, reload, searchText }: { menu: MenuData; reload: () =
         title="All menu items"
         subtitle={`${visibleItems.length} of ${items.length} items shown`}
         tools={
-          <div className={styles["menu-filter-row"]}>
-            <PillSelect
-              label="Category"
-              value={categoryFilter}
-              onChange={setCategoryFilter}
-              options={[
-                { value: "all", label: `All categories (${items.length})` },
-                ...categories.map((category) => ({ value: category.id, label: `${category.label} (${items.filter((item) => item.categoryId === category.id).length})` })),
-              ]}
-            />
-            <FilterPills
-              groupLabel="Show items"
-              activeKey={availabilityFilter}
-              onChange={setAvailabilityFilter}
-              options={[
-                { key: "all", label: "All", count: itemsInCategory.length },
-                { key: "available", label: "Available", count: itemsInCategory.filter((item) => item.isAvailable).length },
-                { key: "sold-out", label: "Sold out", count: itemsInCategory.filter((item) => !item.isAvailable).length },
-              ]}
-            />
-          </div>
+          <FilterPills
+            groupLabel="Show items"
+            activeKey={availabilityFilter}
+            onChange={setAvailabilityFilter}
+            options={[
+              { key: "all", label: "All", count: itemsInCategory.length },
+              { key: "available", label: "Available", count: itemsInCategory.filter((item) => item.isAvailable).length },
+              { key: "sold-out", label: "Sold out", count: itemsInCategory.filter((item) => !item.isAvailable).length },
+            ]}
+          />
         }
       >
+        <FilterBar
+          searchText={searchText}
+          isChanged={categoryFilter !== "all" || availabilityFilter !== "all" || checkFilter !== "all" || sortKey !== "menu"}
+          onClear={() => { setCategoryFilter("all"); setAvailabilityFilter("all"); setCheckFilter("all"); setSortKey("menu"); }}
+        >
+          <PillSelect
+            label="Category"
+            value={categoryFilter}
+            onChange={setCategoryFilter}
+            options={[
+              { value: "all", label: `All categories (${items.length})` },
+              ...categories.map((category) => ({ value: category.id, label: `${category.label} (${items.filter((item) => item.categoryId === category.id).length})` })),
+            ]}
+          />
+          <PillSelect
+            label="Stock and photo"
+            value={checkFilter}
+            onChange={setCheckFilter}
+            options={[
+              { value: "all", label: "Any stock or photo" },
+              { value: "low-stock", label: `Low stock (${countStock("low-stock")})` },
+              { value: "out-of-stock", label: `Out of stock (${countStock("out-of-stock")})` },
+              { value: "no-photo", label: "No photo" },
+            ]}
+          />
+          <SortSelect value={sortKey} onChange={setSortKey} options={SORT_OPTIONS} />
+        </FilterBar>
         {visibleItems.length === 0 ? (
-          <p className={styles["empty-menu-message"]}>{words ? `No items match "${searchText.trim()}".` : "No items here."}</p>
+          <p className={styles["empty-menu-message"]}>{words ? `No items match "${searchText.trim()}".` : checkFilter === "no-photo" ? (hasNoPhoto ? "Every item here has a photo." : "Checking the photos…") : "No items here."}</p>
         ) : (
           <ul className={styles["menu-item-grid"]}>
             {visibleItems.map((item) => (

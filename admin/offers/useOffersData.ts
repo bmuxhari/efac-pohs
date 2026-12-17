@@ -1,77 +1,76 @@
-/* Offers, straight from Supabase: bill offers (order_offers), star rules and the treat wheel (cafe_settings,
-   wheel_prizes), and this month's real orders for the numbers at the top.
+/* Offers, straight from Supabase: bill offers (order_offers), the rewards (reward_rules and reward_prizes, 040_rewards.sql),
+   and this month's real orders for the numbers at the top.
    The customer site picks changes up within 30 seconds (server/api.js keeps a 30-second copy). */
 import { useCallback, useEffect, useState } from "react";
 import { stockStateOf } from "../menu/useMenuData";
 import { AdminRequestError, adminRead, adminSave, needAdminSupabase, problemMessage } from "../supabase/adminSupabaseRequests";
 
 export type BillOffer = { id: number | null; minSpend: number; percent: number; isOn: boolean }; // id null = new
-/* The loyalty stars (supabase/migrations/029_two-star-cards.sql), by the food and drink total before any discount. Each order
-   earns one: a beverage star from drinkMinOrder (drink_min_order), or a dessert star from goldMinOrder (star_min_order).
-   starsNeeded of a kind in a month: the next order that size gets one free, or lowPercent off from lowMin,
-   highPercent off from highMin, and a spin of the wheel instead. */
-export type StarRules = {
-  starsNeeded: number;
-  drinkMinOrder: number;
-  goldMinOrder: number;
-  lowMin: number; lowPercent: number;
-  highMin: number; highPercent: number;
+
+/* The rewards. Each order earns one star, for the reward its food and drink total (before any discount) falls in.
+   starsNeeded stars within validMonths of the first one, and the next order in the same range gets a coin toss or a spin,
+   in the cart before ordering, for one of its prizes. spinMin: on reward orders below it, percentOff instead of a spin.
+   The reward "first" is the first-order offer: a customer's first order of minSpend or more chooses percentOff or a spin. */
+export const FIRST_ORDER = "first";
+export type RewardPrizeKind = "item" | "pick" | "percent";
+/* item: that item free; pick: the customer picks one of itemIds, or of the menu section categoryId; percent: money off the bill */
+export type RewardPrize = { id: number | null; kind: RewardPrizeKind; label: string; itemIds: string[]; categoryId: string | null; percent: number | null }; // id null = new
+export type RewardRule = {
+  id: string; name: string; minSpend: number; maxSpend: number | null; starsNeeded: number; validMonths: number;
+  play: "toss" | "spin"; spinMin: number | null; percentOff: number; isOn: boolean; prizes: RewardPrize[];
 };
-export const STAR_RULE_COLUMNS = "stars_needed, drink_min_order, star_min_order, reward_low_min, reward_low_percent, reward_high_min, reward_high_percent";
-type StarRulesRow = {
-  stars_needed: number; drink_min_order: number; star_min_order: number;
-  reward_low_min: number; reward_low_percent: number; reward_high_min: number; reward_high_percent: number;
-};
-export const toStarRules = (row: StarRulesRow): StarRules => ({
-  starsNeeded: row.stars_needed, drinkMinOrder: row.drink_min_order, goldMinOrder: row.star_min_order,
-  lowMin: row.reward_low_min, lowPercent: row.reward_low_percent, highMin: row.reward_high_min, highPercent: row.reward_high_percent,
-});
-/* prizeItemIds: treat name → the menu product it is (wheel_prizes.photo_item_id), whose photo shows when it's won */
-export type TreatWheel = { minOrder: number; prizes: string[]; isOn: boolean; prizeItemIds: Record<string, string | null> };
-/* a product from Menu & pricing, to pick as a treat. isInStock false = marked sold out, or its stock has run out:
-   it can't be picked, and if it is on the wheel already the customer's wheel leaves it out until it's back */
-export type MenuProduct = { id: string; name: string; categoryName: string; isInStock: boolean };
-export const isTreatInStock = (prize: string, prizeItemIds: TreatWheel["prizeItemIds"], menuProducts: MenuProduct[]) =>
-  menuProducts.some((product) => product.id === prizeItemIds[prize] && product.isInStock);
-export type OrderForOffers = { discount: number; drinkOff: number; dessertOff: number; percent: number; usedReward: boolean; hadFreeDrink: boolean; hadFreeDessert: boolean; hasSpin: boolean };
+/* a product from Menu & pricing, to choose as a prize. isInStock false = marked sold out, or its stock has run out:
+   it isn't won while it's out (the toss or spin leaves it out until it's back) */
+export type MenuProduct = { id: string; name: string; categoryId: string; categoryName: string; isInStock: boolean };
+export type MenuSection = { id: string; name: string };
+export type OrderForOffers = { discount: number; drinkOff: number; dessertOff: number; percent: number; usedReward: boolean; rewardRule: string | null; rewardOff: number; rewardHasItem: boolean };
 export type OffersData = {
   billOffers: BillOffer[];
-  starRules: StarRules;
-  treatWheel: TreatWheel;
+  rewards: RewardRule[] | null;       // null: 040_rewards.sql hasn't been run yet
   menuProducts: MenuProduct[];        // everything in Menu & pricing, in menu order
+  menuSections: MenuSection[];
   ordersThisMonth: OrderForOffers[];
 };
-type SettingsRow = StarRulesRow & { spin_min_order: number; wheel_is_on: boolean };
 export type OffersDataState = { status: "loading" } | { status: "problem"; message: string } | { status: "ready"; offers: OffersData };
 
-/* Midnight on the 1st of this month, in India (stars and these numbers both start then) */
+type RuleRow = { id: string; name: string; min_subtotal: number; max_subtotal: number | null; stars_needed: number; valid_months: number; play: "toss" | "spin"; spin_min: number | null; percent_off: number; is_on: boolean; sort_order: number };
+type PrizeRow = { id: number; rule_id: string; kind: RewardPrizeKind; label: string; item_ids: string[] | null; category_id: string | null; percent: number | null; sort_order: number };
+
+/* Midnight on the 1st of this month, in India (these numbers start then) */
 function monthStartInIndia() {
   const month = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
   return new Date(`${month}-01T00:00:00+05:30`).toISOString();
 }
+const isRewardsMissing = (error: { message?: string } | null) => /reward_(rules|prizes)|schema cache|does not exist/i.test(error?.message ?? "");
 
 export async function readOffers(): Promise<OffersData> {
   const supabase = needAdminSupabase();
-  const [offerRows, settingsRow, prizeRows, orderRows, categoryRows, itemRows] = await Promise.all([
+  const [offerRows, orderRows, categoryRows, itemRows, ruleAnswer, prizeAnswer] = await Promise.all([
     adminRead(supabase.from("order_offers").select("id, min_subtotal, percent_off, is_active").order("min_subtotal")),
-    adminRead(supabase.from("cafe_settings").select(`${STAR_RULE_COLUMNS}, spin_min_order, wheel_is_on`).maybeSingle()),
-    adminRead(supabase.from("wheel_prizes").select("name, photo_item_id, is_active, sort_order").order("sort_order").order("name")),
-    adminRead(supabase.from("orders").select("discount, drink_off, dessert_off, discount_percent, used_reward, free_drink_id, free_dessert_id, has_spin").not("placed_at", "is", null).neq("status", "cancelled").gte("placed_at", monthStartInIndia())), // a cancelled order's discount was never given
+    // every column, so this works before 040_rewards.sql adds the reward ones; a cancelled order's discount was never given
+    adminRead(supabase.from("orders").select("*").not("placed_at", "is", null).neq("status", "cancelled").gte("placed_at", monthStartInIndia())),
     adminRead(supabase.from("menu_categories").select("id, name").order("sort_order").order("id")),
     adminRead(supabase.from("menu_items").select("id, category_id, name, is_available, track_stock, stock_unit, stock_left, stock_per_order, low_stock_at").order("sort_order").order("id")),
+    supabase.from("reward_rules").select("*").order("sort_order"),
+    supabase.from("reward_prizes").select("*").order("sort_order").order("id"),
   ]);
-  const settings = settingsRow as unknown as SettingsRow | null;
-  if (!settings) throw new AdminRequestError("The cafe's settings are missing in Supabase. Run npm run supabase:seed-menu.");
+  const missing = isRewardsMissing(ruleAnswer.error) || isRewardsMissing(prizeAnswer.error);
+  if (!missing && (ruleAnswer.error || prizeAnswer.error)) throw new AdminRequestError(problemMessage(ruleAnswer.error || prizeAnswer.error));
+  const prizeRows = (prizeAnswer.data ?? []) as PrizeRow[];
   return {
     billOffers: offerRows.map((row) => ({ id: row.id, minSpend: row.min_subtotal, percent: row.percent_off, isOn: row.is_active })),
-    starRules: toStarRules(settings),
-    treatWheel: { minOrder: settings.spin_min_order, isOn: settings.wheel_is_on, prizes: prizeRows.filter((row) => row.is_active && row.photo_item_id).map((row) => row.name), // no photo_item_id: its product was deleted
-      prizeItemIds: Object.fromEntries(prizeRows.map((row) => [row.name, row.photo_item_id])) },
+    rewards: missing ? null : ((ruleAnswer.data ?? []) as RuleRow[]).map((row) => ({
+      id: row.id, name: row.name, minSpend: row.min_subtotal, maxSpend: row.max_subtotal, starsNeeded: row.stars_needed, validMonths: row.valid_months,
+      play: row.play, spinMin: row.spin_min, percentOff: row.percent_off, isOn: row.is_on,
+      prizes: prizeRows.filter((prize) => prize.rule_id === row.id).map((prize) => ({ id: prize.id, kind: prize.kind, label: prize.label, itemIds: prize.item_ids ?? [], categoryId: prize.category_id, percent: prize.percent })),
+    })),
     menuProducts: categoryRows.flatMap((category) => itemRows.filter((item) => item.category_id === category.id)
-      .map((item) => ({ id: item.id, name: item.name, categoryName: category.name, isInStock: item.is_available && stockStateOf({ isTracked: item.track_stock, unit: item.stock_unit, left: Number(item.stock_left), perOrder: Number(item.stock_per_order), lowAt: Number(item.low_stock_at) }) !== "out-of-stock" }))),
-    ordersThisMonth: orderRows.map((row) => ({
-      discount: row.discount, drinkOff: row.drink_off, dessertOff: row.dessert_off ?? 0, percent: row.discount_percent,
-      usedReward: row.used_reward, hadFreeDrink: Boolean(row.free_drink_id), hadFreeDessert: Boolean(row.free_dessert_id), hasSpin: row.has_spin,
+      .map((item) => ({ id: item.id, name: item.name, categoryId: category.id, categoryName: category.name, isInStock: item.is_available && stockStateOf({ isTracked: item.track_stock, unit: item.stock_unit, left: Number(item.stock_left), perOrder: Number(item.stock_per_order), lowAt: Number(item.low_stock_at) }) !== "out-of-stock" }))),
+    menuSections: categoryRows.map((category) => ({ id: category.id, name: category.name })),
+    ordersThisMonth: (orderRows as Record<string, unknown>[]).map((row) => ({
+      discount: Number(row.discount) || 0, drinkOff: Number(row.drink_off) || 0, dessertOff: Number(row.dessert_off) || 0, percent: Number(row.discount_percent) || 0,
+      usedReward: Boolean(row.used_reward), rewardRule: (row.reward_rule as string | null) ?? null, rewardOff: Number(row.reward_off) || 0,
+      rewardHasItem: Boolean((row.reward_prize as { item?: unknown } | null)?.item),
     })),
   };
 }
@@ -106,24 +105,24 @@ export async function removeBillOffer(offerId: number) {
   await adminSave(needAdminSupabase().from("order_offers").delete().eq("id", offerId).select("id"), { mustChangeRows: true });
 }
 
-export async function saveStarRules(rules: StarRules) {
-  await adminSave(needAdminSupabase().from("cafe_settings")
-    .update({
-      stars_needed: rules.starsNeeded, drink_min_order: rules.drinkMinOrder, star_min_order: rules.goldMinOrder,
-      reward_low_min: rules.lowMin, reward_low_percent: rules.lowPercent, reward_high_min: rules.highMin, reward_high_percent: rules.highPercent,
-    })
-    .eq("id", true).select("id"), { mustChangeRows: true });
+export async function setRewardOn(ruleId: string, isOn: boolean) {
+  await adminSave(needAdminSupabase().from("reward_rules").update({ is_on: isOn, updated_at: new Date().toISOString() }).eq("id", ruleId).select("id"), { mustChangeRows: true });
 }
 
-/* The wheel's settings, then its treats: the ones listed are switched on (new ones added) in this order;
-   treats taken off are switched off rather than deleted, so old orders keep their photo. */
-export async function saveTreatWheel(wheel: TreatWheel, before: OffersData) {
+/* A reward's rules, then its prizes: the ones listed are kept or added in this order, the others removed.
+   A customer who has already won a prize keeps it (their card keeps a copy), even if it is removed here. */
+export async function saveReward(rule: RewardRule, before: RewardRule) {
   const supabase = needAdminSupabase();
-  await adminSave(supabase.from("cafe_settings").update({ spin_min_order: wheel.minOrder, wheel_is_on: wheel.isOn }).eq("id", true).select("id"), { mustChangeRows: true });
-  await adminSave(supabase.from("wheel_prizes")
-    .upsert(wheel.prizes.map((name, place) => ({ name, photo_item_id: wheel.prizeItemIds[name] ?? null, is_active: true, sort_order: (place + 1) * 10 })), { onConflict: "name" })
-    .select("name"), { mustChangeRows: wheel.prizes.length > 0 });
-  for (const name of before.treatWheel.prizes.filter((prize) => !wheel.prizes.includes(prize))) {
-    await adminSave(supabase.from("wheel_prizes").update({ is_active: false }).eq("name", name).select("name"), { mustChangeRows: true });
+  await adminSave(supabase.from("reward_rules").update({
+    name: rule.name, min_subtotal: rule.minSpend, max_subtotal: rule.maxSpend, stars_needed: rule.starsNeeded, valid_months: rule.validMonths,
+    play: rule.play, spin_min: rule.spinMin, percent_off: rule.percentOff, is_on: rule.isOn, updated_at: new Date().toISOString(),
+  }).eq("id", rule.id).select("id"), { mustChangeRows: true });
+  const kept = new Set(rule.prizes.map((prize) => prize.id).filter((id): id is number => id !== null));
+  const gone = before.prizes.map((prize) => prize.id).filter((id): id is number => id !== null && !kept.has(id));
+  if (gone.length) await adminSave(supabase.from("reward_prizes").delete().in("id", gone).select("id"), { mustChangeRows: true });
+  for (const [place, prize] of rule.prizes.entries()) {
+    const row = { rule_id: rule.id, kind: prize.kind, label: prize.label, item_ids: prize.kind === "percent" ? [] : prize.itemIds, category_id: prize.kind === "pick" ? prize.categoryId : null, percent: prize.kind === "percent" ? prize.percent : null, sort_order: (place + 1) * 10, is_on: true };
+    if (prize.id === null) await adminSave(supabase.from("reward_prizes").insert(row).select("id"), { mustChangeRows: true });
+    else await adminSave(supabase.from("reward_prizes").update(row).eq("id", prize.id).select("id"), { mustChangeRows: true });
   }
 }

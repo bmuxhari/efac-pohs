@@ -14,9 +14,27 @@ const answer = ({ data, error }, table) => {
   if (error) throw new Error(`${table}: ${error.message}`);
   return data;
 };
+/* the rewards (040_rewards.sql), shaped like REWARDS in menu-data.js; null before 040 has been run (no rewards then) */
+const isMissing = (error) => /reward_(rules|prizes)|schema cache|does not exist/i.test(error?.message || "");
+export function shapeRewards(ruleRows, prizeRows) {
+  return ruleRows.map((r) => ({
+    id: r.id, name: r.name, min: r.min_subtotal, max: r.max_subtotal, starsNeeded: r.stars_needed, validMonths: r.valid_months,
+    play: r.play, spinMin: r.spin_min, percentOff: r.percent_off, isOn: r.is_on,
+    prizes: prizeRows.filter((p) => p.rule_id === r.id && p.is_on)
+      .map((p) => ({ id: p.id, kind: p.kind, label: p.label, itemIds: p.item_ids || [], categoryId: p.category_id, ...(p.kind === "percent" ? { percent: p.percent } : {}) })),
+  }));
+}
+async function readRewards(supabase) {
+  const [rules, prizes] = await Promise.all([
+    supabase.from("reward_rules").select("*").order("sort_order"),
+    supabase.from("reward_prizes").select("*").order("sort_order").order("id"),
+  ]);
+  if (isMissing(rules.error) || isMissing(prizes.error)) return null;
+  return shapeRewards(answer(rules, "reward_rules"), answer(prizes, "reward_prizes"));
+}
 
 export async function readMenuFromSupabase(supabase) {
-  const [categoryRows, itemRows, addOnRows, itemAddOnRows, settings, offerRows, prizeRows] = await Promise.all([
+  const [categoryRows, itemRows, addOnRows, itemAddOnRows, settings, offerRows, prizeRows, rewards] = await Promise.all([
     supabase.from("menu_categories").select("id, name, cover_item_id, sort_order").order("sort_order").order("id").then((r) => answer(r, "menu_categories")),
     supabase.from("menu_items").select("id, category_id, name, note, price, photo_path, is_available, has_add_ons, track_stock, stock_left, stock_per_order, low_stock_at, popular_rank, sort_order").order("sort_order").order("id").then((r) => answer(r, "menu_items")),
     supabase.from("menu_add_on_rules").select("category_id, add_on_item_id, sort_order").order("sort_order").then((r) => answer(r, "menu_add_on_rules")),
@@ -25,6 +43,7 @@ export async function readMenuFromSupabase(supabase) {
     supabase.from("cafe_settings").select("*").maybeSingle().then((r) => answer(r, "cafe_settings")),
     supabase.from("order_offers").select("min_subtotal, percent_off").eq("is_active", true).order("min_subtotal").then((r) => answer(r, "order_offers")),
     supabase.from("wheel_prizes").select("name, photo_item_id, is_active").order("sort_order").order("name").then((r) => answer(r, "wheel_prizes")),
+    readRewards(supabase),
   ]);
   if (!settings) throw new Error("cafe_settings is empty. Run npm run supabase:seed-menu.");
 
@@ -75,5 +94,6 @@ export async function readMenuFromSupabase(supabase) {
     offers: offerRows.map((o) => [o.min_subtotal, o.percent_off]),
     prizes: prizeRows.filter((p) => p.is_active && p.photo_item_id).map((p) => p.name), // no photo_item_id: its product was deleted, so it's off the wheel
     prizePhotos: Object.fromEntries(prizeRows.filter((p) => p.photo_item_id).map((p) => [p.name, p.photo_item_id])), // old prizes too, for old orders
+    rewards, // the rewards and what their tosses and spins can give (Offers > Rewards in the admin)
   };
 }

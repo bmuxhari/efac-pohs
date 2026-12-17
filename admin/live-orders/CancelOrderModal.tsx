@@ -6,7 +6,7 @@ import { AdminButton } from "../components/AdminButton";
 import { CANCEL_REASON_MAX, CANCEL_REASON_MIN } from "./useLiveOrders";
 import styles from "./CancelOrderModal.module.css";
 
-type OrderToCancel = { id: string; number: number; table: number; customerName: string; total: number; usedReward: boolean; freeDrinkName?: string | null; freeDessertName?: string | null };
+type OrderToCancel = { id: string; number: number; table: number; customerName: string; total: number; usedReward: boolean; freeDrinkName?: string | null; freeDessertName?: string | null; reward?: { name: string } | null };
 
 export function CancelOrderModal({ order, isSaving, onCancelOrder, onClose }: {
   order: OrderToCancel;
@@ -18,7 +18,7 @@ export function CancelOrderModal({ order, isSaving, onCancelOrder, onClose }: {
   const [showError, setShowError] = useState(false);
   const length = reason.trim().length;
   const isValid = length >= CANCEL_REASON_MIN && length <= CANCEL_REASON_MAX;
-  const putBack = order.usedReward || order.freeDrinkName ? "the star reward" : "";
+  const putBack = order.reward ? `the ${order.reward.name} reward (if its month hasn't ended)` : order.usedReward || order.freeDrinkName ? "the star reward" : "";
 
   function submit() {
     if (isSaving) return;

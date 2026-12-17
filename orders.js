@@ -3,7 +3,7 @@ import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton, smooth } from "./header.js";
 import { openTodaysSpecial, TODAYS_SPECIAL } from "./todays-special.js";
 import { AWAY, checkArea, checkAreaQuietly, isAreaProblem } from "./ordering-area.js";
-import { photoSrc, MENU, menuNow, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, GOOGLE_REVIEW_URL, OFFERS, REWARD_TIERS, SPIN_MIN_ORDER, WHEEL_IS_ON, wheelPrizes, PRIZE_PHOTOS, ORDER_NEWS, priceOrder, getCart, saveCart, claimCart, emptyCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, WEEKEND_OFFERS, offersOn, isFreeDrink, isFreeDessert, WEB_ORDERING, tablePass, saveTablePass, canOrderHere, isAway, setAway, ORDERING_AREA_ON, CHARGES, CHARGES_ON, CAFE } from "./menu-data.js";
+import { photoSrc, MENU, menuNow, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, MOST_PEOPLE, GOOGLE_REVIEW_URL, OFFERS, FIRST_ORDER, rewardRule, starRewards, firstOffer, rewardFor, rangeText, rewardCard, lastDay, rewardEnds, prizeChoices, prizeSlots, ORDER_NEWS, priceOrder, getCart, saveCart, claimCart, emptyCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, WEEKEND_OFFERS, offersOn, WEB_ORDERING, tablePass, saveTablePass, canOrderHere, isAway, setAway, ORDERING_AREA_ON, CHARGES, CHARGES_ON, CAFE } from "./menu-data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -11,7 +11,10 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const rs = (n) => "₹" + Number(n).toLocaleString("en-IN");
 /* a photo uploaded in the admin is a full https link (Supabase Storage); the others are files under public/images */
 const app = $("#app");
-const state = { user: null, table: 0, view: "", login: null, draft: null, order: null, orders: [], cart: getCart(), next: "", fromCart: false, cat: "", dish: "" }; // cat, dish: the part of the menu, or the dish, to open it at
+/* the customer's choices in the cart for a reward: { pick: the free item picked, first: "percent" or "spin" on the first order } */
+const readChoice = () => { try { return JSON.parse(sessionStorage.getItem("kaapi-reward")) || {}; } catch { return {}; } };
+const saveChoice = () => { try { sessionStorage.setItem("kaapi-reward", JSON.stringify(state.choice)); } catch {} };
+const state = { user: null, table: 0, people: 0, view: "", login: null, draft: null, order: null, orders: [], history: [], choice: readChoice(), cart: getCart(), next: "", fromCart: false, cat: "", dish: "" }; // cat, dish: the part of the menu, or the dish, to open it at
 let poll, tick;
 
 /* ================= Talking to the server ================= */
@@ -37,46 +40,49 @@ function steps() {
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
 const COOKIE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 12A8.5 8.5 0 1 1 12 3.5a3 3 0 0 0 3.5 3.5 3 3 0 0 0 5 5z"/><path class="cookie__chips" d="M8.5 9.5h.01M8 14.5h.01M12.5 16h.01M12 11.5h.01M16 15h.01"/></svg>';
 const CUP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9h12v4.5a5.5 5.5 0 0 1-5.5 5.5h-1a5.5 5.5 0 0 1-5.5-5.5z"/><path class="cup__handle" d="M16.5 10.5h1.2a2.6 2.6 0 0 1 0 5.2h-1.6M8 3.5c-.6.8.6 1.6 0 2.6M11.5 3.5c-.6.8.6 1.6 0 2.6"/></svg>';
-/* the two kinds of loyalty stars; each order earns one: a beverage star from DRINK_MIN_ORDER, a dessert star from STAR_MIN_ORDER.
-   Five of a kind in a month: the next order that size gets one free. */
-function starTracks() {
-  const u = state.user || {}, big = REWARD_TIERS[0] ? ` From ${rs(REWARD_TIERS[0][0])}, you get money off${WHEEL_IS_ON ? " and a spin" : ""} instead.` : "";
-  return [
-    { kind: "dessert", icon: COOKIE, have: u.stars || 0, ready: u.rewards || 0, min: STAR_MIN_ORDER, title: "Free dessert", what: "Brownie, cookie or croissant", prize: "gets one free", picks: ["Brownie", "Cookies", "Croissant"], goal: "a free dessert", done: "Your free dessert is ready",
-      note: `Add a brownie, cookie or croissant to an order of ${rs(STAR_MIN_ORDER)} or more. It comes off by itself.${big}` },
-    { kind: "drink", icon: CUP, have: u.drinkStars || 0, ready: u.drinks || 0, min: DRINK_MIN_ORDER, title: "Free beverage", what: "Any one you like", prize: "gets one free", picks: ["Any beverage"], goal: "a free beverage", done: "Your free beverage is ready",
-      note: `Add any beverage to an order of ${rs(DRINK_MIN_ORDER)} or more. It comes off by itself.${big}` },
-  ];
-}
-/* how many of a row's stars are filled: all 5 once they are complete, then from the first again with the next order's star */
-const starsShown = (t) => t.have || (t.ready ? STARS_NEEDED : 0);
+/* The rewards (menu-data.js REWARDS, 040_rewards.sql). Each order earns a star for the reward its size falls in; with all
+   its stars inside the month, the next order in that range gets a coin toss or a spin for a free item, in the cart. */
+const GLASS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5h12l-1.5 14.6a2 2 0 0 1-2 1.9H9.5a2 2 0 0 1-2-1.9z"/><path class="cup__handle" d="M6.6 10h10.8M13.5 4.5l1.8-2.5"/></svg>';
+const REWARD_ICONS = { r249: CUP, r499: GLASS, r999: COOKIE, r1999: STAR };
+const iconOf = (r) => REWARD_ICONS[r.id] || STAR;
+const kindOf = (r) => ([CUP, GLASS].includes(iconOf(r)) ? "drink" : "dessert");
+const dmy = (ms) => new Date(ms).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Kolkata" }); // 17/01/2027
+const dayMonth = (ms) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }); // 20 Dec
+const orList = (list) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} or ${list.at(-1)}` : list[0] || "");
+const prizeName = (p) => (p.kind === "percent" ? `${p.percent}% off` : p.label);
+const prizesText = (r) => orList(r.prizes.map(prizeName));
+/* a toss needs exactly two things to win; with more in stock it's a spin */
+const playName = (r) => (r.play === "toss" && prizeSlots(r).length === 2 ? "coin toss" : "spin");
+/* what a reward gives, in a few words */
+const rewardWhat = (r) => (r.spinMin != null ? `${r.percentOff}% off, or a spin on ${rs(r.spinMin)} and above` : `${r.play === "toss" ? "Toss" : "Spin"}: ${prizesText(r)}`);
+const cardOf = (r) => rewardCard(state.user, r.id);
+/* the tables page: each reward's stars */
 function starCard() {
-  return `<section class="stars"><div class="stars__intro"><h2>Loyalty points</h2><p>Points start fresh each month.</p></div>
-    ${starTracks().map((t) => { const left = STARS_NEEDED - t.have; return `<div class="reward reward--${t.kind}${t.ready ? " reward--ready" : ""}">
-      <div class="reward__text"><b>${t.ready ? t.done : `${left} more ${left === 1 ? "order" : "orders"} to ${t.goal}`}</b><small>${t.ready ? t.note : `Each order of ${rs(t.min)} or more counts. After ${STARS_NEEDED}, your next order of ${rs(t.min)} or more ${t.prize}.`}</small></div>
-      <ul class="reward__picks" aria-label="Pick one">${t.picks.map((p) => `<li>${p}</li>`).join("")}</ul>
-      <div class="stars__row" style="--n:${starsShown(t)}" role="img" aria-label="${t.have} of ${STARS_NEEDED} ${t.kind} points this month">${Array.from({ length: STARS_NEEDED }, (_, i) => `<span class="${i < starsShown(t) ? "on" : i === starsShown(t) ? "next" : ""}" style="--i:${i}">${t.icon}</span>`).join("")}</div></div>`; }).join("")}
+  const rules = starRewards();
+  if (!rules.length) return "";
+  return `<section class="stars"><div class="stars__intro"><h2>Loyalty points</h2><p>Each reward's stars last a month from its first star.</p></div>
+    ${rules.map((r) => { const c = cardOf(r), have = c.ready ? r.starsNeeded : c.stars, left = r.starsNeeded - c.stars; return `<div class="reward reward--${kindOf(r)}${c.ready ? " reward--ready" : ""}">
+      <div class="reward__text"><b>${c.ready ? `${esc(r.name)} is ready` : `${left} more ${left === 1 ? "order" : "orders"} to ${esc(r.name)}`}</b><small>${c.ready ? `Your next order of ${rangeText(r)} gets a ${playName(r)}. Use it by ${dmy(lastDay(c.endsAt))}.` : `Each order of ${rangeText(r)} counts${c.startedAt ? `, till ${dmy(lastDay(c.endsAt))}` : ""}.`}</small></div>
+      <ul class="reward__picks" aria-label="What you can win">${[...(r.spinMin != null ? [`${r.percentOff}% off`] : []), ...r.prizes.map(prizeName)].map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
+      <div class="stars__row" style="--n:${have}" role="img" aria-label="${have} of ${r.starsNeeded} stars">${Array.from({ length: r.starsNeeded }, (_, i) => `<span class="${i < have ? "on" : i === have ? "next" : ""}" style="--i:${i}">${iconOf(r)}</span>`).join("")}</div></div>`; }).join("")}
   </section>`;
 }
-const nth = (n) => n + (n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"); // 6 -> 6th
-/* the menu header's loyalty card: a row of stars for the free dessert and one for the free beverage,
-   then what a big 6th order gets instead (five orders, then a gift), then the rules */
+/* the menu header's loyalty card: a row of stars for each reward, ending in its gift; then the first-order offer; then the rules */
 function loyaltyCards() {
-  const next = nth(STARS_NEEDED + 1), tracks = starTracks();
-  const full = (t) => t.ready && !t.have; // all 5 filled, a reward ready. With newer stars on top, the row is about those and the reward gets a short note
+  const rules = starRewards(), first = firstOffer(), u = state.user;
+  if (!rules.length) return "";
   // one circle per star, then the gift; the next one to get glows
-  const circles = (filled, icon) => Array.from({ length: STARS_NEEDED + 1 }, (_, i) => `<span class="${i < filled ? "on" : i === filled ? "next" : ""}" style="--i:${i}">${i < STARS_NEEDED ? icon : GIFT}</span>`).join("");
-  const done = tracks.some((t) => t.ready) ? STARS_NEEDED : Math.max(...tracks.map((t) => t.have)); // either kind of reward opens the big one, so this follows the kind furthest along
+  const circles = (filled, needed, icon) => Array.from({ length: needed + 1 }, (_, i) => `<span class="${i < filled ? "on" : i === filled ? "next" : ""}" style="--i:${i}">${i < needed ? icon : GIFT}</span>`).join("");
+  const showFirst = first && (!u || u.loyalty?.firstOrder); // until the customer's first order
   return `<section class="lp lp--loyal" style="--n:0" aria-labelledby="loyalTitle">
-    <div class="lp__head"><span class="lp__icon">${STAR}</span><div><h2 id="loyalTitle">Loyalty points</h2><p>Collect ${STARS_NEEDED} stars of one kind. Your ${next} order gets the reward.</p></div></div>
-    <div class="lp__tracks">${tracks.map((t) => `<article class="lp__track${full(t) ? " lp--ready" : ""}">
-        <div class="lp__row"><div><h3>${full(t) ? t.done : t.title}</h3>${t.ready && !full(t) ? `<p class="lp__waiting">You have ${t.ready} ${t.title.toLowerCase()}${t.ready > 1 ? "s" : ""} to use</p>` : `<p>${t.what}</p>`}</div><span class="lp__count">${full(t) ? "Ready" : `${t.have} of ${STARS_NEEDED}`}</span></div>
-        <div class="lp__stars" role="img" aria-label="${full(t) ? "Reward ready" : `${t.have} of ${STARS_NEEDED} ${t.kind === "drink" ? "beverage" : "dessert"} stars this month`}">${circles(starsShown(t), t.icon)}</div>
-        <p class="lp__rule">${full(t) ? `Add it to an order of <b>${rs(t.min)} and above</b>` : `1 star on orders of <b>${rs(t.min)} and above</b>`}</p>
-      </article>`).join("")}</div>
-    ${REWARD_TIERS.length ? `<div class="lp__big"><div class="lp__six"><h3>Big ${next} order? Get this instead</h3>
-      <div class="lp__stars" role="img" aria-label="${done === STARS_NEEDED ? `Ready on your next order` : `${done} of ${STARS_NEEDED} stars, then the ${next} order gets it`}">${circles(done, STAR)}</div></div><ul>${REWARD_TIERS.map(([min, off]) => `<li><b>${off}% off${WHEEL_IS_ON ? " + a spin" : ""}</b><span>on ${rs(min)} and above</span></li>`).join("")}</ul></div>` : ""}
-    <p class="lp__note">Each order earns one star. Rewards stay until you use them.</p>
+    <div class="lp__head"><span class="lp__icon">${STAR}</span><div><h2 id="loyalTitle">Loyalty points</h2><p>Collect ${rules[0].starsNeeded} stars in one range within a month. Your next order in that range gets the reward.</p></div></div>
+    <div class="lp__tracks lp__tracks--${rules.length}">${rules.map((r) => { const c = cardOf(r); return `<article class="lp__track${c.ready ? " lp--ready" : ""}">
+        <div class="lp__row"><div><h3>${c.ready ? `${esc(r.name)} is ready` : esc(r.name)}</h3>${c.ready && c.prize ? `<p class="lp__waiting">You won ${esc(prizeName(c.prize))}</p>` : `<p>${esc(rewardWhat(r))}</p>`}</div><span class="lp__count">${c.ready ? "Ready" : `${c.stars} of ${r.starsNeeded}`}</span></div>
+        <div class="lp__stars" role="img" aria-label="${c.ready ? "Reward ready" : `${c.stars} of ${r.starsNeeded} stars`}">${circles(c.ready ? r.starsNeeded : c.stars, r.starsNeeded, iconOf(r))}</div>
+        <p class="lp__rule">${c.ready ? `Use it on <b>${rangeText(r)}</b> by ${dmy(lastDay(c.endsAt))}` : `1 star on orders of <b>${rangeText(r)}</b>${c.startedAt ? ` · till ${dmy(lastDay(c.endsAt))}` : ""}`}</p>
+      </article>`; }).join("")}</div>
+    ${showFirst ? `<div class="lp__big"><div class="lp__six"><h3>First order of ${rs(first.min)} or more</h3><p class="lp__first">Choose one. It earns a ${esc(rewardFor(first.min)?.name || "reward")} star too.</p></div><ul><li><b>${first.percentOff}% off</b><span>on your bill</span></li><li><b>Or a spin</b><span>${esc(prizesText(first))}</span></li></ul></div>` : ""}
+    <p class="lp__note">Each order earns one star, only in its own range. Stars and rewards last a month from your first star.</p>
   </section>`;
 }
 const lines = () => menuNow().filter((m) => state.cart[m.id]).flatMap((m) => [m, ...addOnsFor(m).filter((a) => state.cart[a.id])]).map((m) => ({ ...m, price: priceNow(m), qty: state.cart[m.id] }));
@@ -89,13 +95,9 @@ const WEEKEND_HOURS = `${hour(WEEKEND_OFFERS.from)} to ${hour(WEEKEND_OFFERS.to)
 const TAG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12.6V4.5a1 1 0 0 1 1-1h8.1l8 8a1.4 1.4 0 0 1 0 2l-7.1 7.1a1.4 1.4 0 0 1-2 0z"/><circle cx="8.2" cy="8.2" r="1.4"/></svg>';
 const GIFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v9H4zM3 7.5h18V11H3zM12 7.5V20"/><path d="M12 7.5C10.5 4 7 4 7 6s3 1.5 5 1.5c2 0 5 .5 5-1.5s-3.5-2-5 1.5"/></svg>';
 function offersPanel() {
-  const spinOff = Math.max(0, ...OFFERS.filter(([min]) => SPIN_MIN_ORDER >= min).map(([, off]) => off)); // an order with a spin gets its money off too
-  const deals = [
-    ...OFFERS.map(([min, off]) => [TAG, `${off}% off`, `on orders of ${rs(min)} and above`]),
-    ...(WHEEL_IS_ON ? [[GIFT, `A free treat${spinOff ? ` + ${spinOff}% off` : ""}`, `spin the wheel on orders of ${rs(SPIN_MIN_ORDER)} and above`]] : []),
-  ];
+  const deals = OFFERS.map(([min, off]) => [TAG, `${off}% off`, `on orders of ${rs(min)} and above`]);
   return `<aside class="lp lp--offers" style="--n:1" aria-labelledby="offersTitle"><div class="lp__head"><span class="lp__icon">${TAG}</span><div><h2 id="offersTitle">Offers</h2><p>${offersOn() ? "On every order of the minimum amount" : `Not on right now. Today's hours are ${WEEKEND_HOURS}`}</p></div></div>
-    ${deals.length ? `<ul class="deals${offersOn() ? "" : " deals--off"}">${deals.map(([icon, what, when]) => `<li><span class="deals__icon">${icon}</span><span class="deals__txt"><b>${what}</b><small>${when}</small></span></li>`).join("")}</ul><p class="lp__note deals__note"><b>Saturday and Sunday: ${WEEKEND_HOURS} only.</b> Can't be used with a loyalty reward.</p>` : ""}</aside>`;
+    ${deals.length ? `<ul class="deals${offersOn() ? "" : " deals--off"}">${deals.map(([icon, what, when]) => `<li><span class="deals__icon">${icon}</span><span class="deals__txt"><b>${what}</b><small>${when}</small></span></li>`).join("")}</ul><p class="lp__note deals__note"><b>Saturday and Sunday: ${WEEKEND_HOURS} only.</b> Not with a reward.</p>` : ""}</aside>`;
 }
 /* the parts of the menu: today's special first while it is on (its dishes show only there), then the categories */
 function menuParts() {
@@ -118,32 +120,17 @@ function dropEndedSpecials() {
 }
 function totals() {
   const items = lines();
-  return { items, count: items.reduce((s, i) => s + i.qty, 0), ...priceOrder(items, state.user || {}) };
+  return { items, count: items.reduce((s, i) => s + i.qty, 0), ...priceOrder(items, state.user || {}, Date.now(), state.choice) };
 }
-/* what the customer gets by spending a little more */
-/* The treat wheel's mark is left out while the wheel is switched off (admin > Offers). */
-/* with a reward waiting, its money off (and the spin that comes with it) takes the place of the normal offers from there up.
-   The normal offers are left out when they are not running, or when this cart will use the reward for a free item */
+/* what the customer gets by spending a little more: the normal offers, which an order using a reward doesn't get */
 function offerSteps(t) {
-  const tiers = state.user?.rewards > 0 || state.user?.drinks > 0 ? REWARD_TIERS : [];
-  const has = (fits) => t.items.some((i) => !i.dish && fits(i));
-  const freeItem = (state.user?.rewards > 0 && has(isFreeDessert)) || (state.user?.drinks > 0 && has(isFreeDrink)), normal = offersOn() && !freeItem;
-  const steps = (normal ? OFFERS : []).filter(([min]) => !tiers[0] || min < tiers[0][0]).map(([min, off]) => [min, `${off}% off`]);
-  if (tiers[0]) return [...steps, ...tiers.map(([min, off]) => [min, `${off}% off`, WHEEL_IS_ON])];
-  if (WHEEL_IS_ON && normal) {
-    const same = steps.find(([min]) => min === SPIN_MIN_ORDER);
-    if (same) same.push(true); else steps.push([SPIN_MIN_ORDER, "Free treat"]);
-  }
-  return steps.sort((a, b) => a[0] - b[0]);
+  return offersOn() && !t.usedReward && !t.needs ? OFFERS.map(([min, off]) => [min, `${off}% off`]) : [];
 }
 function nextOffer(t) {
+  if (t.usedReward || t.needs) return "";
   const steps = offerSteps(t), next = steps.find(([min]) => t.subtotal < min);
-  if (!next) {
-    if (t.spin) return t.starOff ? `You get ${t.percent}% off and a spin of the treat wheel` : "You get a spin of the treat wheel";
-    return steps.length ? "You get our best offer" : offersOn() ? "" : `Weekend offers run from ${WEEKEND_HOURS}`;
-  }
-  const get = next[2] ? `${next[1]} and a spin of the treat wheel` : next[1] === "Free treat" ? "a spin of the treat wheel" : next[1];
-  return `Add ${rs(next[0] - t.subtotal)} more for ${get}`;
+  if (!next) return steps.length ? "You get our best offer" : offersOn() ? "" : `Weekend offers run from ${WEEKEND_HOURS}`;
+  return `Add ${rs(next[0] - t.subtotal)} more for ${next[1]}`;
 }
 /* fills up as the order grows, with evenly spaced marks, one for each offer */
 let filled = 0;
@@ -158,31 +145,64 @@ function spendMeter(t) {
 const stepper = (m) => buyButton(m, state.cart[m.id]);
 /* the add-ons for a dish, once it is in the cart */
 const extras = (m) => state.cart[m.id] ? addOnsFor(m).map((a) => `<div class="extra"><span>${a.label} <b>+${rs(a.price)}</b></span><div data-step="${a.id}">${stepper(a)}</div></div>`).join("") : "";
-const itemRows = (items) => items.map((i) => `<div class="bill__row"><span>${i.qty} × ${esc(i.name)}</span><span>${rs(i.price * i.qty)}</span></div>`).join("");
+const itemRows = (items, free) => items.map((i) => `<div class="bill__row"><span>${i.qty} × ${esc(i.name)}</span><span>${rs(i.price * i.qty)}</span></div>`).join("")
+  + (free ? `<div class="bill__row bill__row--free"><span>1 × ${esc(free.name.replace(/ \(FREE\)$/, ""))}</span><span>FREE</span></div>` : ""); // the reward's free item
 /* the service charge is optional: the café takes it off when asked (admin > Payments), and the bill here follows */
 const CHARGE_NOTE = "The service charge is optional. Ask our staff to remove it.";
 const billRows = (t) => `
   <div class="bill__row"><span>Subtotal</span><span>${rs(t.subtotal)}</span></div>
-  ${t.dessertOff ? `<div class="bill__row bill__row--off"><span>Free dessert (${esc(t.freeDessert.name)})</span><span>−${rs(t.dessertOff)}</span></div>` : ""}
-  ${t.drinkOff ? `<div class="bill__row bill__row--off"><span>Free beverage (${esc(t.freeDrink.name)})</span><span>−${rs(t.drinkOff)}</span></div>` : ""}
-  ${t.discount ? `<div class="bill__row bill__row--off"><span>${t.starOff ? `Loyalty reward ${t.percent}% off` : `Offer ${t.percent}% off`}</span><span>−${rs(t.discount)}</span></div>` : t.usedReward ? "" : `<div class="bill__row"><span>Offer</span><span>${rs(0)}</span></div>`}
+  ${t.reward?.item ? `<div class="bill__row bill__row--off"><span>${esc(t.reward.rule === FIRST_ORDER ? "First order" : t.reward.name)}</span><span>${esc(t.reward.item.name)} free</span></div>` : ""}
+  ${t.discount ? `<div class="bill__row bill__row--off"><span>${t.reward ? `${esc(t.reward.rule === FIRST_ORDER ? "First order" : t.reward.name)} ${t.percent}% off` : `Offer ${t.percent}% off`}</span><span>−${rs(t.discount)}</span></div>` : t.usedReward || t.needs ? "" : `<div class="bill__row"><span>Offer</span><span>${rs(0)}</span></div>`}
   ${CHARGES_ON ? `<div class="bill__row"><span>Service charge ${CHARGES.service}%</span><span>${rs(t.serviceCharge)}</span></div>
   <div class="bill__row"><span>CGST ${CHARGES.cgst}%</span><span>${rs(t.cgst)}</span></div>
   <div class="bill__row"><span>SGST ${CHARGES.sgst}%</span><span>${rs(t.sgst)}</span></div>` : ""}
   <div class="bill__row bill__row--sum"><span>Total</span><span>${rs(t.total)}</span></div>
   ${CHARGES_ON && t.serviceCharge ? `<p class="bill__note">${CHARGE_NOTE}</p>` : ""}`;
 
+/* "How many people are at your table?", asked before every order. 0: not answered yet. The answer is kept for this table
+   for a few hours, so a second order on the same visit doesn't ask again. */
+const PEOPLE_KEPT_FOR = 3 * 60 * 60 * 1000;
+const savePeople = () => { try { sessionStorage.setItem("kaapi-people", JSON.stringify({ table: state.table, people: state.people, at: Date.now() })); } catch {} };
+function readPeople() {
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem("kaapi-people")); } catch {}
+  const isRight = saved?.table === state.table && Date.now() - saved.at < PEOPLE_KEPT_FOR && Number.isInteger(saved.people) && saved.people >= 1 && saved.people <= MOST_PEOPLE;
+  state.people = isRight ? saved.people : 0;
+}
+const peopleRow = () => `<div class="people" role="group" aria-label="How many people are at your table?"><span>How many people are at your table?</span>
+  <div class="people__pick"><button type="button" data-act="fewerPeople" aria-label="One person fewer" ${state.people > 1 ? "" : "disabled"}>−</button><output aria-live="polite">${state.people}</output><button type="button" data-act="morePeople" aria-label="One person more" ${state.people < MOST_PEOPLE ? "" : "disabled"}>+</button></div></div>`;
+function changePeople(by) {
+  state.people = Math.min(Math.max(state.people + by, 1), MOST_PEOPLE);
+  savePeople();
+  $$(".people").forEach((row) => { // in place, so the button keeps its focus
+    row.classList.remove("people--missing");
+    $("output", row).textContent = state.people;
+    $("[data-act=fewerPeople]", row).disabled = state.people <= 1;
+    $("[data-act=morePeople]", row).disabled = state.people >= MOST_PEOPLE;
+  });
+}
+/* true, and the question is pointed out, while it hasn't been answered */
+function needsPeople() {
+  if (state.people) return false;
+  const row = $(".people");
+  row?.classList.add("people--missing");
+  row?.scrollIntoView({ block: "center", behavior: "smooth" });
+  if (row) $("[data-act=morePeople]", row).focus({ preventScroll: true });
+  toast("Please tell us how many people are at your table.");
+  return true;
+}
 /* the bill for a placed order, laid out like a printed till receipt; add-ons sit under their dish */
 let printed = "";
+const kotOf = (o) => o.kotNumber ?? o.number; // the kitchen's number, from 1 each day; o.number is the bill number, which never starts again
 function billSlip(o) {
   const when = new Date(o.placedAt), num = (n) => Number(n).toLocaleString("en-IN");
   const date = when.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).replace(/ /g, "-");
   const time = when.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   const rows = o.items.map((i) => {
     const extra = String(i.id).includes("~");
-    return `<div class="till__row${extra ? " till__row--extra" : ""}"><span>${extra ? "+ " + esc(i.name.replace(/ for .*/, "")) : esc(i.name)}</span><span>${i.qty}</span><span>${num(i.price * i.qty)}</span></div>`;
+    return `<div class="till__row${extra ? " till__row--extra" : ""}"><span>${extra ? "+ " + esc(i.name.replace(/ for .*/, "")) : esc(i.name)}</span><span>${i.qty}</span><span>${!i.price && / \(FREE\)$/.test(i.name) ? "FREE" : num(i.price * i.qty)}</span></div>`;
   }).join("");
-  const off = o.usedReward && REWARD_TIERS.some(([, p]) => p === o.percent) ? `Loyalty ${o.percent}% off` : `Offer ${o.percent}% off`;
+  const off = o.reward ? `${o.reward.rule === FIRST_ORDER ? "First order" : rewardRule(o.reward.rule)?.name || "Reward"} ${o.percent}% off` : o.usedReward ? `Loyalty ${o.percent}% off` : `Offer ${o.percent}% off`;
   const count = o.items.filter((i) => !String(i.id).includes("~")).reduce((s, i) => s + i.qty, 0);
   const print = printed !== o.id; printed = o.id; // it prints out once, not every time the page updates
   return `<section class="slip${print ? " slip--print" : ""}"><div class="slip__paper"><div class="receipt till">
@@ -190,7 +210,7 @@ function billSlip(o) {
     <i class="till__rule till__rule--double"></i><p class="till__title">TABLE</p><i class="till__rule till__rule--double"></i>
     <p class="till__sub">BILL</p>
     <div class="till__pair"><span>Date: ${date}</span><span>Time: ${time}</span></div>
-    <div class="till__pair"><span>Bill No: ${o.number}</span><span>kot: #${o.number}</span></div>
+    <div class="till__pair"><span>Bill No: ${o.number}</span><span>kot: #${kotOf(o)}</span></div>
     <p class="till__table">Table No: T${o.table}</p>
     <i class="till__rule"></i>
     <div class="till__row till__row--head"><span>Item</span><span>Qty</span><span>Amt</span></div>
@@ -208,17 +228,20 @@ function billSlip(o) {
     <i class="till__rule till__rule--double"></i>
     ${o.serviceCharge && !o.isPaid ? `<p class="till__note">${CHARGE_NOTE}</p>` : ""}</div></div></section>`;
 }
-/* what this order did for the customer's stars */
+/* what this order did for the customer's rewards */
 function earnedNote(o) {
-  if (o.drinkRewardEarned) return `<p class="won">That's ${STARS_NEEDED} beverage stars. Your next order of ${rs(DRINK_MIN_ORDER)} or more gets any one beverage free.</p>`;
-  if (o.rewardEarned) return `<p class="won">That's ${STARS_NEEDED} dessert stars. Your next order of ${rs(STAR_MIN_ORDER)} or more gets a brownie, cookie or croissant free.</p>`;
-  return o.starEarned || o.drinkStarEarned ? `<p class="won won--one">${STAR} You earned a ${o.drinkStarEarned ? "beverage" : "dessert"} star with this order.</p>` : "";
+  const used = o.reward && rewardRule(o.reward.rule), star = o.starRule && rewardRule(o.starRule);
+  return [
+    o.reward ? `<p class="won won--one">${GIFT} ${esc(o.reward.rule === FIRST_ORDER ? "First order offer" : used?.name || "Reward")}: ${esc(o.reward.item ? `${o.reward.item.name} free` : o.reward.label || `${o.reward.percent}% off`)}</p>` : "",
+    star && o.rewardReady ? `<p class="won">That's ${star.starsNeeded} stars. ${esc(star.name)} is ready: your next order of ${rangeText(star)} gets a ${playName(star)}.</p>`
+      : star ? `<p class="won won--one">${STAR} You earned a ${esc(star.name)} star with this order.</p>` : "",
+  ].join("");
 }
 /* the order just placed (the last 20 minutes), or one with a spin still waiting: the bar on the menu leads back to its bill.
    There's no tracking: once placed, staff bring it over. */
 const OPEN_FOR = 20 * 60 * 1000;
-const isFresh = (o) => Boolean(o) && o.status !== "cancelled" && (Date.now() - new Date(o.placedAt) < OPEN_FOR || (o.spin && !o.prize));
-const trackBar = (o = state.order) => o?.spin && !o.prize ? `<button class="track" data-act="track"><span>Order #${o.number}: <b>you have a spin waiting</b></span><b>Spin now</b></button>` : isFresh(o) ? `<button class="track" data-act="track"><span>Token #${o.number}: <b>order placed ✓</b></span><b>View bill</b></button>` : "";
+const isFresh = (o) => Boolean(o) && o.status !== "cancelled" && Date.now() - new Date(o.placedAt) < OPEN_FOR;
+const trackBar = (o = state.order) => isFresh(o) ? `<button class="track" data-act="track"><span>Token #${kotOf(o)}: <b>order placed ✓</b></span><b>View bill</b></button>` : "";
 
 /* suggestions on the cart page: one from each kind of food, with real photos */
 const PAIRS = ["strawberry-cheesecake", "mediterranean-croissant", "peri-peri-paneer-panini", "cajun-broccoli-crispy", "classic-matcha", "social-crust-ice-latte"];
@@ -248,10 +271,10 @@ function wheelText(name, half) {
   return { size: 5, lines: [{ text: String(name), y: 0 }] };
 }
 
-/* the treat wheel: this week's treats (they change every Monday), one slice each with its name along it */
+/* a reward's wheel: what it can give, one slice each with its name along it */
 const at = (r, deg) => { const a = (deg - 90) * Math.PI / 180; return `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`; };
-function wheel() {
-  const prizes = wheelPrizes(), SLICE = 360 / prizes.length;
+function wheel(prizes) {
+  const SLICE = 360 / prizes.length;
   const slices = prizes.map((p, i) => {
     const mid = i * SLICE, { size, lines } = wheelText(p, SLICE / 2);
     const shape = prizes.length === 1 ? `<circle class="slice slice--0" r="90" />` // the only treat left in stock: the whole wheel
@@ -260,7 +283,7 @@ function wheel() {
       <g transform="rotate(${mid})">${lines.map(({ text, y }) => `<text class="slice-t slice-t--${i}" style="font-size:${size}px" transform="rotate(-90)" x="84" y="${y.toFixed(2)}" text-anchor="end" dominant-baseline="central">${esc(text)}</text>`).join("")}</g>`;
   }).join("");
   const ticks = Array.from({ length: 56 }, (_, i) => `<path class="tick${i % 8 ? "" : " tick--big"}" transform="rotate(${i * 360 / 56})" d="M0 -95.5V-${i % 8 ? 93 : 91.5}" />`).join("");
-  return `<div class="wheel" data-prizes="${esc(JSON.stringify(prizes))}"><svg viewBox="-102 -102 204 204" aria-hidden="true">
+  return `<div class="wheel"><svg viewBox="-102 -102 204 204" aria-hidden="true">
     <circle class="wheel__rim" r="100" /><g>${ticks}</g>
     <g id="wheelTurn">${slices}</g>
     <circle class="wheel__hub" r="19" /><image href="images/logo-sm.webp" x="-16" y="-16" width="32" height="32" />
@@ -272,13 +295,6 @@ const reviewCard = () => `<section class="card review" id="review">
     <div class="review__stars" aria-hidden="true">${STAR.repeat(5)}</div>
     <h2>Enjoyed your visit?</h2><p>Tell others on Google. It takes a minute and means a lot to us.</p>
     <a class="btn btn--cream review__btn" href="${GOOGLE_REVIEW_URL}" target="_blank" rel="noopener" data-act="google">${GOOGLE_G}Write a review on Google</a></section>`;
-function spinCard(o) {
-  if (!o.spin) return "";
-  const id = PRIZE_PHOTOS[o.prize], item = id && findItem(id), photo = item ? photoSrc(item.img) : id && photoSrc(`menu/${id}.jpg`); // sold out since: not in the menu
-  return `<section class="spin ${o.prize ? "spin--won" : ""}" id="spin">${o.prize
-    ? `${photo ? `<img class="spin__prize" src="${esc(photo)}" alt="${esc(o.prize)}" onerror="this.remove()" />` : ""}<div><h2 tabindex="-1">You won ${esc(o.prize)}</h2><p>It's on us. We'll bring it to table ${o.table}.</p></div>`
-    : `<h2>Spin for a free treat</h2><p>Thank you for your order. Every spin wins.</p>${wheelPrizes().length ? `${wheel()}<button class="btn btn--orange" data-act="spin">Spin the wheel</button>` : "<p>The treat wheel has no prizes right now. Please ask our staff.</p>"}`}</section>`;
-}
 
 /* ================= Screens ================= */
 const views = {
@@ -359,15 +375,18 @@ const views = {
           <img src="${photoSrc(i.img)}" alt="" />
           <div class="dish__txt"><h3>${esc(i.name)}</h3><span>${rs(i.price)} each</span></div>
           <div class="dish__buy"><div data-step="${i.id}">${stepper(i)}</div><b>${rs(i.price * i.qty)}</b></div>
-          <div class="extras">${extras(i)}</div></article>`).join("")}</div>
+          <div class="extras">${extras(i)}</div></article>`).join("")}
+          ${t.freeLine ? `<article class="dish dish--free" style="--n:${tray.length}"><img src="${photoSrc(t.freeLine.img)}" alt="" /><div class="dish__txt"><h3>${esc(t.reward.item.name)}</h3><span>${esc(t.reward.rule === FIRST_ORDER ? "First order" : t.reward.name)}</span></div><div class="dish__buy"><b class="dish__free">FREE</b></div></article>` : ""}</div>
         ${more.length ? `<section class="cart__more"><h2>Goes well with your order</h2><div class="picks">${more.map((m) => `<article class="pick"><img src="${photoSrc(m.img)}" alt="" loading="lazy" decoding="async" /><div><h3>${esc(m.name)}</h3><b>${priceTag(m)}</b></div><button class="pick__add" data-id="${m.id}" data-qty="1" aria-label="Add ${esc(m.name)}"></button></article>`).join("")}</div></section>` : ""}
       </div>
       <aside class="chit"><div class="chit__paper">
         <div class="chit__top"><img src="images/logo-sm.webp" alt="" /><div><b>Order ticket</b><small>${state.table ? `Table ${state.table}` : "Social Crust"}</small></div></div>
-        <div class="chit__items">${itemRows(t.items)}</div>
+        <div class="chit__items">${itemRows(t.items, t.freeLine)}</div>
         <div class="chit__sum">${billRows(t)}</div>
         ${spendMeter(t)}
-        <p class="earn">${STAR}${earnLine(t)}</p>
+        ${rewardBox(t)}
+        ${earnLine(t) ? `<p class="earn">${STAR}${earnLine(t)}</p>` : ""}
+        ${state.user && state.table ? peopleRow() : ""}
         <button class="btn btn--orange chit__go" data-act="checkout">${!state.user ? "Log in to order" : state.table ? `Place order · ${rs(t.total)}` : "Choose your table"}</button>
         <button class="chit__back" data-act="browse">Add more from the menu</button>
       </div></aside>
@@ -389,17 +408,27 @@ const views = {
       const dishes = o.items.filter((i) => !String(i.id).includes("~")), photo = dishes.map((i) => MENU.find((m) => m.id === i.id)?.img).find(Boolean);
       return `<li class="past${o.status === "cancelled" ? " past--off" : ""}">
         <span class="past__img">${photo ? `<img src="${photoSrc(photo)}" alt="" loading="lazy" decoding="async" />` : CUP}</span>
-        <div class="past__txt"><b>${(dishes.length ? dishes : o.items).map((i) => `${i.qty} × ${esc(i.name)}`).join(", ")}</b><small>${clock(o.placedAt)} · Table ${o.table} · #${o.number}</small></div>
+        <div class="past__txt"><b>${(dishes.length ? dishes : o.items).map((i) => `${i.qty} × ${esc(i.name)}`).join(", ")}</b><small>${clock(o.placedAt)} · Table ${o.table} · Bill ${o.number}</small></div>
         <div class="past__sum"><b>${rs(o.total)}</b>${o.status === "cancelled" ? `<small class="past__tag past__tag--off">Cancelled</small>` : isFresh(o) ? `<small class="past__tag">Order placed</small>` : ""}</div></li>`;
     };
-    const points = (t) => {
-      const full = t.ready && !t.have, left = STARS_NEEDED - t.have;
-      return `<article class="pts${t.ready ? " pts--ready" : ""}">
-        <div class="pts__top"><span class="pts__icon">${t.icon}</span><div><h3>${t.title}</h3><p>${t.ready && !full ? `<b>You have ${t.ready} to use</b>` : t.what}</p></div><span class="pts__count">${full ? "Ready" : `${t.have} of ${STARS_NEEDED}`}</span></div>
-        <div class="pts__bar" role="img" aria-label="${full ? "Reward ready" : `${t.have} of ${STARS_NEEDED} stars this month`}">${Array.from({ length: STARS_NEEDED }, (_, i) => `<i class="${i < starsShown(t) ? "on" : ""}" style="--i:${i}"></i>`).join("")}</div>
-        <p class="pts__say">${full ? `<b>You have ${t.ready} to use</b> on ${rs(t.min)} and above` : `<b>${left} more ${left === 1 ? "order" : "orders"}</b> of ${rs(t.min)} and above`}</p>
+    // one card for each reward: its stars, this month's dates and orders, and the months that ended
+    const points = (r) => {
+      const c = cardOf(r), n = r.starsNeeded, have = c.ready ? n : c.stars, mine = state.history.filter((h) => h.starRule === r.id || h.rewardRule === r.id);
+      const thisMonth = c.startedAt ? mine.filter((h) => h.starRule === r.id && h.windowStart === c.startedAt) : [];
+      const ended = [...new Set(mine.filter((h) => h.starRule === r.id && h.windowStart && h.windowStart !== c.startedAt).map((h) => h.windowStart))].map((start) => {
+        const stars = mine.filter((h) => h.starRule === r.id && h.windowStart === start).length, used = mine.find((h) => h.rewardRule === r.id && h.rewardStart === start);
+        return `<li><span>${dmy(start)} to ${dmy(lastDay(rewardEnds(start, r.validMonths)))}</span><b>${used ? `Used ${dayMonth(used.placedAt)}${used.rewardLabel ? `: ${esc(used.rewardLabel)}` : ""}` : `${stars} of ${n} stars, ended`}</b></li>`;
+      });
+      return `<article class="pts${c.ready ? " pts--ready" : ""}">
+        <div class="pts__top"><span class="pts__icon">${iconOf(r)}</span><div><h3>${esc(r.name)}</h3><p>Orders of ${rangeText(r)}</p></div><span class="pts__count">${c.ready ? "Ready" : `${c.stars} of ${n}`}</span></div>
+        <div class="pts__bar" style="grid-template-columns:repeat(${n},1fr)" role="img" aria-label="${c.ready ? "Reward ready" : `${c.stars} of ${n} stars`}">${Array.from({ length: n }, (_, i) => `<i class="${i < have ? "on" : ""}" style="--i:${i}"></i>`).join("")}</div>
+        <p class="pts__say">${c.startedAt ? `Started <b>${dmy(c.startedAt)}</b> · valid till <b>${dmy(lastDay(c.endsAt))}</b>` : `Your next order of ${rangeText(r)} starts your month.`}</p>
+        ${c.ready ? `<p class="pts__say"><b>${c.prize ? `You won ${esc(prizeName(c.prize))}` : `A ${playName(r)} is waiting`}</b> for your next order of ${rangeText(r)}${r.spinMin != null ? ` (${r.percentOff}% off below ${rs(r.spinMin)})` : ""}.</p>` : ""}
+        ${thisMonth.length ? `<ul class="pts__list" aria-label="${esc(r.name)} orders this month">${thisMonth.map((h) => `<li><span>${dayMonth(h.placedAt)} · Bill ${h.number} · ${rs(h.subtotal)}</span><b>${STAR}+1</b></li>`).join("")}</ul>` : ""}
+        ${ended.length ? `<details class="pts__old"><summary>Ended months</summary><ul>${ended.join("")}</ul></details>` : ""}
       </article>`;
     };
+    const first = firstOffer();
     return `<div class="me">
       <header class="me__card">
         <span class="me__avatar" aria-hidden="true">${esc([...u.name][0].toUpperCase())}</span>
@@ -408,8 +437,9 @@ const views = {
           <button class="me__out" data-act="logout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg>Log out</button></div>
       </header>
       <div class="me__main">
-        <section class="me__box me__box--pts" aria-labelledby="ptsTitle"><div class="me__head me__head--stars"><div><h2 id="ptsTitle">Loyalty points</h2><p>Stars restart each month</p></div></div>
-          <div class="pts-grid">${starTracks().map(points).join("")}</div></section>
+        <section class="me__box me__box--pts" aria-labelledby="ptsTitle"><div class="me__head me__head--stars"><div><h2 id="ptsTitle">Loyalty points</h2><p>Each reward's month starts with its first star</p></div></div>
+          <div class="pts-grid">${starRewards().map(points).join("")}
+            ${first && u.loyalty?.firstOrder ? `<article class="pts pts--first"><div class="pts__top"><span class="pts__icon">${GIFT}</span><div><h3>First order of ${rs(first.min)} or more</h3><p>${first.percentOff}% off, or a spin: ${esc(prizesText(first))}</p></div></div></article>` : ""}</div></section>
         <section class="me__box" aria-labelledby="pastTitle"><div class="me__head"><h2 id="pastTitle">Recent orders</h2></div>
           ${orders.length ? `${pastDays(state.allPast ? orders : orders.slice(0, SHOWN))}${orders.length > SHOWN ? `<button class="past-more" data-act="past" aria-expanded="${!!state.allPast}">${state.allPast ? "Show fewer" : `Show ${orders.length - SHOWN} more`}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg></button>` : ""}`
             : '<p class="me__empty">No orders yet. Your first one will show up here.</p>'}</section>
@@ -431,11 +461,10 @@ const views = {
     return `<div class="narrow"><div class="placed">
         <span class="placed__tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
         <h1>Order placed</h1>
-        <p class="placed__token">Your token <b>#${o.number}</b></p>
+        <p class="placed__token">Your token <b>#${kotOf(o)}</b></p>
         <p class="lede">We've got it, table ${o.table}. We'll bring it to your table. Here's your bill.</p></div>
       ${earnedNote(o)}
       ${billSlip(o)}
-      ${spinCard(o)}
       ${reviewCard()}
       ${canOrderHere() ? '<div class="actions"><button class="btn btn--green" data-act="again">Order something else</button></div>' : ""}</div>`;
   },
@@ -506,7 +535,7 @@ function go(view, push = true) {
   if (view === "status" && !state.order) view = firstView;
   if (!["tables", "login"].includes(view)) state.fromCart = false;
   state.view = view; state.spinning = false; state.sure = false; state.allPast = false;
-  if (state.table) remember(state.table);
+  if (state.table) { remember(state.table); readPeople(); }
   clearInterval(poll); clearInterval(tick);
   if (push) history.pushState({ view }, "", location.pathname + (state.table && view !== "tables" ? `?table=${state.table}` : "") + (HASH[view] ? "#" + HASH[view] : ""));
   render();
@@ -529,27 +558,71 @@ function showDish() {
 const showSpecial = (everyTime) => openTodaysSpecial({ everyTime, onPick: ({ dish, cat }) => { state.dish = dish; state.cat = cat; go("menu"); } });
 
 /* ================= Basket ================= */
-/* the stars this order earns, and a nudge when a free treat is waiting but can't come off yet */
+/* the star this order earns */
 function earnLine(t) {
-  const earn = t.subtotal >= DRINK_MIN_ORDER ? "You'll earn a beverage star" : t.subtotal >= STAR_MIN_ORDER ? "You'll earn a dessert star" : `${rs(STAR_MIN_ORDER - t.subtotal)} more for a dessert star`;
-  const u = state.user || {}, waiting = t.starOff ? "" : [
-    u.rewards > 0 && !t.freeDessert && (t.subtotal < STAR_MIN_ORDER ? `Your free dessert comes off orders of ${rs(STAR_MIN_ORDER)} or more` : "Add a brownie, cookie or croissant: one comes off free"),
-    u.drinks > 0 && !t.freeDrink && (t.subtotal < DRINK_MIN_ORDER ? `Your free beverage comes off orders of ${rs(DRINK_MIN_ORDER)} or more` : "Add any beverage: one comes off free"),
-  ].filter(Boolean).join(". ");
-  return [earn, waiting].filter(Boolean).join(". ");
+  const rule = t.starRule && rewardRule(t.starRule);
+  if (rule) return `You'll earn a ${esc(rule.name)} star (${Math.min(cardOf(rule).stars + 1, rule.starsNeeded)} of ${rule.starsNeeded})`;
+  const used = rewardRule(t.reward?.rule || t.needsRule);
+  if (used) return `This order uses your ${esc(used.name)}, so it earns no star`;
+  const lowest = starRewards()[0];
+  return lowest && t.subtotal < lowest.min ? `${rs(lowest.min - t.subtotal)} more for a ${esc(lowest.name)} star` : "";
+}
+/* the reward in the cart: what to do before ordering (choose, toss or spin, pick), what this order gets, and what's waiting */
+function rewardBox(t) {
+  if (!state.user?.loyalty) return "";
+  const first = firstOffer(), box = (cls, title, note, end = "") => `<div class="rwd${cls}"><span class="rwd__icon">${GIFT}</span><div class="rwd__txt"><b>${title}</b><small>${note}</small></div>${end}</div>`;
+  const choices = (list) => `<div class="rwd__choices">${list}</div>`;
+  if (t.needs === "first") return box("", `First order of ${rs(first.min)} or more`, "Choose one. This order earns a star too.",
+    choices(`<button class="rwd__choice" data-act="rewardFirst" data-first="percent">${first.percentOff}% off the bill</button><button class="rwd__choice" data-act="rewardFirst" data-first="spin">A spin for a free treat</button>`));
+  if (t.needs === "spin") {
+    const r = rewardRule(t.needsRule), toss = playName(r) === "coin toss";
+    return box(" rwd--go", r.id === FIRST_ORDER ? "Your first order spin" : `${esc(r.name)} is ready`, `${toss ? "Toss the coin" : "Spin the wheel"} to win a free treat for this order.`,
+      `<button class="btn btn--orange btn--sm rwd__go" data-act="rewardPlay" data-rule="${r.id}">${toss ? "Toss now" : "Spin now"}</button>`);
+  }
+  if (t.needs === "pick") return box("", `You won ${esc(t.prize.label)}`, "Pick the one you'd like. It's added free.",
+    choices(prizeChoices(t.prize).map((m) => `<button class="rwd__choice" data-act="rewardPick" data-id="${m.id}">${esc(m.name)}</button>`).join("")));
+  if (t.reward) {
+    const r = rewardRule(t.reward.rule), more = r?.spinMin != null && t.subtotal < r.spinMin;
+    const change = t.reward.prize.kind === "pick" ? `<button class="rwd__change" data-act="rewardRepick">Change</button>` : t.reward.rule === FIRST_ORDER && t.reward.prize.id == null ? `<button class="rwd__change" data-act="rewardFirst" data-first="">Change</button>` : "";
+    return box(" rwd--done", `${esc(t.reward.rule === FIRST_ORDER ? "First order" : t.reward.name)}: ${esc(t.reward.item ? `${t.reward.item.name} free` : `${t.percent}% off`)}`,
+      more ? `Add ${rs(r.spinMin - t.subtotal)} more for a spin instead.` : `${t.reward.item ? "Added to this order" : "Taken off this bill"}. Bill offers don't apply with a reward.`, change);
+  }
+  const notes = starRewards().filter((r) => cardOf(r).ready).map((r) => t.subtotal < r.min
+    ? `${esc(r.name)} is ready. Add ${rs(r.min - t.subtotal)} more to unlock your ${r.spinMin != null ? "reward" : playName(r)}.`
+    : `${esc(r.name)} is ready for orders of ${rangeText(r)}.`);
+  if (first && state.user.loyalty.firstOrder && t.subtotal < first.min) notes.push(`First order: add ${rs(first.min - t.subtotal)} more for ${first.percentOff}% off or a spin.`);
+  return notes.map((n) => `<p class="rwd-note">${GIFT}<span>${n}</span></p>`).join("");
+}
+/* true, and the reward is pointed out, while it still needs the customer before the order can go */
+function needsReward() {
+  const t = totals();
+  if (!t.needs) return false;
+  const box = $(".rwd");
+  box?.classList.remove("rwd--missing"); void box?.offsetWidth; box?.classList.add("rwd--missing");
+  box?.scrollIntoView({ block: "center", behavior: "smooth" });
+  const r = rewardRule(t.needsRule);
+  toast(t.needs === "first" ? "Choose your first order offer first." : t.needs === "pick" ? "Pick your free item first." : `${r.id === FIRST_ORDER ? "Your first order spin" : `${r.name} is ready`}. ${playName(r) === "coin toss" ? "Toss the coin" : "Spin"} first, it's free.`);
+  return true;
+}
+/* the cart's reward bits after a choice or a spin, without moving the page */
+function showRewards() {
+  if (state.view === "cart") render();
+  else if (state.view === "menu") { renderBill(); const card = $(".lp--loyal"); if (card) card.outerHTML = loyaltyCards(); }
 }
 function renderBill() {
   if (!canOrderHere()) { $("#bill").innerHTML = `<h2>Ordering</h2><p>${isAway() ? "Table ordering is only available while you're inside the cafe." : "To order, please scan the QR code on your table."}</p>`; return; }
   const t = totals(), meter = spendMeter(t); // once for both: the bill and the phone's bottom bar
   $("#bill").innerHTML = `<h2>Your order</h2>${t.count
-    ? `${itemRows(t.items)}<hr />${billRows(t)}
+    ? `${itemRows(t.items, t.freeLine)}<hr />${billRows(t)}
        ${meter}
-       <p class="earn">${STAR}${earnLine(t)}</p>
-       <div class="bill__go"><button class="btn btn--orange" data-act="place">Place order</button></div>`
+       ${rewardBox(t)}
+       ${earnLine(t) ? `<p class="earn">${STAR}${earnLine(t)}</p>` : ""}
+       <div class="bill__go">${peopleRow()}<button class="btn btn--orange" data-act="place">Place order</button></div>`
     : `<p>Nothing here yet. Add something you like.</p>${meter}`}`;
   const bar = $("#bar");
   bar.classList.toggle("show", t.count > 0);
-  bar.innerHTML = t.count ? `${meter}<div class="bar__go"><span><b>${rs(t.total)}</b><small>${t.count} ${t.count === 1 ? "item" : "items"}${CHARGES_ON ? ", with taxes" : ""}</small></span><button class="btn btn--orange" data-act="cart">View order</button></div>` : "";
+  const waiting = t.needs ? `<div class="offers"><p class="offer-note rwd-bar">${GIFT}${t.needs === "spin" ? `${esc(rewardRule(t.needsRule).id === FIRST_ORDER ? "Your first order spin" : `${rewardRule(t.needsRule).name} is ready`)}. Open your order to ${playName(rewardRule(t.needsRule)) === "coin toss" ? "toss" : "spin"}.` : t.needs === "pick" ? "Open your order to pick your free item." : "First order: open your order to choose your offer."}</p></div>` : "";
+  bar.innerHTML = t.count ? `${waiting || meter}<div class="bar__go"><span><b>${rs(t.total)}</b><small>${t.count} ${t.count === 1 ? "item" : "items"}${CHARGES_ON ? ", with taxes" : ""}</small></span><button class="btn btn--orange" data-act="cart">View order</button></div>` : "";
 }
 function changeQty(id, by) {
   const item = findItem(id);
@@ -728,7 +801,7 @@ async function place() {
   if (ORDERING_AREA_ON && Date.now() > areaUntil - 5_000 && !(await checkPlace())) return; // not checked in the last hour: the cart stays as it is
   let done;
   const pass = tablePass(), tableKey = pass?.table === state.table ? pass.key : undefined; // the code from the table's QR
-  const send = () => call("orders", { table: state.table, tableKey, items: lines().map(({ id, qty }) => ({ id, qty })), key: orderKey });
+  const send = () => call("orders", { table: state.table, tableKey, people: state.people, items: lines().map(({ id, qty }) => ({ id, qty })), key: orderKey, reward: state.choice });
   try {
     try { done = await send(); } catch (e) {
       if (!isAreaProblem(e)) throw e;
@@ -742,7 +815,11 @@ async function place() {
       await api("menu").then((answer) => applyMenu(answer.menu)).catch(() => {});
       readTable(); go("menu");
     }
-    if (e.status === 409) { // not enough stock (someone ordered it first): show the stock as it is now, then the message
+    if (e.status === 409 && /^reward_/.test(e.code || "")) { // the reward needs a toss, spin or choice first, or just changed: show it as it is now
+      orderKey = "";
+      await loadOrders().catch(() => {});
+      showRewards();
+    } else if (e.status === 409) { // not enough stock (someone ordered it first): show the stock as it is now, then the message
       orderKey = "";
       await api("menu").then((answer) => applyMenu(answer.menu)).catch(() => {});
       state.cart = getCart(); saveCart(state.cart); render();
@@ -752,12 +829,13 @@ async function place() {
   orderKey = "";
   state.order = done.order; state.user = done.user;
   state.cart = {}; saveCart(state.cart);
-  if (state.order.spin) await freshStock(); // this order may have used up a treat on the wheel
+  state.choice = {}; saveChoice();
+  if (state.order.reward?.item) await freshStock(); // its free item came out of the stock
   go("status");
 }
 async function loadOrders() {
   const r = await call("orders");
-  state.user = r.user; state.orders = r.orders;
+  state.user = r.user; state.orders = r.orders; state.history = r.history || [];
   const id = state.order?.id;
   state.order = r.orders.find((o) => o.id === id) || r.orders.find(isFresh) || null;
 }
@@ -779,32 +857,68 @@ async function refresh() {
   if (isNewBill && state.order.status !== "cancelled") toast(`Your bill was updated. The total is now ${rs(state.order.total)}.`);
 }
 
-/* ================= The treat wheel ================= */
-async function spin() {
-  const { id } = state.order;
-  state.spinning = true;
-  let won;
-  try { won = (await call("spin", { orderId: id })).order; } catch (e) { state.spinning = false; return toast(e.message); }
-  if ($(".wheel") && !JSON.parse($(".wheel").dataset.prizes).includes(won.prize)) { // a treat ran out while this page was open: draw the wheel as it is now
-    await freshStock();
-    if ($(".wheel")) $(".wheel").outerHTML = wheel();
-  }
-  const shown = JSON.parse($(".wheel")?.dataset.prizes || "[]"), SLICE = 360 / (shown.length || 1); // the treats on the wheel on screen
-  const turn = $("#wheelTurn"), i = shown.indexOf(won.prize), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (turn && i >= 0 && !calm) {
-    $(".wheel").classList.add("turning");
-    const end = 360 * 6 - i * SLICE + (Math.random() - .5) * SLICE * .6;
-    await turn.animate([{ transform: "rotate(0deg)" }, { transform: `rotate(${end}deg)` }], { duration: 5600, easing: "cubic-bezier(.12, .75, .1, 1)", fill: "forwards" }).finished;
-    $(".wheel")?.classList.remove("turning");
-    await new Promise((r) => setTimeout(r, 900));
-  }
-  if (state.order?.id === id) state.order = won;
-  if (!turn?.isConnected) return;
-  state.spinning = false;
-  $("#spin").outerHTML = spinCard(won);
-  $("#spin h2").focus({ preventScroll: true });
-  if (!calm) confetti($("#spin"));
+/* ================= The toss or spin for a reward, in the cart before ordering ================= */
+let playing = null; // the reward being tossed or spun: { rule, slots, toss, busy }
+const coin = (slots) => `<div class="coin" aria-hidden="true"><div class="coin__in" id="coinTurn">${slots.map((s, i) => `<span class="coin__face${i ? " coin__face--back" : ""}">${esc(s.label)}</span>`).join("")}</div></div>`;
+const CLOSE = '<button class="play__x" data-act="playClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';
+function openPlay(ruleId) {
+  const rule = rewardRule(ruleId), slots = prizeSlots(rule);
+  if (!slots.length) return toast(`${rule.name} has nothing in stock to win right now. Please ask our staff.`);
+  playing = { rule, slots, toss: rule.play === "toss" && slots.length === 2 };
+  const pop = document.createElement("div");
+  pop.className = "play"; pop.id = "play";
+  pop.innerHTML = `<div class="play__box spin" role="dialog" aria-modal="true" aria-labelledby="playTitle">${CLOSE}
+    <h2 id="playTitle" tabindex="-1">${rule.id === FIRST_ORDER ? "Your first order spin" : `${esc(rule.name)} is ready`}</h2>
+    <p>${playing.toss ? "Toss the coin. The side it lands on is yours, free." : "Spin the wheel. Whatever it lands on is yours, free."}</p>
+    ${playing.toss ? coin(slots) : wheel(slots.map((s) => prizeName(s)))}
+    <button class="btn btn--orange" data-act="playGo">${playing.toss ? "Toss the coin" : "Spin the wheel"}</button></div>`;
+  document.body.append(pop); document.body.classList.add("play-open");
+  $("#playTitle").focus();
 }
+function closePlay() {
+  if (!playing || playing.busy) return;
+  $("#play")?.remove(); document.body.classList.remove("play-open");
+  playing = null;
+  showRewards();
+}
+async function playGo(btn) {
+  const p = playing;
+  if (!p || p.busy) return;
+  p.busy = true; btn.disabled = true;
+  let answer;
+  try { answer = await call("reward-spin", { rule: p.rule.id, items: lines().map(({ id, qty }) => ({ id, qty })) }); }
+  catch (e) { p.busy = false; btn.disabled = false; return toast(e.message); }
+  state.user = answer.user;
+  const won = answer.prize, i = p.slots.findIndex((s) => String(s.id) === String(won.id)), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  btn.hidden = true;
+  if (i >= 0 && !calm) {
+    if (p.toss) {
+      const end = 360 * 5 + (i ? 180 : 0);
+      await $("#coinTurn").animate([{ transform: "translateY(0) rotateX(0deg)" }, { transform: `translateY(-120px) rotateX(${end / 2}deg)`, offset: .5 }, { transform: `translateY(0) rotateX(${end}deg)` }], { duration: 2300, easing: "cubic-bezier(.3, .6, .4, 1)", fill: "forwards" }).finished;
+    } else {
+      const SLICE = 360 / p.slots.length, end = 360 * 6 - i * SLICE + (Math.random() - .5) * SLICE * .6;
+      $(".play .wheel").classList.add("turning");
+      await $("#wheelTurn").animate([{ transform: "rotate(0deg)" }, { transform: `rotate(${end}deg)` }], { duration: 5200, easing: "cubic-bezier(.12, .75, .1, 1)", fill: "forwards" }).finished;
+      $(".play .wheel")?.classList.remove("turning");
+    }
+    await new Promise((r) => setTimeout(r, 700));
+  }
+  p.busy = false;
+  if (playing === p) showWon(won, calm);
+}
+/* what was won: an item goes into the order, a pick asks which one, money off comes off the bill */
+function showWon(prize, calm) {
+  const box = $("#play .play__box"), choices = prizeChoices(prize), one = prize.kind === "item" ? choices[0] : null;
+  if (!box) return;
+  box.innerHTML = `${CLOSE}${one ? `<img class="spin__prize play__photo" src="${esc(photoSrc(one.img))}" alt="" onerror="this.remove()" />` : ""}
+    <h2 id="playTitle" tabindex="-1">You won ${esc(prizeName(prize))}!</h2>
+    <p>${prize.kind === "percent" ? `${prize.percent}% comes off this order's bill.` : prize.kind === "pick" ? "Pick the one you'd like. It's added to your order, free." : "It's added to your order, free."}</p>
+    ${prize.kind === "pick" ? `<div class="rwd__choices">${choices.map((m) => `<button class="rwd__choice" data-act="rewardPick" data-id="${m.id}">${esc(m.name)}</button>`).join("")}</div>`
+      : `<button class="btn btn--orange" data-act="playClose">${prize.kind === "percent" ? "Back to my order" : "Add to my order"}</button>`}`;
+  $("#playTitle").focus({ preventScroll: true });
+  if (!calm) confetti(box);
+}
+addEventListener("keydown", (e) => { if (e.key === "Escape" && playing) closePlay(); });
 function confetti(box) {
   for (let i = 0; i < 36; i++) {
     const c = document.createElement("i");
@@ -819,7 +933,7 @@ function confetti(box) {
 function openTable(n) { state.table = n; go(state.fromCart ? "cart" : "menu"); }
 
 /* logged out or account deleted: the next person on this phone starts with an empty cart and their own location check */
-function leaveCart() { setAway(false); areaUntil = 0; emptyCart(); state.cart = {}; orderKey = ""; paintCart(state.cart); }
+function leaveCart() { setAway(false); areaUntil = 0; emptyCart(); state.cart = {}; state.people = 0; state.choice = {}; saveChoice(); try { sessionStorage.removeItem("kaapi-people"); } catch {} orderKey = ""; paintCart(state.cart); }
 
 /* ================= Clicks ================= */
 const actions = {
@@ -836,11 +950,18 @@ const actions = {
   checkout: (b) => {
     if (!state.user) { go("login"); state.next = "cart"; }
     else if (!state.table) { go("tables"); state.fromCart = true; }
-    else busy(b, place);
+    else if (!needsReward() && !needsPeople()) busy(b, place);
   },
-  place: (b) => busy(b, place),
+  place: (b) => { if (!needsReward() && !needsPeople()) busy(b, place); },
+  morePeople: () => changePeople(1),
+  fewerPeople: () => changePeople(-1),
   track: () => go("status"),
-  spin: (b) => busy(b, spin),
+  rewardPlay: (b) => openPlay(b.dataset.rule),
+  playGo: (b) => playGo(b),
+  playClose: () => closePlay(),
+  rewardFirst: (b) => { state.choice.first = b.dataset.first || undefined; saveChoice(); if (b.dataset.first === "spin") openPlay(FIRST_ORDER); else showRewards(); },
+  rewardPick: (b) => { state.choice.pick = b.dataset.id; saveChoice(); if (playing) closePlay(); else showRewards(); toast(`${findItem(b.dataset.id)?.name || "Your pick"} added to your order, free`); },
+  rewardRepick: () => { state.choice.pick = undefined; saveChoice(); showRewards(); },
   google: () => window.open(GOOGLE_REVIEW_URL, "_blank", "noopener"),
   again: () => { state.table ||= state.order.table; go("menu"); },
   reorder: () => {

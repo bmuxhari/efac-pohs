@@ -4,11 +4,6 @@
 .live-orders-status-message { display: grid; justify-items: center; gap: var(--space-12); padding: var(--space-32) var(--space-16); text-align: center; color: var(--admin-text-muted); }
 /* The connection dropped: the list on screen may be old */
 .live-orders-stale-note { margin-bottom: var(--space-16); padding: var(--space-12) var(--space-16); border-radius: 14px; background: var(--admin-orange-pale); color: #6b3c12; font-size: var(--text-body-size); }
-
-/* The table and dates choices, and what the list adds up to ("This month · Table 7 · 42 orders · ₹96,300") */
-.live-orders-choices { display: flex; align-items: center; gap: var(--space-12); flex-wrap: wrap; margin-bottom: var(--space-12); }
-.live-orders-summary { margin-left: auto; font-size: var(--text-body-size); color: var(--admin-text-muted); font-variant-numeric: tabular-nums; }
-.live-orders-summary b { color: var(--admin-text-dark); }
 .table-bar-list > button { justify-self: center; }
 
 /* One full-width bar per table; its orders open underneath as one row each */
@@ -127,7 +122,6 @@
   .order-actions { grid-column: 1 / -1; grid-row: 4; justify-content: flex-start; flex-wrap: wrap; }
 }
 @media (max-width: 720px) {
-  .live-orders-summary { margin-left: 0; width: 100%; }
   .table-bar-header { flex-wrap: wrap; gap: var(--space-8) var(--space-12); padding: var(--space-12); }
   .table-bar-icon { width: 40px; height: 40px; }
   .table-bar-name { flex: 1; }

@@ -7,13 +7,15 @@
    every few seconds, so a change there needs no restart. Until 035 has been run, the one printer in .env is used.
 
    The print queue is in Supabase: an order whose kot_printed_at is empty is waiting for its ticket, and "Reprint KOT"
-   puts it back (with kot_reprint, so the ticket says REPRINT). Every printer that is on prints every ticket. Before
+   puts it back (with kot_reprint, so the ticket says REPRINT). Each printer that is on prints its part of every order:
+   beverages (BOT), food (KOT) or everything (KitchenKotSplit.js, 038_bot-and-kot-printers.sql). Before
    sending one, the ticket is claimed for that printer (kot_prints), so two computers never print it twice. If the printer
    doesn't take it, the claim comes off and it prints once the printer is back; the other printers carry on meanwhile.
    Once all of them have printed it, the order gets its kot_printed_at. */
 import { Socket } from "node:net";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
-import { kitchenKotTicket } from "./KitchenKotTicket.js";
+import { kitchenKotTicket, kotLineWidth } from "./KitchenKotTicket.js";
+import { orderPart, partsName, partsOf, sharePrinting } from "./KitchenKotSplit.js";
 
 const LOOK_EVERY = 4000;           // how often to check for tickets still to print
 const SEND_TIMEOUT = 8000;         // a printer that hasn't answered by then is off or unreachable
@@ -32,15 +34,19 @@ export function sendToKotPrinter(host, port, bytes) {
   });
 }
 
-// a Supabase order row → what the ticket needs
+// a Supabase order row → what the ticket needs. The KOT number starts from 1 each day, the bill number never does
+// (037_continuous-bill-numbers.sql; until it is run, both are the number of the day)
 const kotOrder = (o) => ({
-  number: o.bill_number ?? o.order_number, table: o.table_number, name: o.customer_name, placedAt: Date.parse(o.placed_at),
+  billNumber: o.running_bill_number ?? o.bill_number ?? o.order_number, kotNumber: o.bill_number ?? o.order_number, table: o.table_number, name: o.customer_name, placedAt: Date.parse(o.placed_at),
   items: [...o.order_items].sort((a, b) => a.id - b.id).map((i) => ({ id: i.menu_item_id, name: i.item_name, qty: i.quantity })),
   freeDrink: o.free_drink_name ? { name: o.free_drink_name } : null, freeDessert: o.free_dessert_name ? { name: o.free_dessert_name } : null, prize: o.prize,
 });
 
+// what a printer has done (or is doing) for an order, since its ticket was last asked for
+const printOf = (o, p) => o.kot_prints?.find((x) => x.printer_id === p.id && x.requested_at === o.kot_requested_at);
+
 /* A test ticket, for "Print a test" in the admin */
-const testTicket = (printer, ticket) => kitchenKotTicket({ number: "TEST", table: "-", name: "", placedAt: Date.now(), items: [{ id: "test", name: `${printer.name} is working`, qty: 1 }] }, ticket);
+const testTicket = (printer, ticket) => kitchenKotTicket({ billNumber: "TEST", kotNumber: "TEST", table: "-", name: "", placedAt: Date.now(), items: [{ id: "test", name: `${printer.name} is working`, qty: 1 }] }, ticket);
 
 /* keepAlive: the print helper. It always prints, and the program keeps running for the printers alone */
 export function createKitchenKotPrinter(env = process.env, { keepAlive = false } = {}) {
@@ -58,13 +64,12 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
   const keyOf = (p) => p.id || "env", labelOf = (p) => `KOT printer ${p.name} (${p.ip}:${p.port})`;
 
   /* The printers that are on. managed: they come from the admin (false: 035 hasn't been run, so the one in .env) */
-  let cafeName = "Social Crust", listed = "";
+  let listed = "";
   async function readPrinters(db) {
-    const { data, error } = await db.from("kot_printers").select("id, name, ip, port, paper_width, problem, test_requested_at").eq("is_on", true).order("created_at");
+    const { data, error } = await db.from("kot_printers").select("*").eq("is_on", true).order("created_at");
     if (error && !/kot_printers/.test(error.message)) throw new Error(`can't read the printers: ${error.message}`);
     const settings = await db.from("cafe_settings").select("*").maybeSingle();
     if (settings.error) throw new Error(`can't read the settings: ${settings.error.message}`);
-    cafeName = env.KOT_CAFE_NAME || settings.data?.cafe_name || "Social Crust";
     const found = error ? { managed: false, on: true, printers: envPrinter ? [envPrinter] : [] }
       : { managed: true, on: settings.data?.kot_printing_on !== false, printers: data };
     const list = !found.on ? "KOT printing is switched off in the admin." : found.printers.length ? `KOT printers: ${found.printers.map((p) => `${p.name} ${p.ip}:${p.port}`).join(", ")}`
@@ -74,11 +79,18 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
     return found;
   }
 
-  /* One ticket for one printer. claim: true when this computer may print it; release: it didn't print after all */
-  const managedTicket = (db, printer, o) => {
+  /* One ticket for one printer. claim: true when this computer may print it; release: it didn't print after all.
+     earlier: what this printer already printed of the order, when it now has to print the rest too (the other printer was
+     switched off meanwhile); covers: what it has printed once this ticket is out */
+  const managedTicket = (db, printer, o, earlier, covers) => {
     const mine = (q) => q.eq("order_id", o.id).eq("printer_id", printer.id).eq("requested_at", o.kot_requested_at);
+    if (earlier) return {
+      claim: () => mine(db.from("kot_prints").update({ prints: covers, printed_at: null, claimed_at: new Date().toISOString() })).eq("prints", earlier.prints).not("printed_at", "is", null).select("order_id"),
+      release: () => mine(db.from("kot_prints").update({ prints: earlier.prints, printed_at: earlier.printed_at })),
+      done: () => mine(db.from("kot_prints").update({ printed_at: new Date().toISOString() })),
+    };
     return {
-      claim: () => db.from("kot_prints").upsert({ order_id: o.id, printer_id: printer.id, requested_at: o.kot_requested_at }, { onConflict: "order_id,printer_id,requested_at", ignoreDuplicates: true }).select("order_id"),
+      claim: () => db.from("kot_prints").upsert({ order_id: o.id, printer_id: printer.id, requested_at: o.kot_requested_at, ...("prints" in printer && { prints: covers }) }, { onConflict: "order_id,printer_id,requested_at", ignoreDuplicates: true }).select("order_id"),
       release: () => mine(db.from("kot_prints").delete()),
       done: () => mine(db.from("kot_prints").update({ printed_at: new Date().toISOString() })),
     };
@@ -91,8 +103,17 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
   // how the printer is doing, for the admin
   const note = (db, printer, columns) => printer.id ? db.from("kot_printers").update(columns).eq("id", printer.id).eq("ip", printer.ip).eq("port", printer.port) : null; // not if it has just moved
 
-  async function printOn(db, printer, waiting) {
-    const key = keyOf(printer), label = labelOf(printer), ticket = { cafeName, width: printer.paper_width === 58 ? 32 : 48 };
+  /* the menu section of every dish in these orders, to tell beverages from food */
+  async function readCategories(db, orders) {
+    const ids = [...new Set(orders.flatMap((o) => o.order_items.map((i) => String(i.menu_item_id).split("~")[0])))];
+    const { data, error } = await db.from("menu_items").select("id, category_id").in("id", ids);
+    if (error) throw new Error(`can't read the menu: ${error.message}`);
+    return new Map(data.map((i) => [i.id, i.category_id]));
+  }
+
+  // parts: what this printer prints of each order (sharePrinting)
+  async function printOn(db, printer, waiting, parts) {
+    const key = keyOf(printer), label = labelOf(printer), ticket = { width: kotLineWidth(printer.paper_width) };
     const send = async (bytes) => {
       try { await sendToKotPrinter(printer.ip, printer.port, bytes); } catch (e) {
         trouble(key, label, "isn't taking tickets", e);
@@ -105,19 +126,24 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
     };
     if (printer.test_requested_at) {
       const { data: mine } = await db.from("kot_printers").update({ test_requested_at: null }).eq("id", printer.id).eq("test_requested_at", printer.test_requested_at).select("id");
-      if (mine?.length) { if (!(await send(testTicket(printer, ticket)))) return; console.log(`[kaapi] Test printed on ${printer.name}`); }
+      if (mine?.length) { if (!(await send(testTicket(printer, { ...ticket, prints: printer.prints })))) return; console.log(`[kaapi] Test printed on ${printer.name}`); }
     }
     if (!waiting.length) return;
     const { data: orders, error } = await db.from("orders").select(KOT_COLUMNS).in("id", waiting.slice(0, 10).map((o) => o.id)).is("kot_printed_at", null).order("kot_requested_at");
     if (error) return trouble("", "KOT printing", "can't read orders", error);
+    const categoryOf = parts.length === 2 && !waiting.some((o) => printOf(o, printer)) ? new Map() : await readCategories(db, orders);
     for (const o of orders) {
-      const job = printer.id ? managedTicket(db, printer, o) : envTicket(db, o);
+      const earlier = printOf(waiting.find((w) => w.id === o.id), printer), had = earlier ? partsOf(earlier.prints) : [];
+      const now = parts.filter((part) => !had.includes(part));
+      const job = printer.id ? managedTicket(db, printer, o, earlier, partsName([...had, ...now])) : envTicket(db, o);
       const claimed = await job.claim();
       if (claimed.error) return trouble("", "KOT printing", "can't mark an order printed", claimed.error);
       if (!claimed.data.length) continue; // another computer is printing it
-      if (!(await send(kitchenKotTicket(kotOrder(o), { ...ticket, reprint: o.kot_reprint })))) { await job.release(); return; } // try again on the next look
+      const mine = orderPart(kotOrder(o), now, categoryOf);
+      if (!mine) { await job.done(); continue; } // nothing for this printer, e.g. no beverages in the order
+      if (!(await send(kitchenKotTicket(mine, { ...ticket, prints: partsName(now), reprint: o.kot_reprint })))) { await job.release(); return; } // try again on the next look
       await job.done();
-      console.log(`[kaapi] KOT printed on ${printer.name}: #${o.bill_number ?? o.order_number}, table ${o.table_number}${o.kot_reprint ? " (reprint)" : ""}`);
+      console.log(`[kaapi] ${partsName(now) === "drinks" ? "BOT" : "KOT"} printed on ${printer.name}: #${o.bill_number ?? o.order_number}, table ${o.table_number}${o.kot_reprint ? " (reprint)" : ""}`);
     }
   }
 
@@ -131,21 +157,22 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
       if (error) console.error("[kaapi] KOT printing can't check in:", error.message); else checkedIn = Date.now();
     }
     for (const key of problems.keys()) if (key && !printers.some((p) => keyOf(p) === key)) problems.delete(key); // switched off or removed
-    const { data: waiting, error } = !on ? { data: [] } : await db.from("orders").select("id, kot_requested_at" + (managed ? ", kot_prints(printer_id, requested_at, printed_at)" : ""))
+    const { data: waiting, error } = !on ? { data: [] } : await db.from("orders").select("id, kot_requested_at" + (managed ? ", kot_prints(*)" : ""))
       .not("placed_at", "is", null).is("kot_printed_at", null)
       .gte("kot_requested_at", new Date(Date.now() - KEEP_TRYING).toISOString())
       .order("kot_requested_at", { ascending: true }).limit(300);
     if (error) throw new Error(`can't read orders: ${error.message}`);
     fine("", "KOT printing");
-    const printOf = (o, p) => o.kot_prints?.find((x) => x.printer_id === p.id && x.requested_at === o.kot_requested_at);
-    if (managed && printers.length) for (const o of waiting.filter((o) => printers.every((p) => printOf(o, p)?.printed_at))) { // printed everywhere
+    const share = sharePrinting(printers);
+    const hasAll = (o, p) => { const print = printOf(o, p); return Boolean(print) && share.get(p.id).every((part) => partsOf(print.prints).includes(part)); };
+    if (managed && printers.length) for (const o of waiting.filter((o) => printers.every((p) => hasAll(o, p) && printOf(o, p).printed_at))) { // printed everywhere
       await db.from("orders").update({ kot_printed_at: new Date().toISOString(), kot_reprint: false }).eq("id", o.id).eq("kot_requested_at", o.kot_requested_at);
     }
     for (const printer of printers) {
-      const key = keyOf(printer), todo = waiting.filter((o) => !printOf(o, printer)), test = printer.test_requested_at;
+      const key = keyOf(printer), todo = waiting.filter((o) => { const print = printOf(o, printer); return !print || (print.printed_at && !hasAll(o, printer)); }), test = printer.test_requested_at;
       if (working.has(key) || !(todo.length || test) || (!on && !test)) continue;
       working.add(key);
-      printOn(db, printer, todo).catch((e) => trouble(key, labelOf(printer), "failed", e)).finally(() => { working.delete(key); if (!problems.has(key)) nudge(); });
+      printOn(db, printer, todo, share.get(printer.id)).catch((e) => trouble(key, labelOf(printer), "failed", e)).finally(() => { working.delete(key); if (!problems.has(key)) nudge(); });
     }
   }
 

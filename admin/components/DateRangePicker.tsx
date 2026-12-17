@@ -1,5 +1,5 @@
 /* From / To on the calendar, then Show. Both days are included, so one day is the same date in both boxes.
-   Up to two years at a time, and not after today. Used by Reports and Payments. */
+   Up to two years at a time, and not after today. Pages use it through DateFilter.tsx. */
 import { useState } from "react";
 import { CalendarDays } from "lucide-react";
 import { AdminButton } from "./AdminButton";

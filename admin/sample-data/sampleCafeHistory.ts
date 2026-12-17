@@ -3,6 +3,7 @@
    Items, prices and discounts come from the real menu and rules in menu-data.js.
    The same numbers come out every time (fixed random seed), so screenshots and tests stay stable. */
 import { MENU, STARS_NEEDED, STAR_MIN_ORDER, TABLES, discountFor } from "../../menu-data.js";
+import type { OrderReward } from "../live-orders/useLiveOrders";
 import { createSampleStore } from "./sampleStore";
 
 export type PaymentMethod = "UPI" | "Cash" | "Card";
@@ -10,8 +11,10 @@ export type PaymentStatus = "paid" | "waiting" | "refunded" | "cancelled"; // ca
 export type HistoryOrderItem = { id: string; name: string; category: string; price: number; qty: number };
 export type HistoryOrder = {
   id: string;
-  number: number;
+  number: number;     // the bill number
+  kotNumber?: number; // real bills: the kitchen ticket's number, from 1 each day
   table: number;
+  peopleCount?: number | null; // real bills: how many were at the table
   customerPhone: string;
   customerName: string;
   isInactiveCustomer?: boolean; // real bills: the customer has since deleted their account (the name stays)
@@ -20,6 +23,7 @@ export type HistoryOrder = {
   freeDrinkName?: string | null; // real bills: the drink that came off with drink stars
   drinkOff?: number;
   freeDessertName?: string | null; // real bills: the dessert that came off with dessert stars
+  reward?: OrderReward | null; // real bills: the reward used (040_rewards.sql)
   dessertOff?: number;
   percent: number;
   usedReward: boolean;

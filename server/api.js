@@ -5,7 +5,7 @@ import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { keysFrom, makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
-import { MENU, findItem, isServedNow, SPECIALS_DAYS, SPECIALS_HOURS, ORDER_NEWS, isTable, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, WEB_ORDERING, wheelPrizes, priceNow, priceOrder, CHARGES_ON, applyMenu } from "../menu-data.js";
+import { MENU, findItem, isServedNow, SPECIALS_DAYS, SPECIALS_HOURS, ORDER_NEWS, isTable, MOST_PEOPLE, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, WEB_ORDERING, priceNow, priceOrder, CHARGES_ON, applyMenu, REWARDS, FIRST_ORDER, rewardRule, rewardCard, prizeSlots, prizeChoices, firstOffer } from "../menu-data.js";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
@@ -41,7 +41,8 @@ const publicUser = (c) => ({
 });
 const time = (t) => (t ? Date.parse(t) : undefined);
 const publicOrder = (o) => ({
-  id: o.id, number: o.bill_number ?? o.order_number, table: o.table_number,
+  // number: the bill number, which never starts again; kotNumber: from 1 each day (037_continuous-bill-numbers.sql)
+  id: o.id, number: o.running_bill_number ?? o.bill_number ?? o.order_number, kotNumber: o.bill_number ?? o.order_number, table: o.table_number, people: o.people_count ?? null,
   items: [...o.order_items].sort((a, b) => a.id - b.id).map((i) => ({ id: i.menu_item_id, name: i.item_name, price: i.unit_price, qty: i.quantity })),
   subtotal: o.subtotal,
   freeDrink: o.free_drink_id ? { id: o.free_drink_id, name: o.free_drink_name, price: o.drink_off } : null, drinkOff: o.drink_off,
@@ -50,7 +51,22 @@ const publicOrder = (o) => ({
   status: o.status, isPaid: Boolean(o.paid_at), starEarned: o.star_earned, rewardEarned: o.reward_earned,
   drinkStarEarned: o.drink_star_earned, drinkRewardEarned: o.drink_reward_earned, spin: o.has_spin, prize: o.prize,
   createdAt: time(o.created_at), placedAt: time(o.placed_at),
+  // the rewards (040_rewards.sql): the reward it earned a star for (rewardReady: that star completed it), and the one it used
+  starRule: o.star_rule ?? null, rewardReady: Boolean(o.reward_ready_earned),
+  reward: o.reward_rule ? { rule: o.reward_rule, label: o.reward_prize?.label ?? null, kind: o.reward_prize?.kind ?? null, percent: o.reward_prize?.percent ?? null, item: o.reward_prize?.item ?? null, off: o.reward_off ?? 0 } : null,
 });
+/* one line of the customer's reward history (profile): which reward's month an order counted in, or which reward it used */
+const historyLine = (o) => ({
+  number: o.running_bill_number ?? o.bill_number ?? o.order_number, placedAt: time(o.placed_at), subtotal: o.subtotal,
+  starRule: o.star_rule, windowStart: time(o.star_window_start) ?? null,
+  rewardRule: o.reward_rule, rewardLabel: o.reward_prize?.item?.name || o.reward_prize?.label || null, rewardStart: time(o.reward_started_at) ?? null,
+});
+/* what the customer still has to do in the cart before the order can go (priceOrder's needs) */
+const NEEDS = {
+  spin: (b) => `Your ${rewardRule(b.needsRule)?.name || "reward"} is ready. Please ${rewardRule(b.needsRule)?.play === "toss" ? "toss the coin" : "spin"} in your cart first, then place your order.`,
+  pick: () => "Please choose your free item in your cart first.",
+  first: () => `Please choose ${firstOffer()?.percentOff || 10}% off or a spin for your first order.`,
+};
 
 // clockOnly: just the order clock and its alerts, with no KOT printing (the print helper prints on its own)
 export function createApi({ dev = false, clockOnly = false } = {}) {
@@ -150,7 +166,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     const o = publicOrder(row), count = o.items.reduce((n, i) => n + i.qty, 0);
     const message = {
       title: `New order · Table ${o.table}`,
-      body: `#${o.number} · ${row.customer_name || "Guest"} · ₹${o.total.toLocaleString("en-IN")} · ${count} ${count === 1 ? "item" : "items"}`,
+      body: `Bill ${o.number} · KOT #${o.kotNumber} · ${row.customer_name || "Guest"} · ₹${o.total.toLocaleString("en-IN")} · ${count} ${count === 1 ? "item" : "items"}`,
       tag: "staff-order-" + o.id, url: "/admin.html#/live-orders",
     };
     for (const sub of subs.data) {
@@ -232,6 +248,36 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     return u;
   }
   const reloadUser = async (id) => must(await db().from("customers").select(CUSTOMER_COLUMNS).eq("id", id).single(), "read customer");
+  /* the customer's rewards (040_rewards.sql): their stars, month and saved toss or spin for each reward, and whether the
+     first-order offer is still theirs (no order yet). null before 040 has been run: no rewards then. */
+  async function loyaltyOf(id) {
+    if (!REWARDS.length) return null;
+    const [cards, placed] = await Promise.all([
+      db().from("customer_rewards").select("rule_id, stars, is_ready, started_at, ends_at, prize").eq("customer_id", id),
+      db().from("orders").select("id").eq("customer_id", id).not("placed_at", "is", null).neq("status", "cancelled").limit(1),
+    ]);
+    if (/customer_rewards|schema cache/.test(cards.error?.message || "")) return null;
+    return {
+      cards: Object.fromEntries(must(cards, "read rewards").map((c) => [c.rule_id, { stars: c.stars, ready: c.is_ready, startedAt: time(c.started_at) ?? null, endsAt: time(c.ends_at) ?? null, prize: c.prize }])),
+      firstOrder: !must(placed, "read orders").length,
+    };
+  }
+  const userOut = async (u) => ({ ...publicUser(u), loyalty: await loyaltyOf(u.id) });
+
+  /* the items of a cart or order, checked and priced by the server */
+  function readItems(body) {
+    if (!Array.isArray(body.items) || !body.items.length || body.items.length > MENU.length * 3) throw new Fail(400, "Your order is empty.");
+    return [...new Map(body.items.map((i) => [i?.id, i])).values()].map((i) => {
+      const special = !isServedNow(i?.id) && MENU.find((d) => d.id === String(i?.id).split("~")[0]); // only served on its days and hours
+      if (special) throw new Fail(409, `${special.name} is ${SPECIALS_DAYS.toLowerCase().replace("monday", "Monday").replace("wednesday", "Wednesday")}, ${SPECIALS_HOURS}.`);
+      const m = findItem(i?.id), qty = Number(i?.qty);
+      const dishes = m?.dish ? Number(body.items.find((x) => x?.id === m.dish)?.qty) || 0 : 20; // no more add-ons than dishes
+      if (!m || !Number.isInteger(qty) || qty < 1 || qty > 20 || qty > dishes) throw new Fail(400, "Something in your order has changed. Please check it again.");
+      return { id: m.id, name: m.name, price: priceNow(m), qty }; // priceNow: today's special may have money off
+    });
+  }
+  /* the customer's choices in the cart for a reward: the free item picked, and money off or a spin on the first order */
+  const readChoice = (body) => ({ pick: typeof body.reward?.pick === "string" ? body.reward.pick.slice(0, 80) : undefined, first: ["percent", "spin"].includes(body.reward?.first) ? body.reward.first : undefined });
 
   async function sendWhatsApp(phone, code) {
     const r = await fetch(`https://graph.facebook.com/${env.WHATSAPP_API_VERSION || "v23.0"}/${env.WHATSAPP_PHONE_ID}/messages`, {
@@ -260,23 +306,31 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     return p;
   };
 
-  /* Saves the order, its items and its star in one step (supabase/migrations/034_two-star-cards-again.sql).
-     The bill comes from priceOrder: a free dessert or beverage waiting takes off the dearest one in a big enough order.
-     Stars go by the food and drink total before discounts; each order earns one star, a beverage star from DRINK_MIN_ORDER or a dessert star below it. */
-  async function placeOrder(u, table, items, key) {
-    const save = (customer) => {
-      const bill = priceOrder(items, { rewards: customer.rewards, drinks: customer.drinks });
+  /* Saves the order, its items, its star and the reward it uses in one step (supabase/migrations/040_rewards.sql).
+     The bill comes from priceOrder with the customer's rewards as they are now: a reward ready in this order's range is used
+     (its free item goes in at ₹0, or its money off), and the toss or spin must have been done in the cart first.
+     The database checks the reward again, so two orders at once can't use one; then the bill is worked out again. */
+  async function placeOrder(u, table, items, key, people, choice) {
+    let withPeople = people !== null; // 039_people-at-table.sql
+    const rewardsOn = REWARDS.length > 0; // 040_rewards.sql has been run
+    const save = async () => {
+      const bill = priceOrder(items, await userOut(u), Date.now(), choice);
+      if (bill.needs) throw new Fail(409, NEEDS[bill.needs](bill), "reward_" + bill.needs);
       return db().rpc("place_customer_order", {
-        p_customer_id: u.id, p_table_number: table, p_items: items, p_request_key: key,
-        p_subtotal: bill.subtotal, p_free_drink: bill.freeDrink, p_free_dessert: bill.freeDessert, p_discount: bill.discount, p_discount_percent: bill.percent, p_used_reward: bill.usedReward,
-        p_has_spin: bill.spin,
+        p_customer_id: u.id, p_table_number: table, p_items: bill.freeLine ? [...items, { id: bill.freeLine.id, name: bill.freeLine.name, price: 0, qty: 1 }] : items, p_request_key: key,
+        p_subtotal: bill.subtotal, p_free_drink: null, p_free_dessert: null, p_discount: bill.discount, p_discount_percent: bill.percent, p_used_reward: bill.usedReward,
+        p_has_spin: false,
         ...(CHARGES_ON ? { p_service_charge: bill.serviceCharge, p_cgst: bill.cgst, p_sgst: bill.sgst } : {}), // 033_gst-and-daily-bills.sql
         p_drink_min_order: DRINK_MIN_ORDER, p_star_min_order: STAR_MIN_ORDER, p_stars_needed: STARS_NEEDED, p_month: monthNow(),
+        ...(withPeople ? { p_people_count: people } : {}),
+        ...(rewardsOn ? { p_reward: bill.reward && { rule: bill.reward.rule, prize: { ...bill.reward.prize, item: bill.reward.item }, off: bill.reward.off } } : {}),
       });
     };
-    let answer = await save(u);
-    // another order from them used the reward or free drink a moment ago: work the bill out again as they are now
-    if (/(reward|drink)_already_used/.test(answer.error?.message || "")) answer = await save(await reloadUser(u.id));
+    let answer = await save();
+    if (withPeople && answer.error?.code === "PGRST202") { withPeople = false; answer = await save(); } // 039 hasn't been run: the order matters more than the number
+    // their rewards changed a moment ago (another order, or the month ended): work the bill out again as they are now
+    if (/reward_changed|spin_first/.test(answer.error?.message || "")) answer = await save();
+    if (/reward_changed|spin_first/.test(answer.error?.message || "")) throw new Fail(409, "Your rewards just changed. Please check your order and place it again.", "reward_changed");
     // not enough stock left (018_product-stock.sql): nothing was saved; the next menu read shows the new stock
     if (answer.error?.message === "out_of_stock") {
       menuReadAt = 0;
@@ -393,7 +447,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
         .eq("customer_id", u.id).not("placed_at", "is", null).neq("status", "cancelled")
         .order("placed_at", { ascending: false }), "read orders");
       const unpaid = mine.find((o) => !o.paid_at);
-      if (unpaid) throw new Fail(409, `Your order #${unpaid.bill_number ?? unpaid.order_number} hasn't been paid yet. Please pay at the counter, then you can delete your account.`);
+      if (unpaid) throw new Fail(409, `Your order #${unpaid.running_bill_number ?? unpaid.bill_number ?? unpaid.order_number} hasn't been paid yet. Please pay at the counter, then you can delete your account.`);
       // the orders keep the name they were placed under; with no customer attached the admin shows it as "Inactive"
       must(await db().from("orders").update({ customer_id: null }).eq("customer_id", u.id), "unlink orders");
       must(await db().from("customers").delete().eq("id", u.id), "delete customer"); // logins and alerts go with it (on delete cascade)
@@ -488,7 +542,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     // areaLeft: how long this customer can still order before their location is checked again (milliseconds)
     "GET /api/me": async (req) => {
       const u = await currentUser(req);
-      return { user: u ? publicUser(u) : null, areaLeft: u && areaCookie(req) ? areaPassLeft(req, (await readArea()) || {}) : 0 };
+      return { user: u ? await userOut(u) : null, areaLeft: u && areaCookie(req) ? areaPassLeft(req, (await readArea()) || {}) : 0 };
     },
 
     /* is this customer at the café? If so they can order for the next hour */
@@ -542,7 +596,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       must(await db().from("customer_sessions").insert({ token_hash: sha(token), customer_id: u.id, expires_at: new Date(now.getTime() + SESSION_LIFE).toISOString() }), "save login");
       const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
       res.setHeader("Set-Cookie", `kaapi=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_LIFE / 1000}${secure}`);
-      return { user: publicUser(u) };
+      return { user: await userOut(u) };
     },
 
     "POST /api/logout": async (req, body, res) => {
@@ -559,7 +613,11 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       const orders = must(await db().from("orders").select(ORDER_COLUMNS)
         .eq("customer_id", u.id).not("placed_at", "is", null)
         .order("created_at", { ascending: false }).limit(10), "read orders");
-      return { user: publicUser(u), orders: orders.map(publicOrder) };
+      // the orders that counted for a reward in the last 13 months, for the profile (none before 040_rewards.sql)
+      const counted = await db().from("orders").select("running_bill_number, bill_number, order_number, placed_at, subtotal, star_rule, star_window_start, reward_rule, reward_prize, reward_started_at")
+        .eq("customer_id", u.id).not("placed_at", "is", null).neq("status", "cancelled").gte("placed_at", new Date(Date.now() - 400 * DAY).toISOString())
+        .or("star_rule.not.is.null,reward_rule.not.is.null").order("placed_at", { ascending: false }).limit(300);
+      return { user: await userOut(u), orders: orders.map(publicOrder), history: counted.error ? [] : counted.data.map(historyLine) };
     },
 
     "POST /api/orders": async (req, body) => {
@@ -567,54 +625,51 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       const u = await needUser(req), table = Number(body.table);
       if (!isTable(table)) throw new Fail(400, "Please choose your table first."); // a table the café has (removed ones are refused)
       if (!WEB_ORDERING) await checkTablePass(table, body.tableKey); // website ordering off: only from the table's QR
+      const people = body.people == null ? null : Number(body.people); // none: a page opened before this was asked
+      if (people !== null && !(Number.isInteger(people) && people >= 1 && people <= MOST_PEOPLE)) throw new Fail(400, "Please tell us how many people are at your table.");
       const key = String(body.key || "").slice(0, 60) || null;
       if (key) { // the same tap sent twice
         const sent = await findOrder((q) => q.eq("customer_id", u.id).eq("request_key", key), "read order");
-        if (sent) return { order: publicOrder(sent), user: publicUser(u) };
+        if (sent) return { order: publicOrder(sent), user: await userOut(u) };
       }
-      if (!Array.isArray(body.items) || !body.items.length || body.items.length > MENU.length * 3) throw new Fail(400, "Your order is empty.");
-      const items = [...new Map(body.items.map((i) => [i?.id, i])).values()].map((i) => {
-        const special = !isServedNow(i?.id) && MENU.find((d) => d.id === String(i?.id).split("~")[0]); // only served on its days and hours
-        if (special) throw new Fail(409, `${special.name} is ${SPECIALS_DAYS.toLowerCase().replace("monday", "Monday").replace("wednesday", "Wednesday")}, ${SPECIALS_HOURS}.`);
-        const m = findItem(i?.id), qty = Number(i?.qty);
-        const dishes = m?.dish ? Number(body.items.find((x) => x?.id === m.dish)?.qty) || 0 : 20; // no more add-ons than dishes
-        if (!m || !Number.isInteger(qty) || qty < 1 || qty > 20 || qty > dishes) throw new Fail(400, "Something in your order has changed. Please check it again.");
-        return { id: m.id, name: m.name, price: priceNow(m), qty }; // priceNow: today's special may have money off
-      });
+      const items = readItems(body);
       const area = await readArea();
       if (area?.ordering_area_on && !areaPassLeft(req, area)) needInside(area, body.location); // no pass, or it has run out
       limit("order" + u.phone, 20, 60 * MIN, "Too many orders. Please wait a while.");
-      const orderId = await placeOrder(u, table, items, key);
+      const orderId = await placeOrder(u, table, items, key, people, readChoice(body));
       if (items.some((i) => findItem(i.id.split("~").pop())?.stockLeft !== undefined)) menuReadAt = 0; // stock went down: the next menu read shows it
       kot.nudge(); // the kitchen ticket prints straight away
       const order = await findOrder((q) => q.eq("id", orderId), "read order");
       await pushStaff(order).catch((e) => console.error("[kaapi] staff alert:", e.message)); // the order is placed whatever happens here
-      return { order: publicOrder(order), user: publicUser(await reloadUser(u.id)) };
+      return { order: publicOrder(order), user: await userOut(await reloadUser(u.id)) };
     },
 
-    "POST /api/spin": async (req, body) => {
-      const u = await needUser(req), id = String(body.orderId || "");
-      const mine = (q) => q.eq("id", id).eq("customer_id", u.id).not("placed_at", "is", null);
-      let order = UUID.test(id) ? await findOrder(mine, "read order") : null;
-      if (!order?.has_spin) throw new Fail(400, "This order doesn't have a spin.");
-      if (order.status === "cancelled") throw new Fail(400, "This order was cancelled, so its spin is off.");
-      if (!order.prize) { // one spin only: asking again gives the same treat
-        // winning takes one off the treat's stock (028_wheel-treat-stock.sql). If someone took the last one a moment ago, the
-        // database refuses it ('out_of_stock') and another treat is picked from the stock as it is then
-        for (let tries = 0; ; tries++) {
-          menuReadAt = 0; // the stock as it is right now, so nobody wins a treat that has run out
-          await freshMenu();
-          const onWheel = wheelPrizes(); // this week's treats that are in stock
-          if (!onWheel.length || tries === 5) throw new Fail(503, "The treat wheel has no prizes right now. Please ask our staff.");
-          const saved = await db().from("orders").update({ prize: onWheel[randomInt(onWheel.length)] }).eq("id", id).is("prize", null);
-          if (saved.error?.message === "out_of_stock") continue;
-          must(saved, "save prize");
-          menuReadAt = 0; // stock went down: the next menu read shows it
-          break;
-        }
-        order = await findOrder(mine, "read order");
+    /* The toss or spin for a reward, in the cart before ordering (040_rewards.sql). rule: the reward; items: the cart now,
+       which must be in that reward's range with the reward ready (or, for "first", the customer's first order, big enough).
+       One spin per reward: the result is kept on the customer's card, and asking again gives the same one, until the reward
+       is used or its month ends. If what was won has run out since, they spin again. */
+    "POST /api/reward-spin": async (req, body) => {
+      const u = await needUser(req);
+      limit("spin" + u.phone, 30, 60 * MIN, "Too many tries. Please wait a while.");
+      menuReadAt = 0; await freshMenu(); // the stock as it is right now, so nobody wins an item that has run out
+      const items = readItems(body), user = await userOut(u), ruleId = String(body.rule || ""), rule = rewardRule(ruleId);
+      if (!user.loyalty || !rule) throw new Fail(400, "That reward isn't on right now.");
+      const bill = priceOrder(items, user, Date.now(), { first: "spin" }), card = rewardCard(user, ruleId);
+      if (bill.needs !== "spin" || bill.needsRule !== ruleId) {
+        if (card.prize) return { prize: card.prize, user }; // spun already: the same result
+        throw new Fail(409, `Your order isn't in the range for ${rule.name} right now. Please check your order.`);
       }
-      return { order: publicOrder(order) };
+      const slots = prizeSlots(rule);
+      if (!slots.length) throw new Fail(503, `${rule.name} has nothing in stock to win right now. Please ask our staff.`);
+      const won = slots[randomInt(slots.length)];
+      const prize = { id: won.id, kind: won.kind, label: won.label, itemIds: won.itemIds, categoryId: won.categoryId ?? null, ...(won.kind === "percent" ? { percent: won.percent } : {}) };
+      if (ruleId === FIRST_ORDER) must(await db().from("customer_rewards").upsert({ customer_id: u.id, rule_id: FIRST_ORDER }, { onConflict: "customer_id,rule_id", ignoreDuplicates: true }), "save spin");
+      let save = db().from("customer_rewards").update({ prize, updated_at: new Date().toISOString() }).eq("customer_id", u.id).eq("rule_id", ruleId);
+      const runOut = card.prize && card.prize.kind !== "percent" && !prizeChoices(card.prize).length; // what was won has run out since
+      save = runOut ? save.eq("prize->>id", String(card.prize.id)) : save.is("prize", null);
+      must(await save.select("rule_id"), "save spin");
+      const after = await userOut(u); // two taps at once: the first one's result counts
+      return { prize: rewardCard(after, ruleId).prize || prize, user: after };
     },
 
     /* the kitchen screen: today's orders (café time, India), newest first. Orders aren't moved through steps any more:

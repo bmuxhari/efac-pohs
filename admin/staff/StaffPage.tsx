@@ -6,6 +6,7 @@ import { ChefHat, Crown, KeyRound, MailCheck, Pencil, Plus, ShieldOff, Trash2, U
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
+import { FilterBar, NAME_SORTS, SortSelect, compareNames } from "../components/FilterBar";
 import { StatusPill } from "../components/StatusPill";
 import { DataTable } from "../components/DataTable";
 import { RowActionsMenu } from "../components/RowActionsMenu";
@@ -21,6 +22,19 @@ import { STAFF_ROLES, inviteStaff, readStaff, removeStaff, roleLabel, sendPasswo
 import styles from "./StaffPage.module.css";
 
 type FilterKey = "all" | StaffRole | "off";
+type SortKey = "role" | "name-az" | "name-za" | "login-new" | "login-old";
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: "role", label: "Role" }, ...NAME_SORTS, { value: "login-new", label: "Last login, newest" }, { value: "login-old", label: "Last login, oldest" },
+];
+const rankOf = (person: StaffPerson) => STAFF_ROLES.findIndex((role) => role.key === person.role);
+const SORT_STAFF: Record<SortKey, (a: StaffPerson, b: StaffPerson) => number> = {
+  role: (a, b) => Number(b.isActive) - Number(a.isActive) || rankOf(a) - rankOf(b), // access off comes last
+  "name-az": (a, b) => compareNames(a.fullName, b.fullName),
+  "name-za": (a, b) => compareNames(b.fullName, a.fullName),
+  // whoever has never logged in comes last both ways
+  "login-new": (a, b) => Number(!a.lastLogin) - Number(!b.lastLogin) || (b.lastLogin ?? 0) - (a.lastLogin ?? 0),
+  "login-old": (a, b) => Number(!a.lastLogin) - Number(!b.lastLogin) || (a.lastLogin ?? 0) - (b.lastLogin ?? 0),
+};
 const ROLE_TONE: Record<StaffRole, "green" | "sage" | "orange" | "grey"> = { owner: "green", manager: "green", cashier: "sage", kitchen: "orange" };
 const formatPhone = (phone: string) => `+91 ${phone.slice(0, 5)} ${phone.slice(5)}`;
 
@@ -41,6 +55,7 @@ export function StaffPage({ searchText }: { searchText: string }) {
 function StaffBoard({ staff, reload, searchText }: { staff: StaffPerson[]; reload: () => Promise<void>; searchText: string }) {
   const me = useStaffMember();
   const [activeFilter, setActiveFilter] = useState<FilterKey>("all");
+  const [sortKey, setSortKey] = useState<SortKey>("role");
   const [personBeingEdited, setPersonBeingEdited] = useState<StaffPerson | "new" | null>(null);
   const [personToRemove, setPersonToRemove] = useState<StaffPerson | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -52,7 +67,7 @@ function StaffBoard({ staff, reload, searchText }: { staff: StaffPerson[]; reloa
   const visibleStaff = staff
     .filter(matchesFilter)
     .filter((person) => !words || person.fullName.toLowerCase().includes(words) || person.email.toLowerCase().includes(words) || person.phone.includes(words))
-    .sort((a, b) => Number(b.isActive) - Number(a.isActive) || STAFF_ROLES.findIndex((role) => role.key === a.role) - STAFF_ROLES.findIndex((role) => role.key === b.role) || a.fullName.localeCompare(b.fullName));
+    .sort((a, b) => SORT_STAFF[sortKey](a, b) || compareNames(a.fullName, b.fullName));
   const countRole = (role: StaffRole) => staff.filter((person) => person.role === role && person.isActive).length;
 
   // every change: save, say how it went, then read the list again
@@ -119,6 +134,14 @@ function StaffBoard({ staff, reload, searchText }: { staff: StaffPerson[]; reloa
           />
         }
       >
+        <FilterBar
+          searchText={searchText}
+          isChanged={activeFilter !== "all" || sortKey !== "role"}
+          onClear={() => { setActiveFilter("all"); setSortKey("role"); }}
+          note={`${visibleStaff.length} ${visibleStaff.length === 1 ? "person" : "people"}`}
+        >
+          <SortSelect value={sortKey} onChange={setSortKey} options={SORT_OPTIONS} />
+        </FilterBar>
         <DataTable
           caption="Staff"
           rows={visibleStaff}

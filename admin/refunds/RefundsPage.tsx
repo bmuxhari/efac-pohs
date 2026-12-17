@@ -6,6 +6,9 @@ import { CircleArrowLeft, CircleCheck, MessageSquareWarning, Plus, ReceiptText, 
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
+import { DateCalendar, DateSelect, isInDates, useDateFilter, type DateChoice } from "../components/DateFilter";
+import { FilterBar, NAME_SORTS, SortSelect, compareNames } from "../components/FilterBar";
+import { PillSelect } from "../components/PillSelect";
 import { StatusPill } from "../components/StatusPill";
 import { DataTable } from "../components/DataTable";
 import { RowActionsMenu } from "../components/RowActionsMenu";
@@ -26,6 +29,22 @@ import {
 import styles from "./RefundsPage.module.css";
 
 type FilterKey = "all" | ComplaintStatus;
+const DATE_CHOICES: DateChoice[] = ["all", "today", "yesterday", "last-7-days", "last-30-days", "one-date", "between"];
+type SortKey = "newest" | "oldest" | "name-az" | "name-za" | "amount-high" | "amount-low";
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }, ...NAME_SORTS,
+  { value: "amount-high", label: "Highest amount" }, { value: "amount-low", label: "Lowest amount" },
+];
+/* the amount in the "Money back" column: given back, or asked for */
+const moneyBack = (complaint: Complaint) => (complaint.status === "refunded" ? complaint.refundedAmount : complaint.amountAsked);
+const SORT_COMPLAINTS: Record<SortKey, (a: Complaint, b: Complaint) => number> = {
+  newest: () => 0, // the latest comes first whenever two complaints are level
+  oldest: (a, b) => a.createdAt - b.createdAt,
+  "name-az": (a, b) => compareNames(a.order.customerName, b.order.customerName),
+  "name-za": (a, b) => compareNames(b.order.customerName, a.order.customerName),
+  "amount-high": (a, b) => moneyBack(b) - moneyBack(a),
+  "amount-low": (a, b) => moneyBack(a) - moneyBack(b),
+};
 const STATUS_PILL: Record<ComplaintStatus, { label: string; tone: "orange" | "grey" | "sage" }> = {
   open: { label: "Open", tone: "orange" },
   refunded: { label: "Refunded", tone: "sage" },
@@ -50,6 +69,9 @@ function RefundsBoard({ complaints, reload, searchText }: { complaints: Complain
   const me = useStaffMember();
   const canRefund = isOwner(me), canWrite = canWriteComplaints(me);
   const [activeFilter, setActiveFilter] = useState<FilterKey>("open");
+  const dateFilter = useDateFilter("all"); // by when the complaint was written down
+  const [reasonFilter, setReasonFilter] = useState<"all" | ComplaintReason>("all");
+  const [sortKey, setSortKey] = useState<SortKey>("newest");
   const [isNewComplaintOpen, setIsNewComplaintOpen] = useState(false);
   const [complaintToRefund, setComplaintToRefund] = useState<Complaint | null>(null);
   const [complaintToClose, setComplaintToClose] = useState<Complaint | null>(null);
@@ -61,11 +83,15 @@ function RefundsBoard({ complaints, reload, searchText }: { complaints: Complain
   const thisMonth = complaints.filter((complaint) => complaint.createdAt >= monthStart);
   const refundedThisMonth = complaints.filter((complaint) => complaint.status === "refunded" && (complaint.resolvedAt ?? 0) >= monthStart);
   const words = searchText.trim().toLowerCase().replace(/^#/, "");
-  const visibleComplaints = complaints
+  const inChoices = complaints.filter((complaint) => (reasonFilter === "all" || complaint.reason === reasonFilter)
+    && (dateFilter.choice === "all" || isInDates(complaint.createdAt, dateFilter.range)));
+  const visibleComplaints = inChoices
     .filter((complaint) => activeFilter === "all" || complaint.status === activeFilter)
-    .filter((complaint) => !words || String(complaint.order.number).includes(words) || complaint.order.customerName.toLowerCase().includes(words) || complaint.reason.toLowerCase().includes(words))
-    .sort((a, b) => b.createdAt - a.createdAt);
+    .filter((complaint) => !words || String(complaint.order.number).includes(words) || complaint.order.customerName.toLowerCase().includes(words) || complaint.reason.toLowerCase().includes(words)
+      || complaint.note.toLowerCase().includes(words) || `table ${complaint.order.table}` === words || String(complaint.order.table) === words)
+    .sort((a, b) => SORT_COMPLAINTS[sortKey](a, b) || b.createdAt - a.createdAt);
   const countOf = (status: ComplaintStatus) => complaints.filter((complaint) => complaint.status === status).length;
+  const countHere = (status: ComplaintStatus) => inChoices.filter((complaint) => complaint.status === status).length; // on the status buttons: with the dates and reason picked
 
   // every change: save, say how it went, then read the list again
   async function run(work: () => Promise<string>, after: () => void) {
@@ -105,20 +131,36 @@ function RefundsBoard({ complaints, reload, searchText }: { complaints: Complain
             activeKey={activeFilter}
             onChange={setActiveFilter}
             options={[
-              { key: "open", label: "Open", count: countOf("open") },
-              { key: "refunded", label: "Refunded", count: countOf("refunded") },
-              { key: "closed", label: "Closed", count: countOf("closed") },
-              { key: "all", label: "All", count: complaints.length },
+              { key: "open", label: "Open", count: countHere("open") },
+              { key: "refunded", label: "Refunded", count: countHere("refunded") },
+              { key: "closed", label: "Closed", count: countHere("closed") },
+              { key: "all", label: "All", count: inChoices.length },
             ]}
           />
         }
       >
+        <FilterBar
+          searchText={searchText}
+          isChanged={activeFilter !== "open" || dateFilter.isChanged || reasonFilter !== "all" || sortKey !== "newest"}
+          onClear={() => { setActiveFilter("open"); dateFilter.reset(); setReasonFilter("all"); setSortKey("newest"); }}
+          note={<>{dateFilter.choice !== "all" && <><b>{dateFilter.range.label}</b> · </>}{visibleComplaints.length} {visibleComplaints.length === 1 ? "complaint" : "complaints"}</>}
+        >
+          <DateSelect filter={dateFilter} choices={DATE_CHOICES} />
+          <PillSelect
+            label="Problem"
+            value={reasonFilter}
+            onChange={setReasonFilter}
+            options={[{ value: "all", label: "Any problem" }, ...COMPLAINT_REASONS.map((reason) => ({ value: reason, label: reason }))]}
+          />
+          <SortSelect value={sortKey} onChange={setSortKey} options={SORT_OPTIONS} />
+        </FilterBar>
+        <DateCalendar filter={dateFilter} label="Complaints" />
         <DataTable
           caption="Complaints"
           rows={visibleComplaints}
           rowKey={(complaint) => complaint.id}
           isRowHighlighted={(complaint) => complaint.status === "open"}
-          emptyMessage={words ? `No complaints match "${searchText.trim()}".` : activeFilter === "open" ? "No open complaints. Nice." : "No complaints here."}
+          emptyMessage={words ? `No complaints match "${searchText.trim()}".` : activeFilter === "open" && countOf("open") === 0 ? "No open complaints. Nice." : "No complaints here. Try other dates or filters."}
           columns={[
             {
               key: "problem", header: "Problem", isMainColumn: true, render: (complaint) => (
@@ -202,8 +244,6 @@ function NewComplaintModal({ complaints, isSaving, onSave, onClose }: {
   onSave: (order: HistoryOrder, reason: ComplaintReason, note: string, amount: number) => void; onClose: () => void;
 }) {
   const [orderNumberText, setOrderNumberText] = useState("");
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-  const [billDate, setBillDate] = useState(today);
   const latestLookUp = useRef(0); // an older, slower answer must not replace a newer one
   const [order, setOrder] = useState<HistoryOrder | null>(null);
   const [isLooking, setIsLooking] = useState(false);
@@ -213,19 +253,18 @@ function NewComplaintModal({ complaints, isSaving, onSave, onClose }: {
   const [errors, setErrors] = useState<Partial<Record<"order" | "note" | "amount", string>>>({});
   const left = order ? refundableLeft(order, complaints) : 0;
 
-  // looks the order up as soon as the number is typed or the date is changed
-  async function lookUp(text: string, date: string) {
+  // looks the order up as soon as the number is typed
+  async function lookUp(text: string) {
     const thisLookUp = ++latestLookUp.current, isLatest = () => thisLookUp === latestLookUp.current;
     setOrderNumberText(text);
-    setBillDate(date);
     setOrder(null);
-    if (!text || !date) { setIsLooking(false); return; }
+    if (!text) { setIsLooking(false); return; }
     setIsLooking(true);
     try {
-      const found = await findOrder(Number(text), date);
+      const found = await findOrder(Number(text));
       if (!isLatest()) return;
       setOrder(found);
-      setErrors((current) => ({ ...current, order: found ? undefined : "No order with this number on this date." }));
+      setErrors((current) => ({ ...current, order: found ? undefined : "No bill with this number." }));
     } catch (problem) {
       if (isLatest()) setErrors((current) => ({ ...current, order: problemMessage(problem) }));
     } finally {
@@ -237,7 +276,7 @@ function NewComplaintModal({ complaints, isSaving, onSave, onClose }: {
     const amount = Number(amountText || 0);
     const nextErrors: typeof errors = {};
     if (!orderNumberText.trim()) nextErrors.order = "Enter the bill number.";
-    else if (!order) nextErrors.order = isLooking ? "Still looking for this order…" : "No order with this number on this date.";
+    else if (!order) nextErrors.order = isLooking ? "Still looking for this order…" : "No bill with this number.";
     else if (order.paymentStatus === "cancelled") nextErrors.order = "This order was cancelled, so there's nothing to refund.";
     else if (order.paymentStatus === "waiting") nextErrors.order = "This order isn't paid yet. Fix the bill instead of refunding.";
     if (!note.trim()) nextErrors.note = "Write what happened, in a few words.";
@@ -257,14 +296,11 @@ function NewComplaintModal({ complaints, isSaving, onSave, onClose }: {
       footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" disabled={isSaving}>{isSaving ? "Saving…" : "Save complaint"}</AdminButton></>}
     >
       <ModalSection number={1} title="Which order">
-        <FormField label="Bill date" htmlFor="new-complaint-date">
-          <input id="new-complaint-date" type="date" className={formInputClass} value={billDate} max={today} onChange={(event) => void lookUp(orderNumberText, event.target.value)} />
-        </FormField>
         <FormField
           label="Bill number" htmlFor="new-complaint-order" error={errors.order}
-          hint={isLooking ? "Looking it up…" : order ? `${order.customerName} · Table ${order.table} · ${rupees(order.total)} · ${dayAndTime(order.placedAt)}` : "On the bill and on Live orders. Numbers start from 1 each day."}
+          hint={isLooking ? "Looking it up…" : order ? `${order.customerName} · Table ${order.table} · ${rupees(order.total)} · ${dayAndTime(order.placedAt)}` : "The Bill No on the bill, in Payments and on Live orders, not the KOT number."}
         >
-          <input id="new-complaint-order" className={formInputClass} inputMode="numeric" value={orderNumberText} onChange={(event) => void lookUp(event.target.value.replace(/[^\d]/g, ""), billDate)} aria-invalid={Boolean(errors.order)} autoComplete="off" />
+          <input id="new-complaint-order" className={formInputClass} inputMode="numeric" value={orderNumberText} onChange={(event) => void lookUp(event.target.value.replace(/[^\d]/g, ""))} aria-invalid={Boolean(errors.order)} autoComplete="off" />
         </FormField>
       </ModalSection>
       <ModalSection number={2} title="What went wrong">

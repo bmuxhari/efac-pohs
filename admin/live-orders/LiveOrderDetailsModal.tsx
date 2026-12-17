@@ -5,7 +5,8 @@ import { Cookie, CupSoda, Gift, XCircle } from "lucide-react";
 import { AdminModal } from "../components/AdminModal";
 import { AdminButton } from "../components/AdminButton";
 import { CustomerName } from "../components/CustomerName";
-import type { LiveOrder } from "./useLiveOrders";
+import { rewardText, type LiveOrder } from "./useLiveOrders";
+import { peopleText } from "../tables/tablePeople";
 import styles from "./LiveOrdersPage.module.css";
 
 const rupees = (amount: number) => "₹" + amount.toLocaleString("en-IN");
@@ -20,8 +21,8 @@ export function LiveOrderDetailsModal({ order, isNew, isLocked, canCancel, onCan
 }) {
   return (
     <AdminModal
-      title={`Order #${order.number}`}
-      subtitle={`Table ${order.table} · placed ${placedText(order.placedAt)}`}
+      title={`Bill No ${order.number}`}
+      subtitle={`KOT #${order.kotNumber} · Table ${order.table}${order.peopleCount !== null ? ` · ${peopleText(order.peopleCount)}` : ""} · placed ${placedText(order.placedAt)}`}
       onClose={onClose}
       footer={
         <>
@@ -43,10 +44,19 @@ export function LiveOrderDetailsModal({ order, isNew, isLocked, canCancel, onCan
         {order.items.map((item) => (
           <li key={item.id}>
             <span><b>{item.qty} ×</b> {item.name}</span>
-            <span>{rupees(item.price * item.qty)}</span>
+            <span>{item.price === 0 && / \(FREE\)$/.test(item.name) ? "FREE" : rupees(item.price * item.qty)}</span>
           </li>
         ))}
       </ul>
+
+      {order.reward && (
+        <div className={styles["details-treat"]}>
+          <p>
+            <Gift aria-hidden="true" strokeWidth={1.8} />
+            <b>{rewardText(order.reward)}</b>{order.reward.off > 0 ? ` (worth ${rupees(order.reward.off)})` : ""}
+          </p>
+        </div>
+      )}
 
       {(order.prize || order.spin) && (
         <div className={styles["details-treat"]}>
@@ -61,7 +71,7 @@ export function LiveOrderDetailsModal({ order, isNew, isLocked, canCancel, onCan
         <div><dt>Items</dt><dd>{rupees(order.subtotal)}</dd></div>
         {order.dessertOff > 0 && <div><dt><Cookie aria-hidden="true" strokeWidth={1.8} />Free dessert{order.freeDessertName ? ` (${order.freeDessertName})` : ""}</dt><dd>− {rupees(order.dessertOff)}</dd></div>}
         {order.drinkOff > 0 && <div><dt><CupSoda aria-hidden="true" strokeWidth={1.8} />Free drink{order.freeDrinkName ? ` (${order.freeDrinkName})` : ""}</dt><dd>− {rupees(order.drinkOff)}</dd></div>}
-        {order.discount > 0 && <div><dt>{order.usedReward && !order.dessertOff ? `Star reward (${order.percent}% off)` : `Offer (${order.percent}% off)`}</dt><dd>− {rupees(order.discount)}</dd></div>}
+        {order.discount > 0 && <div><dt>{order.reward ? `${order.reward.name} (${order.percent}% off)` : order.usedReward && !order.dessertOff ? `Star reward (${order.percent}% off)` : `Offer (${order.percent}% off)`}</dt><dd>− {rupees(order.discount)}</dd></div>}
         {order.serviceCharge > 0 && <div><dt>Service charge</dt><dd>{rupees(order.serviceCharge)}</dd></div>}
         {order.cgst > 0 && <div><dt>CGST</dt><dd>{rupees(order.cgst)}</dd></div>}
         {order.sgst > 0 && <div><dt>SGST</dt><dd>{rupees(order.sgst)}</dd></div>}

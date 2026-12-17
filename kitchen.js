@@ -22,7 +22,7 @@ async function load() {
     const told = Date.now() < note.until ? `<p class="printer-note" role="status">${esc(note.text)}</p>` : "";
     root.innerHTML = `<div class="head"><div><h1>Today's orders</h1><p>${orders.length ? `${orders.length} ${orders.length === 1 ? "order" : "orders"} today, newest first. Updates by itself.` : "No orders yet today. New orders will appear here."}</p></div></div>
       ${warn}${told}
-      <div class="tickets">${orders.map((o) => `<article class="ticket ticket--placed"><header><b>Table ${o.table}</b><span>#${o.number}</span></header>
+      <div class="tickets">${orders.map((o) => `<article class="ticket ticket--placed"><header><b>Table ${o.table}</b><span>KOT #${o.kotNumber}</span></header>
         <small>${esc(o.name)}, ${new Date(o.placedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</small>
         ${kotLine(o)}
         <ul>${o.items.map((i) => `<li><b>${i.qty}</b> ${esc(i.name)}</li>`).join("")}</ul>

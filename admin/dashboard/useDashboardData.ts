@@ -3,6 +3,7 @@
 import { adminReadAll, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import { DAY, startOfDay } from "../sample-data/sampleCafeHistory";
 import { readNewOrderCount, readOrders, type LiveOrder } from "../live-orders/useLiveOrders";
+import { countPeople } from "../tables/tablePeople";
 import { readTableSetup, summariseTables } from "../tables/useTablesData";
 
 export type DashboardData = {
@@ -10,6 +11,8 @@ export type DashboardData = {
   newCount: number | null;           // null until 025_order-seen.sql has been run
   tableCount: number;                // tables in use by the café (removed ones left out)
   tablesInUse: number;               // with guests: from the first order until everyone has paid or it's cleared
+  peopleNow: number;                 // at the tables in use, as the customers entered it (039_people-at-table.sql)
+  peopleToday: number;
   returningCustomerIds: Set<string>; // today's customers who had ordered before today
 };
 
@@ -33,6 +36,8 @@ export async function readDashboard(): Promise<DashboardData> {
     orders, newCount,
     tableCount: tables.length,
     tablesInUse: tables.filter((table) => table.state !== "free").length,
+    peopleNow: tables.reduce((sum, table) => sum + (table.people ?? 0), 0),
+    peopleToday: countPeople(todaysOrders),
     returningCustomerIds: new Set(earlierOrders.map((row) => row.customer_id)),
   };
 }

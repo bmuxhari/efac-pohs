@@ -46,6 +46,26 @@ const { error: billError } = await supabase.from("orders").select("service_charg
 if (!billError) console.log("  ✓ GST, service charge and daily bill numbers: ready");
 else fail(`GST and daily bill numbers aren't set up yet (${billError.message}). Run supabase/migrations/033_gst-and-daily-bills.sql in the Supabase SQL Editor.`);
 
+// Bill numbers that carry on from day to day, beside the KOT number of the day (037_continuous-bill-numbers.sql)
+const { error: runningError } = await supabase.from("orders").select("running_bill_number").limit(1);
+if (!runningError) console.log("  ✓ Continuous bill numbers: ready");
+else fail(`Continuous bill numbers aren't set up yet (${runningError.message}). Run supabase/migrations/037_continuous-bill-numbers.sql in the Supabase SQL Editor.`);
+
+// Beverages and food on their own printers (038_bot-and-kot-printers.sql), and the people at the table (039_people-at-table.sql)
+const { data: splitPrinters, error: splitError } = await supabase.from("kot_printers").select("name, prints").eq("is_on", true);
+if (!splitError) console.log(`  ✓ BOT and KOT printers: ready (${splitPrinters.map((p) => `${p.name}: ${p.prints}`).join(", ") || "none on"})`);
+else fail(`BOT and KOT printers aren't set up yet (${splitError.message}). Run supabase/migrations/038_bot-and-kot-printers.sql in the Supabase SQL Editor.`);
+const { error: peopleError } = await supabase.from("orders").select("people_count").limit(1);
+if (!peopleError) console.log("  ✓ People at the table: ready");
+else fail(`People at the table isn't set up yet (${peopleError.message}). Run supabase/migrations/039_people-at-table.sql in the Supabase SQL Editor.`);
+
+// The rewards (040_rewards.sql): Reward 249, 499, 999, 1999 and the first-order offer, with what they can give
+const { data: rewardRules, error: rewardsError } = await supabase.from("reward_rules").select("id, is_on, reward_prizes(id)").order("sort_order");
+const { error: rewardOrdersError } = await supabase.from("orders").select("star_rule, reward_rule, reward_prize").limit(1);
+const { error: rewardCardsError } = await supabase.from("customer_rewards").select("customer_id").limit(1);
+if (!rewardsError && !rewardOrdersError && !rewardCardsError) console.log(`  ✓ Rewards: ready (${rewardRules.map((r) => `${r.id}${r.is_on ? "" : " off"}: ${r.reward_prizes.length} to win`).join(", ")})`);
+else fail(`The rewards aren't set up yet (${(rewardsError || rewardOrdersError || rewardCardsError).message}). Run supabase/migrations/040_rewards.sql in the Supabase SQL Editor.`);
+
 // Cancelling (014_order-cancel.sql): only staff logins may run it, so the server is refused ("permission denied",
 // or "not_allowed" if it gets that far). Either way the function is there and nothing changes.
 const { error: cancelError } = await supabase.rpc("cancel_order", { p_order_id: "00000000-0000-0000-0000-000000000000", p_reason: "check only" });

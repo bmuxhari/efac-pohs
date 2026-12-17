@@ -1,4 +1,3 @@
-.payments-filter-row { display: flex; align-items: center; gap: var(--space-8); flex-wrap: wrap; }
 /* "Loading bills…" or a problem with a Try again button */
 .payments-status-message { display: grid; justify-items: center; gap: var(--space-12); padding: var(--space-32) var(--space-16); text-align: center; color: var(--admin-text-muted); }
 /* The connection dropped: what's on screen may be old */
@@ -14,8 +13,6 @@
 .row-icon-button { padding-inline: var(--space-8); }
 .row-icon-none { color: var(--admin-text-muted); }
 /* the dates shown, and unpaid bills from before them */
-.payments-range-label { margin-bottom: var(--space-12); font-size: var(--text-body-size); color: var(--admin-text-muted); }
-.payments-range-label b { color: var(--admin-text-dark); }
 .older-unpaid-note { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8); margin-bottom: var(--space-16); padding: var(--space-8) var(--space-12); border-radius: 12px; background: #fdf0e3; color: var(--admin-text-dark); font-size: var(--text-small-size); }
 .older-unpaid-note svg { color: #c46a1b; flex-shrink: 0; }
 .older-unpaid-toggle { margin-left: auto; padding: var(--space-4) var(--space-12); border-radius: 999px; border: 1px solid #c46a1b; background: transparent; color: #a3540f; font: inherit; font-weight: 600; cursor: pointer; }
@@ -48,7 +45,6 @@
 .bill-cancel-note { margin-top: var(--space-16); padding: var(--space-12) var(--space-16); border-radius: 12px; background: #f1efe9; font-size: var(--text-body-size); color: var(--admin-text-body); }
 
 @media (max-width: 720px) {
-  .payments-filter-row { flex-direction: column; align-items: stretch; }
   .order-cell { gap: var(--space-4); }
   .order-cell small { font-weight: var(--weight-regular); }
 }

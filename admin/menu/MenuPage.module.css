@@ -24,7 +24,6 @@
 .popular-drink-move-button:disabled { opacity: .35; cursor: not-allowed; }
 
 /* Filters: category dropdown + availability pills */
-.menu-filter-row { display: flex; align-items: center; gap: var(--space-8); flex-wrap: wrap; }
 
 /* Item cards */
 .menu-item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--card-gap); }
@@ -100,7 +99,6 @@
 @media (max-width: 1100px) { .popular-drink-list { grid-template-columns: 1fr; } }
 .menu-modal-remove-button { margin-right: auto; }
 @media (max-width: 720px) {
-  .menu-filter-row { flex-direction: column; align-items: stretch; }
   .menu-item-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--card-gap); }
   .menu-item-body { padding: var(--space-8) var(--space-12) var(--space-12); }
   .menu-item-bottom-row { flex-direction: column; align-items: flex-start; gap: 0; }

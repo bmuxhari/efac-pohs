@@ -4,14 +4,17 @@
 import { AdminRequestError, adminRead, adminSave, explainSupabaseError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 
 export type PaperWidth = 58 | 80;
-export type PrinterDetails = { name: string; ip: string; port: number; paperWidth: PaperWidth };
+/* what comes out of it: the beverages (BOT), the food (KOT) or the whole order (038_bot-and-kot-printers.sql) */
+export type PrinterPrints = "all" | "drinks" | "food";
+export const PRINTS_LABELS: Record<PrinterPrints, string> = { drinks: "Beverages (BOT)", food: "Food (KOT)", all: "Everything" };
+export type PrinterDetails = { name: string; ip: string; port: number; paperWidth: PaperWidth; prints: PrinterPrints };
 export type KotPrinter = PrinterDetails & {
   id: string; isOn: boolean; lastPrintedAt: number | null; problem: string; isTesting: boolean;
 };
 export type KotPrintersData = { isPrintingOn: boolean; isHelperRunning: boolean; printers: KotPrinter[] };
 
 type PrinterRow = {
-  id: string; name: string; ip: string; port: number; paper_width: PaperWidth; is_on: boolean;
+  id: string; name: string; ip: string; port: number; paper_width: PaperWidth; prints?: PrinterPrints; is_on: boolean;
   last_printed_at: string | null; problem: string | null; test_requested_at: string | null;
 };
 
@@ -27,14 +30,14 @@ export async function readKotPrinters(): Promise<KotPrintersData> {
     isPrintingOn: (settings as { kot_printing_on: boolean } | null)?.kot_printing_on !== false,
     isHelperRunning: isHelperRunning === true,
     printers: (data as PrinterRow[]).map((row) => ({
-      id: row.id, name: row.name, ip: row.ip, port: row.port, paperWidth: row.paper_width, isOn: row.is_on,
+      id: row.id, name: row.name, ip: row.ip, port: row.port, paperWidth: row.paper_width, prints: row.prints ?? "all", isOn: row.is_on,
       lastPrintedAt: row.last_printed_at ? Date.parse(row.last_printed_at) : null, problem: row.problem ?? "", isTesting: Boolean(row.test_requested_at),
     })),
   };
 }
 
-const PROBLEMS = { "23505": "Another printer already has this IP address and port." };
-const toRow = (printer: PrinterDetails) => ({ name: printer.name, ip: printer.ip, port: printer.port, paper_width: printer.paperWidth });
+const PROBLEMS = { "23505": "Another printer already has this IP address and port.", PGRST204: "Run supabase/migrations/038_bot-and-kot-printers.sql in the Supabase SQL Editor first." };
+const toRow = (printer: PrinterDetails) => ({ name: printer.name, ip: printer.ip, port: printer.port, paper_width: printer.paperWidth, prints: printer.prints });
 const printers = () => needAdminSupabase().from("kot_printers");
 
 export const addPrinter = (printer: PrinterDetails) => adminSave(printers().insert(toRow(printer)).select("id"), { mustChangeRows: true, messages: PROBLEMS });

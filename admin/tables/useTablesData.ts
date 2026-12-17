@@ -3,6 +3,7 @@
 import { AdminRequestError, adminRead, adminSave, explainSupabaseError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import { startOfDay } from "../sample-data/sampleCafeHistory";
 import { readOrders, type LiveOrder } from "../live-orders/useLiveOrders";
+import { peopleAtTable } from "./tablePeople";
 import { setTableQrKeys } from "./tableQrCodes";
 import { DEFAULT_STICKER_NOTE } from "./tableStickerNote";
 
@@ -16,7 +17,7 @@ export type TablesData = {
 };
 
 export type TableState = "free" | "in-use";
-export type TableSummary = { number: number; state: TableState; orders: LiveOrder[]; guests: string; total: number; seatedAt: number | null };
+export type TableSummary = { number: number; state: TableState; orders: LiveOrder[]; guests: string; people: number | null; total: number; seatedAt: number | null };
 
 /* the tables in use: 1 to tableCount, less the removed ones */
 export const tableNumbersInUse = ({ tableCount, removedTables }: Pick<TablesData, "tableCount" | "removedTables">) =>
@@ -33,6 +34,7 @@ export function summariseTables(data: Pick<TablesData, "orders" | "clearedAt" | 
     return {
       number, state, orders: tableOrders,
       guests: [...new Set(tableOrders.map((order) => order.customerName))].join(", "),
+      people: peopleAtTable(tableOrders),
       total: tableOrders.reduce((sum, order) => sum + order.total, 0),
       seatedAt: tableOrders[0]?.placedAt ?? null,
     };
