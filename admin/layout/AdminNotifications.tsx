@@ -7,6 +7,7 @@ import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { askToOpenOrder, type LiveOrder } from "../live-orders/useLiveOrders";
 import type { OrderNotifications } from "./useOrderNotifications";
 import styles from "./AdminNotifications.module.css";
+import { tableLabel } from "../tables/tableLabel";
 
 const SHOWN_ITEMS = 2;       // "+ N more" for the rest
 const DRAG_STARTS_AT = 10;   // px sideways before a touch counts as a swipe
@@ -155,7 +156,7 @@ function NotificationRow({ order, onOpen, onClear }: { order: LiveOrder; onOpen:
         style={shift ? { transform: `translateX(${shift}px)`, opacity: Math.max(0, 1 - Math.abs(shift) / (PANEL_WIDTH * 1.1)) } : undefined}
       >
         <button type="button" className={styles["notification-open-button"]} onClick={onOpen}>
-          <span className={styles["notification-top"]}><b>Table {order.table} · Order #{order.number}</b><time dateTime={new Date(order.placedAt).toISOString()}>{agoText(order.placedAt)}</time></span>
+          <span className={styles["notification-top"]}><b>{tableLabel(order.table)} · Order #{order.number}</b><time dateTime={new Date(order.placedAt).toISOString()}>{agoText(order.placedAt)}</time></span>
           <span className={styles["notification-items"]}><span>{itemsText}</span>{moreItems > 0 && <span className={styles["notification-more-items"]}>{`+ ${moreItems} more`}</span>}</span>
           <span className={styles["notification-who"]}>{order.customerName} · <b>{rupees(order.total)}</b></span>
         </button>

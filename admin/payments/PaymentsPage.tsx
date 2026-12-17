@@ -25,6 +25,7 @@ import { OrderBillModal } from "./OrderBillModal";
 import { EditPaymentModal } from "./EditPaymentModal";
 import { ticketName, useStationOf } from "../live-orders/orderStations";
 import styles from "./PaymentsPage.module.css";
+import { tableLabel } from "../tables/tableLabel";
 
 const DATE_CHOICES: DateChoice[] = ["today", "yesterday", "last-7-days", "last-30-days", "this-month", "last-month", "this-year", "one-date", "between"];
 type BillStatus = "waiting" | "paid" | "cancelled";
@@ -121,7 +122,7 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
     setIsCancelling(true);
     try {
       const { tableFreed } = await cancelOrder(order, reason);
-      showToast(`Order #${order.number} cancelled${tableFreed ? `. Table ${order.table} is free again` : ""}`);
+      showToast(`Order #${order.number} cancelled${tableFreed && order.table !== 0 ? `. Table ${order.table} is free again` : ""}`);
       setBillToCancel(null);
       await reload();
     } catch (problem) {
@@ -139,7 +140,7 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
   const visibleOrders = withOlder
     .filter(matchesChoices)
     .filter((order) => (statusFilter === "all" ? statusOf(order) !== "cancelled" : statusOf(order) === statusFilter))
-    .filter((order) => !words || String(order.number).includes(words) || `kot ${order.kotNumber}` === words.replace(/^[kb]ot\s*#?\s*/, "kot ") || order.customerName.toLowerCase().includes(words) || `table ${order.table}` === words || String(order.table) === words)
+    .filter((order) => !words || String(order.number).includes(words) || `kot ${order.kotNumber}` === words.replace(/^[kb]ot\s*#?\s*/, "kot ") || order.customerName.toLowerCase().includes(words) || tableLabel(order.table).toLowerCase() === words || `table ${order.table}` === words || String(order.table) === words)
     .sort((a, b) => SORT_BILLS[sortKey](a, b) || b.placedAt - a.placedAt);
   // the tables with bills here, and the one picked even when these dates have none for it
   const tableOptions = [...new Set([...[...ordersInPeriod, ...olderUnpaid].map((order) => order.table), ...(tableFilter === "all" ? [] : [Number(tableFilter)])])].sort((a, b) => a - b);
@@ -216,7 +217,7 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
             label="Table"
             value={tableFilter}
             onChange={setTableFilter}
-            options={[{ value: "all", label: "All tables" }, ...tableOptions.map((number) => ({ value: String(number), label: `Table ${number}` }))]}
+            options={[{ value: "all", label: "All tables" }, ...tableOptions.map((number) => ({ value: String(number), label: tableLabel(number) }))]}
           />
           <SortSelect value={sortKey} onChange={setSortKey} options={SORT_OPTIONS} />
         </FilterBar>
@@ -241,7 +242,7 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
           emptyMessage={words ? `No bills match "${searchText.trim()}".` : "No bills here. Try other dates or filters."}
           columns={[
             { key: "order", header: "Bill", isMainColumn: true, render: (order) => <span className={styles["order-cell"]}><b>#{order.number}</b><small>{ticketName(order.items)} #{order.kotNumber} · {dayAndTime(order.placedAt)}</small></span> },
-            { key: "table", header: "Table", render: (order) => `Table ${order.table}` },
+            { key: "table", header: "Table", render: (order) => tableLabel(order.table) },
             { key: "customer", header: "Customer", render: (order) => <CustomerName name={order.customerName} isInactive={order.isInactiveCustomer} /> },
             // UPI, Cash, Card or Split as text; "Edited" when the owner or a manager changed it (the reason on hover and in Edit)
             { key: "method", header: "Paid by", isHiddenOnSmallTablet: true, render: (order) => order.paymentMethod ? (

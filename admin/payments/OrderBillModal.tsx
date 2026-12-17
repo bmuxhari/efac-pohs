@@ -7,6 +7,7 @@ import { rewardText } from "../live-orders/useLiveOrders";
 import { stationOf, ticketName, useStationOf } from "../live-orders/orderStations";
 import { StationTag } from "../components/StationTag";
 import styles from "./PaymentsPage.module.css";
+import { tableLabel } from "../tables/tableLabel";
 
 export function OrderBillModal({ order, onClose, onServiceCharge, isSaving = false }: {
   order: HistoryOrder; onClose: () => void; onServiceCharge?: (isOn: boolean) => void; isSaving?: boolean;
@@ -20,7 +21,7 @@ export function OrderBillModal({ order, onClose, onServiceCharge, isSaving = fal
   return (
     <AdminModal
       title={`Bill No ${order.number}`}
-      subtitle={`${order.kotNumber ? `${ticketName(order.items)} #${order.kotNumber} · ` : ""}Table ${order.table} · ${order.customerName} · ${dayAndTime(order.placedAt)}`}
+      subtitle={`${order.kotNumber ? `${ticketName(order.items)} #${order.kotNumber} · ` : ""}${tableLabel(order.table)} · ${order.customerName} · ${dayAndTime(order.placedAt)}`}
       onClose={onClose}
       footer={<AdminButton variant="secondary" onClick={onClose}>Close</AdminButton>}
     >

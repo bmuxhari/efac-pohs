@@ -5,6 +5,7 @@ import { AdminModal, FormField, formInputClass } from "../components/AdminModal"
 import { AdminButton } from "../components/AdminButton";
 import { CANCEL_REASON_MAX, CANCEL_REASON_MIN } from "./useLiveOrders";
 import styles from "./CancelOrderModal.module.css";
+import { tableLabel } from "../tables/tableLabel";
 
 type OrderToCancel = { id: string; number: number; table: number; customerName: string; total: number; usedReward: boolean; freeDrinkName?: string | null; freeDessertName?: string | null; reward?: { name: string } | null };
 
@@ -29,7 +30,7 @@ export function CancelOrderModal({ order, isSaving, onCancelOrder, onClose }: {
   return (
     <AdminModal
       title={`Cancel order #${order.number}?`}
-      subtitle={`Table ${order.table} · ${order.customerName} · ₹${order.total.toLocaleString("en-IN")}`}
+      subtitle={`${tableLabel(order.table)} · ${order.customerName} · ₹${order.total.toLocaleString("en-IN")}`}
       onClose={() => { if (!isSaving) onClose(); }}
       onSubmit={submit}
       footer={

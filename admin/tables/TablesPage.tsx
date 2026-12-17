@@ -4,7 +4,7 @@
    where staff see each order, cancel or print it, and take payment for one order or the whole table.
    Fetched again every 10 seconds, so a new order or another device clearing a table shows up by itself. */
 import { useEffect, useState } from "react";
-import { Armchair, Copy, ExternalLink, Plus, Printer, QrCode, ReceiptIndianRupee, ReceiptText, Trash2, type LucideIcon } from "lucide-react";
+import { Armchair, Copy, ExternalLink, Plus, Printer, QrCode, ReceiptIndianRupee, ReceiptText, ShoppingBag, Trash2, type LucideIcon } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
@@ -19,11 +19,13 @@ import { PageHeaderActions } from "../layout/PageHeaderActions";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { useSupabaseData } from "../supabase/useSupabaseData";
 import { rupees } from "../sample-data/sampleCafeHistory";
-import { addTables, clearTable, MAX_TABLES, nextTableNumbers, readTables, removeTable, summariseTables, type TableState, type TableSummary, type TablesData } from "./useTablesData";
+import { addTables, clearTable, MAX_TABLES, nextTableNumbers, readTables, removeTable, summariseTables, summariseTakeaway, type TableState, type TableSummary, type TablesData } from "./useTablesData";
 import { orderLinkFor } from "./tableQrCodes";
 import { openTableQr } from "./tableQrSheet";
 import { peopleText } from "./tablePeople";
 import { TableOrdersModal } from "./TableOrdersModal";
+import { WalkInOrderModal } from "./WalkInOrderModal";
+import { isTakeaway, tableLabel } from "./tableLabel";
 import styles from "./TablesPage.module.css";
 
 const REFRESH_EVERY_MS = 10_000;
@@ -90,6 +92,7 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
   const [addCountText, setAddCountText] = useState("1");
   const [isSavingTables, setIsSavingTables] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [walkIn, setWalkIn] = useState<{ addTo: TableSummary | null } | null>(null); // New order, or Add items for a table
   const { toast, showToast } = useAdminToast();
 
   useEffect(() => {
@@ -107,7 +110,9 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
     .filter(matchesSearch)
     .sort((a, b) => SORT_TABLES[sortKey](a, b) || a.number - b.number);
   const tablesInUse = tables.filter((table) => table.state !== "free");
-  const openTable = tablesInUse.find((table) => table.number === openTableNumber); // always the latest orders
+  const takeaway = summariseTakeaway(data); // walk-in takeaways not paid yet, as one card
+  const showsTakeaway = takeaway.state !== "free" && (activeFilter !== "free") && (!words || "takeaway".startsWith(words) || takeaway.guests.toLowerCase().includes(words));
+  const openTable = [...tablesInUse, takeaway].find((table) => table.state !== "free" && table.number === openTableNumber); // always the latest orders
 
   // paid or cleared while its bills are open: close them for good, so they don't pop up again with the next guests
   useEffect(() => { if (openTableNumber !== null && !openTable) setOpenTableNumber(null); }, [openTableNumber, openTable]);
@@ -119,7 +124,7 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
       await clearTable(table.number);
       await reload();
       setTableToClear(null);
-      showToast(`Table ${table.number} is free now`);
+      showToast(isTakeaway(table.number) ? "Takeaway cleared" : `Table ${table.number} is free now`);
     } catch (problem) {
       showToast(problemMessage(problem), "error");
     } finally {
@@ -179,6 +184,7 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
   return (
     <>
       <PageHeaderActions>
+        <AdminButton Icon={ShoppingBag} onClick={() => setWalkIn({ addTo: null })}>New order</AdminButton>
         <AdminButton Icon={Printer} onClick={() => showQr(tables.map((table) => table.number), "print")}>Print QR stickers (PDF)</AdminButton>
         <AdminButton Icon={Plus} onClick={() => { setAddCountText("1"); setIsAddingTables(true); }}>Add table</AdminButton>
       </PageHeaderActions>
@@ -216,10 +222,17 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
         >
           <SortSelect value={sortKey} onChange={setSortKey} options={SORT_OPTIONS} />
         </FilterBar>
-        {visibleTables.length === 0 ? (
+        {visibleTables.length === 0 && !showsTakeaway ? (
           <p className={styles["empty-tables-message"]}>{words ? `No table matches "${searchText.trim()}".` : "No tables here right now."}</p>
         ) : (
           <div className={styles["table-card-grid"]}>
+            {showsTakeaway && (
+              <button type="button" aria-haspopup="dialog" className={`${styles["table-card"]} ${styles["table-card-in-use"]}`} onClick={() => setOpenTableNumber(takeaway.number)}>
+                <span className={styles["table-card-number"]}>Takeaway</span>
+                <StatusPill tone="orange">{takeaway.orders.length} open</StatusPill>
+                <span className={styles["table-card-guests"]}><CustomerNameList people={takeaway.orders} /></span>
+              </button>
+            )}
             {visibleTables.map((table) => (
               <button
                 key={table.number} type="button" disabled={table.state === "free"} aria-haspopup="dialog"
@@ -272,16 +285,28 @@ function TablesBoard({ data, isStale, reload, searchText }: { data: TablesData; 
         />
       </SectionCard>
 
-      {openTable && !tableToClear && (
+      {openTable && !tableToClear && !walkIn && (
         <TableOrdersModal
           table={openTable} now={now} showToast={showToast} onChanged={reload}
           onClose={() => setOpenTableNumber(null)}
           onClearTable={() => setTableToClear(openTable)}
+          onAddItems={isTakeaway(openTable.number) ? undefined : () => setWalkIn({ addTo: openTable })}
+        />
+      )}
+      {walkIn && (
+        <WalkInOrderModal
+          tables={tables} addTo={walkIn.addTo}
+          onClose={() => setWalkIn(null)}
+          onPlaced={async (order, where) => {
+            await reload().catch(() => {});
+            setWalkIn(null);
+            showToast(`Bill No ${order.number} placed for ${where}. The KOT and BOT are printing.`);
+          }}
         />
       )}
       {tableToClear && (
         <AdminModal
-          title={`Clear table ${tableToClear.number}?`}
+          title={`Clear ${tableLabel(tableToClear.number).toLowerCase()}?`}
           subtitle="Do this when the guests have left. The table shows as free again."
           onClose={() => { if (!isClearing) setTableToClear(null); }}
           footer={

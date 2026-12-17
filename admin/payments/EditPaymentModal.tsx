@@ -9,6 +9,7 @@ import { dayAndTime, rupees, type HistoryOrder, type PaymentMethod, type Payment
 import { isSplitBill, paidAmounts, paidByLabel, paidByText, PAYMENT_EDIT_REASON_MAX, PAYMENT_EDIT_REASON_MIN } from "./usePaymentsData";
 import tableStyles from "../tables/TableOrdersModal.module.css";
 import styles from "./PaymentsPage.module.css";
+import { tableLabel } from "../tables/tableLabel";
 
 type Choice = PaymentMethod | "Split";
 const METHODS: { method: PaymentMethod; Icon: LucideIcon; colourClass: string }[] = [
@@ -52,7 +53,7 @@ export function EditPaymentModal({ bill, isSaving, onSave, onClose }: {
   return (
     <AdminModal
       title="Edit payment"
-      subtitle={`Bill #${bill.number} · Table ${bill.table} · ${bill.customerName} · ${rupees(bill.total)}`}
+      subtitle={`Bill #${bill.number} · ${tableLabel(bill.table)} · ${bill.customerName} · ${rupees(bill.total)}`}
       onClose={() => { if (!isSaving) onClose(); }}
       onSubmit={save}
       footer={

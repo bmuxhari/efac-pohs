@@ -98,7 +98,7 @@ function billHtml(paper: BillPaper) {
     ${row(`Date: ${paper.date}`, `Time: ${paper.time}`)}
     ${row(`Bill No: ${esc(paper.billNumbers)}`, `KOT: #${esc(paper.kotNumbers)}`)}
     ${row(`Customer: ${esc(paper.customers)}`, "")}
-    <p class="bill-print-table">Table No: T${paper.table}</p>
+    <p class="bill-print-table">${paper.table === 0 ? "Takeaway" : `Table No: T${paper.table}`}</p>
     <div class="bill-print-line"></div>
     <table class="bill-print-items"><thead><tr><th>Item</th><th>Qty</th><th>Amt</th></tr></thead><tbody>${items}</tbody></table>
     <p class="bill-print-count">Items: ${paper.itemCount}</p>
@@ -121,7 +121,7 @@ export function printTableBill(orders: LiveOrder[]): boolean {
   const paper = billPaperFor(orders);
   const page = window.open("", "_blank");
   if (!page) return false;
-  page.document.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Bill ${esc(paper.billNumbers)} · Table ${paper.table}</title>
+  page.document.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Bill ${esc(paper.billNumbers)} · ${paper.table === 0 ? "Takeaway" : `Table ${paper.table}`}</title>
     <style>${PRINT_STYLES}</style></head><body>${billHtml(paper)}<script>addEventListener("load", () => setTimeout(() => print(), 150));<\/script></body></html>`);
   page.document.close();
   return true;

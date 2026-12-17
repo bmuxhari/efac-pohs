@@ -20,8 +20,8 @@ import styles from "./KotPrintersCard.module.css";
 
 const TITLE = "Kitchen printers (KOT and BOT)";
 
-function PrinterStatus({ printer, isWorking }: { printer: KotPrinter; isWorking: boolean }) {
-  if (!printer.isOn) return <StatusPill tone="grey">Off</StatusPill>;
+function PrinterStatus({ printer, isWorking, isPrintingOn }: { printer: KotPrinter; isWorking: boolean; isPrintingOn: boolean }) {
+  if (!isPrintingOn || !printer.isOn) return <StatusPill tone="grey">Off</StatusPill>;
   if (printer.isTesting && isWorking) return <StatusPill tone="orange">Printing a test…</StatusPill>;
   if (printer.problem) return <StatusPill tone="red">Not printing</StatusPill>;
   if (printer.lastPrintedAt) return <StatusPill tone="sage">Working</StatusPill>;
@@ -62,8 +62,8 @@ export function KotPrintersCard({ showToast }: { showToast: ReturnType<typeof us
   return (
     <SectionCard
       title={TITLE}
-      subtitle={`${isPrintingOn ? "On: each printer prints its part of every order. If one is switched off, its part prints on the other." : "Off: no tickets print. Orders placed while this is off won't print later."}${canEdit ? "" : " Only the owner can change this."}`}
-      tools={<ToggleSwitch isOn={isPrintingOn} label="KOT printing" onText="On" offText="Off" isDisabled={!canEdit || isSaving} onChange={(next) => void run(() => switchKotPrinting(next), next ? "KOT printing is on" : "KOT printing is off")} />}
+      subtitle={`${isPrintingOn ? "On: each printer prints its part of every order. If one is switched off, its part prints on the other." : "Off: every printer is off and nothing prints (KOT, BOT or bills). Orders placed while this is off won't print later. Switch it on to choose printers again."}${canEdit ? "" : " Only the owner can change this."}`}
+      tools={<ToggleSwitch isOn={isPrintingOn} label="KOT printing" onText="On" offText="Off" isDisabled={!canEdit || isSaving} onChange={(next) => void run(() => switchKotPrinting(next), next ? "Kitchen printers are on" : "Kitchen printers are off: nothing will print")} />}
     >
       {!isHelperRunning && (
         <p className={styles["helper-warning"]} role="status">
@@ -82,17 +82,20 @@ export function KotPrintersCard({ showToast }: { showToast: ReturnType<typeof us
               <span className={styles["printer-name"]}>
                 <b>{printer.name}</b>
                 <small>{printer.ip}:{printer.port}</small>
-                {printer.isOn && printer.problem && <small className={styles["printer-problem"]}>Check it's switched on, has paper and is on the café's network, and that the IP address is right.</small>}
+                {isPrintingOn && printer.isOn && printer.problem && <small className={styles["printer-problem"]}>Check it's switched on, has paper and is on the café's network, and that the IP address is right.</small>}
               </span>
             ),
           },
           { key: "prints", header: "Prints", render: (printer) => PRINTS_LABELS[printer.prints] },
           { key: "paper", header: "Paper", render: (printer) => `${printer.paperWidth} mm` },
-          { key: "status", header: "Status", render: (printer) => <PrinterStatus printer={printer} isWorking={isHelperRunning} /> },
+          { key: "status", header: "Status", render: (printer) => <PrinterStatus printer={printer} isWorking={isHelperRunning} isPrintingOn={isPrintingOn} /> },
           { key: "last", header: "Last printed", render: (printer) => (printer.lastPrintedAt ? dayAndTime(printer.lastPrintedAt) : "Never") },
           {
+            // main switch off: every printer shows off and can't be switched; each keeps its own setting for when it's back on
             key: "on", header: "On / off", render: (printer) => (
-              <ToggleSwitch isOn={printer.isOn} label={`${printer.name} on`} isDisabled={!canEdit || isSaving} onChange={(next) => void run(() => switchPrinter(printer.id, next), `${printer.name} is ${next ? "on" : "off"}`)} />
+              <span title={isPrintingOn ? undefined : "Switch on Kitchen printers (top right) first"}>
+                <ToggleSwitch isOn={isPrintingOn && printer.isOn} label={`${printer.name} on`} isDisabled={!canEdit || isSaving || !isPrintingOn} onChange={(next) => void run(() => switchPrinter(printer.id, next), `${printer.name} is ${next ? "on" : "off"}`)} />
+              </span>
             ),
           },
           {
@@ -100,7 +103,7 @@ export function KotPrintersCard({ showToast }: { showToast: ReturnType<typeof us
               <RowActionsMenu
                 menuLabel={`${printer.name} actions`}
                 actions={[
-                  { label: "Print a test", Icon: Printer, isHidden: !printer.isOn || !isHelperRunning, onSelect: () => void run(() => testPrinter(printer.id), `A test ticket should print on ${printer.name} in a few seconds`) },
+                  { label: "Print a test", Icon: Printer, isHidden: !isPrintingOn || !printer.isOn || !isHelperRunning, onSelect: () => void run(() => testPrinter(printer.id), `A test ticket should print on ${printer.name} in a few seconds`) },
                   { label: "Edit", Icon: Pencil, onSelect: () => setPrinterBeingEdited(printer) },
                   { label: "Remove", Icon: Trash2, isDanger: true, onSelect: () => setPrinterToRemove(printer) },
                 ]}

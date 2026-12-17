@@ -10,6 +10,7 @@ import { rewardText, type LiveOrder } from "./useLiveOrders";
 import { itemsByStation, stationName, ticketName, useStationOf } from "./orderStations";
 import { peopleText } from "../tables/tablePeople";
 import styles from "./LiveOrdersPage.module.css";
+import { tableLabel } from "../tables/tableLabel";
 
 const rupees = (amount: number) => "₹" + amount.toLocaleString("en-IN");
 const placedText = (time: number) => new Date(time).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -25,7 +26,7 @@ export function LiveOrderDetailsModal({ order, isNew, isLocked, canCancel, onCan
   return (
     <AdminModal
       title={`Bill No ${order.number}`}
-      subtitle={`${ticketName(order.items)} #${order.kotNumber} · Table ${order.table}${order.peopleCount !== null ? ` · ${peopleText(order.peopleCount)}` : ""} · placed ${placedText(order.placedAt)}`}
+      subtitle={`${ticketName(order.items)} #${order.kotNumber} · ${tableLabel(order.table)}${order.peopleCount !== null ? ` · ${peopleText(order.peopleCount)}` : ""} · placed ${placedText(order.placedAt)}`}
       onClose={onClose}
       footer={
         <>

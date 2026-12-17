@@ -23,6 +23,7 @@ import { peopleText } from "../tables/tablePeople";
 import { StationTag } from "../components/StationTag";
 import { itemsByStation, stationName, ticketName, useStationOf } from "./orderStations";
 import styles from "./LiveOrdersPage.module.css";
+import { tableLabel } from "../tables/tableLabel";
 
 const REFRESH_EVERY_MS = 5_000; // asks if anything changed; the orders are loaded again only then (adminLiveChanges.ts)
 const RANGE_REFRESH_EVERY_MS = 30_000;
@@ -201,7 +202,7 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
     setIsCancelling(true);
     try {
       const { tableFreed } = await cancelOrder(order, reason);
-      showToast(`Order #${order.number} cancelled${tableFreed ? `. Table ${order.table} is free again` : ""}`);
+      showToast(`Order #${order.number} cancelled${tableFreed && order.table !== 0 ? `. Table ${order.table} is free again` : ""}`);
       setOrderToCancel(null);
       setDetailsOrderId(null);
       window.dispatchEvent(new Event(ORDERS_SEEN_EVENT));
@@ -237,14 +238,14 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
           isChanged={dateFilter.isChanged || tableChoice !== "all" || showsOnlyNew || sortKey !== "new-first"}
           onClear={() => { dateFilter.reset(); setTableChoice("all"); setShowsOnlyNew(false); setSortKey("new-first"); }}
           note={isLoadingDates ? "Loading…"
-            : <><b>{dateFilter.range.label}</b> · {pickedTable === null ? "All tables" : `Table ${pickedTable}`} · {visibleOrders.length} {visibleOrders.length === 1 ? "order" : "orders"} · <b>{rupees(visibleTotal)}</b></>}
+            : <><b>{dateFilter.range.label}</b> · {pickedTable === null ? "All tables" : tableLabel(pickedTable)} · {visibleOrders.length} {visibleOrders.length === 1 ? "order" : "orders"} · <b>{rupees(visibleTotal)}</b></>}
         >
           <DateSelect filter={dateFilter} choices={DATE_CHOICES} />
           <PillSelect
             label="Table"
             value={tableChoice}
             onChange={setTableChoice}
-            options={[{ value: "all", label: "All tables" }, ...tableOptions.map((number) => ({ value: String(number), label: `Table ${number}` }))]}
+            options={[{ value: "all", label: "All tables" }, ...tableOptions.map((number) => ({ value: String(number), label: tableLabel(number) }))]}
           />
           <PillSelect label="New or all orders" value={showsOnlyNew ? "new" : "all"} onChange={(value) => setShowsOnlyNew(value === "new")} options={[{ value: "all", label: "All orders" }, { value: "new", label: "New only" }]} />
           <SortSelect value={sortKey} onChange={setSortKey} options={SORT_OPTIONS} />
@@ -269,17 +270,17 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
               const isOpen = isTableOpen(group);
               const rowsId = `table-${group.table}-orders`;
               return (
-                <article key={group.table} className={`${styles["table-bar"]} ${isOpen ? styles["table-bar-open"] : ""}`} aria-label={`Table ${group.table}`}>
+                <article key={group.table} className={`${styles["table-bar"]} ${isOpen ? styles["table-bar-open"] : ""}`} aria-label={tableLabel(group.table)}>
                   <header className={styles["table-bar-header"]}>
                     <span className={styles["table-bar-icon"]} aria-hidden="true"><Armchair strokeWidth={1.8} /></span>
-                    <h3 className={styles["table-bar-name"]}>Table {group.table}</h3>
+                    <h3 className={styles["table-bar-name"]}>{tableLabel(group.table)}</h3>
                     <button type="button" className={styles["table-bar-count"]} aria-expanded={isOpen} aria-controls={rowsId} onClick={() => toggleTable(group)}>
                       {group.orders.length} {group.orders.length === 1 ? "Order" : "Orders"}
                       <ChevronDown aria-hidden="true" strokeWidth={2} />
                     </button>
                     {group.newCount > 0 && <span className={styles["table-bar-new"]}>{group.newCount} new</span>}
                     <span className={styles["table-bar-total"]}>{rupees(group.total)}</span>
-                    <button type="button" className={styles["table-bar-chevron"]} aria-expanded={isOpen} aria-controls={rowsId} aria-label={isOpen ? `Close table ${group.table}` : `Open table ${group.table}`} onClick={() => toggleTable(group)}>
+                    <button type="button" className={styles["table-bar-chevron"]} aria-expanded={isOpen} aria-controls={rowsId} aria-label={`${isOpen ? "Close" : "Open"} ${tableLabel(group.table).toLowerCase()}`} onClick={() => toggleTable(group)}>
                       <ChevronDown aria-hidden="true" strokeWidth={2} />
                     </button>
                   </header>

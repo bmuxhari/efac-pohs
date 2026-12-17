@@ -22,6 +22,7 @@ import type { LiveOrder } from "../live-orders/useLiveOrders";
 import { readCustomerOrders, readCustomers, type CustomerSummary, type CustomersData } from "./useCustomersData";
 import { rewardName, rewardText } from "../live-orders/useLiveOrders";
 import styles from "./CustomersPage.module.css";
+import { tableLabel } from "../tables/tableLabel";
 
 type FilterKey = "all" | "reward" | "regulars" | "new" | "away";
 const AWAY_DAYS = 30; // "Not in for 30 days"
@@ -200,7 +201,7 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
               {customerOrders.orders.map((order) => (
                 <li key={order.id}>
                   <span className={styles["customer-order-main"]}>
-                    <b>#{order.number}</b> · {dayAndTime(order.placedAt)} · Table {order.table}
+                    <b>#{order.number}</b> · {dayAndTime(order.placedAt)} · {tableLabel(order.table)}
                     <small>{order.items.map((item) => `${item.qty} × ${item.name}`).join(", ")}</small>
                   </span>
                   {(order.status as string) === "cancelled" ? (

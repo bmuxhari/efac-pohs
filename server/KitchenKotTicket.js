@@ -52,7 +52,7 @@ export function kitchenKotTicket(order, { width = kotLineWidth(80), reprint = fa
   const name = plain(order.name).trim();
 
   add(INIT, LEFT); rule("=");
-  add(TALL, BOLD_ON); pair(`Table No: ${order.table}`, name ? `Name: ${name}` : ""); add(NORMAL, BOLD_OFF);
+  add(TALL, BOLD_ON); pair(order.table === 0 ? "TAKEAWAY" : `Table No: ${order.table}`, name ? `Name: ${name}` : ""); add(NORMAL, BOLD_OFF);
   rule("=");
   add(CENTRE); text(reprint ? `${title} (REPRINT)` : title); add(LEFT);
   pair(`Date: ${date}`, `Time: ${time}`);

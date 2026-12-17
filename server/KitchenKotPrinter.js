@@ -78,6 +78,8 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
     if (settings.error) throw new Error(`can't read the settings: ${settings.error.message}`);
     const found = error ? { managed: false, on: true, printers: envPrinter ? [envPrinter] : [] }
       : { managed: true, on: settings.data?.kot_printing_on !== false, printers: data };
+    const s = settings.data || {};
+    found.cafe = { name: s.cafe_name, address: s.cafe_address, phone: s.cafe_phone, gstNumber: s.gst_number }; // the top of the bill
     const list = !found.on ? "KOT printing is switched off in the admin." : found.printers.length ? `KOT printers: ${found.printers.map((p) => `${p.name} ${p.ip}:${p.port}`).join(", ")}`
       : `No KOT printer is ${found.managed ? "switched on. Add one in the admin, Settings > Kitchen printers." : "set up. Run supabase/migrations/035_kot-printers.sql, then add one in the admin."}`;
     if (list !== listed) console.log(`[kaapi] ${list}`);
@@ -160,7 +162,7 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
      none to print: that is checked again every 5 minutes, so running it needs no restart. */
   let billsMissingAt = 0;
   const billPrinter = (printers) => printers.find((p) => p.prints === "drinks") || printers.find((p) => !p.prints || p.prints === "all") || printers[0];
-  async function printBills(db, printers) {
+  async function printBills(db, printers, cafe) {
     if (Date.now() - billsMissingAt < 5 * 60_000) return;
     const printer = billPrinter(printers);
     if (!printer?.id) return;
@@ -186,7 +188,7 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
         if (rows.error) { await db.from("bill_prints").update({ claimed_at: null }).eq("id", b.id); return trouble("", "Bill printing", "can't read the orders", rows.error); }
         const bill = billFor(rows.data);
         if (!bill) { await db.from("bill_prints").update({ printed_at: at, problem: "Its orders were cancelled: nothing to print." }).eq("id", b.id); continue; }
-        try { await sendToKotPrinter(printer.ip, printer.port, kitchenBillTicket(bill, { width: kotLineWidth(printer.paper_width) })); } catch (e) {
+        try { await sendToKotPrinter(printer.ip, printer.port, kitchenBillTicket(bill, { width: kotLineWidth(printer.paper_width), cafe })); } catch (e) {
           trouble(key, label, "isn't taking the bill", e);
           await db.from("bill_prints").update({ claimed_at: null, problem: String(e.message || e).slice(0, 200) }).eq("id", b.id);
           await note(db, printer, { problem: String(e.message || e).slice(0, 200), problem_at: at });
@@ -204,7 +206,7 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
   let checkedIn = 0;
   async function look() {
     if (!hasSupabase()) return trouble("", "KOT printing", "can't read orders", "SUPABASE_URL and SUPABASE_SECRET_KEY are missing from .env");
-    const db = getSupabase(), { managed, on, printers } = await readPrinters(db);
+    const db = getSupabase(), { managed, on, printers, cafe } = await readPrinters(db);
     if (managed && Date.now() - checkedIn > 30_000) {
       const { error } = await db.rpc("note_kot_helper");
       if (error) console.error("[kaapi] KOT printing can't check in:", error.message); else checkedIn = Date.now();
@@ -221,7 +223,7 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
     if (managed && printers.length) for (const o of waiting.filter((o) => printers.every((p) => hasAll(o, p) && printOf(o, p).printed_at))) { // printed everywhere
       await db.from("orders").update({ kot_printed_at: new Date().toISOString(), kot_reprint: false }).eq("id", o.id).eq("kot_requested_at", o.kot_requested_at);
     }
-    if (managed && on && printers.length) await printBills(db, printers).catch((e) => trouble("", "Bill printing", "failed", e));
+    if (managed && on && printers.length) await printBills(db, printers, cafe).catch((e) => trouble("", "Bill printing", "failed", e));
     for (const printer of printers) {
       const key = keyOf(printer), todo = waiting.filter((o) => { const print = printOf(o, printer); return !print || (print.printed_at && !hasAll(o, printer)); }), test = printer.test_requested_at;
       if (working.has(key) || !(todo.length || test) || (!on && !test)) continue;

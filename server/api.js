@@ -5,7 +5,7 @@ import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { keysFrom, makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
-import { MENU, findItem, isServedNow, SPECIALS_DAYS, SPECIALS_HOURS, ORDER_NEWS, isTable, MOST_PEOPLE, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, WEB_ORDERING, priceNow, priceOrder, CHARGES_ON, applyMenu, REWARDS, FIRST_ORDER, rewardRule, rewardCard, prizeSlots, prizeChoices, firstOffer, landOn } from "../menu-data.js";
+import { MENU, findItem, isServedNow, SPECIALS_DAYS, SPECIALS_HOURS, ORDER_NEWS, isTable, MOST_PEOPLE, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, WEB_ORDERING, priceNow, priceOrder, CHARGES_ON, chargesOn, applyMenu, REWARDS, FIRST_ORDER, rewardRule, rewardCard, prizeSlots, prizeChoices, firstOffer, landOn } from "../menu-data.js";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
@@ -331,16 +331,18 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     // their rewards changed a moment ago (another order, or the month ended): work the bill out again as they are now
     if (/reward_changed|spin_first/.test(answer.error?.message || "")) answer = await save();
     if (/reward_changed|spin_first/.test(answer.error?.message || "")) throw new Fail(409, "Your rewards just changed. Please check your order and place it again.", "reward_changed");
-    // not enough stock left (018_product-stock.sql): nothing was saved; the next menu read shows the new stock
-    if (answer.error?.message === "out_of_stock") {
-      menuReadAt = 0;
-      let short = {}; try { short = JSON.parse(answer.error.details || "{}"); } catch {}
-      const name = short.name || "Something in your order";
-      throw new Fail(409, short.left > 0
-        ? `Sorry, only ${short.left} ${name} left. Please lower the quantity and place the order again.`
-        : `Sorry, ${name} just went out of stock. Please remove it and place the order again.`);
-    }
+    stockFail(answer);
     return must(answer, "place order");
+  }
+  // not enough stock left (018_product-stock.sql): nothing was saved; the next menu read shows the new stock
+  function stockFail(answer) {
+    if (answer.error?.message !== "out_of_stock") return;
+    menuReadAt = 0;
+    let short = {}; try { short = JSON.parse(answer.error.details || "{}"); } catch {}
+    const name = short.name || "Something in your order";
+    throw new Fail(409, short.left > 0
+      ? `Sorry, only ${short.left} ${name} left. Please lower the quantity and place the order again.`
+      : `Sorry, ${name} just went out of stock. Please remove it and place the order again.`);
   }
 
   /* Website ordering off (admin > Settings, 027_qr-ordering.sql): an order needs the code from its table's QR sticker */
@@ -396,6 +398,16 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     if (error || !data?.user) throw new Fail(401, "Please log in again.");
     const me = must(await db().from("staff_members").select("role, is_active").eq("user_id", data.user.id).maybeSingle(), "read staff");
     if (me?.role !== "owner" || !me.is_active) throw new Fail(403, "Only the owner can do this.");
+    return data.user;
+  }
+  /* the same, for walk-in orders: an active owner, manager or cashier (not the kitchen) */
+  async function needOrderTaker(req) {
+    const token = /^Bearer (\S+)$/.exec(req.headers.authorization || "")?.[1];
+    if (!token) throw new Fail(401, "Please log in again.");
+    const { data, error } = await db().auth.getUser(token);
+    if (error || !data?.user) throw new Fail(401, "Please log in again.");
+    const me = must(await db().from("staff_members").select("role, is_active").eq("user_id", data.user.id).maybeSingle(), "read staff");
+    if (!me?.is_active || !["owner", "manager", "cashier"].includes(me.role)) throw new Fail(403, "Only the owner, a manager or a cashier can take orders.");
     return data.user;
   }
   // every Supabase login, by id (a café has a handful, so one page of 1000 is plenty)
@@ -546,6 +558,45 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     },
 
     "GET /api/menu": async () => ({ menu: await freshMenu() }),
+
+    /* A walk-in order, placed by staff in the admin (Tables > New order, 046_walk-in-orders.sql) for guests who don't scan
+       the QR. Priced from the menu like a QR order, with money off only if staff give it (discountPercent). No customer
+       account, so no stars or rewards. table: a free table, or 0 for takeaway; addToTable: more items for a table in use. */
+    "POST /api/staff-order": async (req, body) => {
+      const staff = await needOrderTaker(req);
+      limit("staff-order" + staff.id, 120, 60 * MIN, "Too many orders. Please wait a while.");
+      await freshMenu();
+      const isTakeaway = body.takeaway === true, table = isTakeaway ? 0 : Number(body.table), addToTable = !isTakeaway && body.addToTable === true;
+      if (!isTakeaway && !isTable(table)) throw new Fail(400, "Pick a table, or choose Takeaway.");
+      const name = String(body.name || "").trim().slice(0, 40);
+      if (name.length < 2) throw new Fail(400, "Enter the guest's name.");
+      const phone = String(body.phone || "").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
+      if (phone && !/^[6-9]\d{9}$/.test(phone)) throw new Fail(400, "Enter a 10-digit mobile number, or leave it empty.");
+      const people = body.people == null || body.people === "" ? null : Number(body.people);
+      if (people !== null && !(Number.isInteger(people) && people >= 1 && people <= MOST_PEOPLE)) throw new Fail(400, `People: 1 to ${MOST_PEOPLE}.`);
+      if (!isTakeaway && people === null) throw new Fail(400, "Enter how many people are at the table.");
+      const percent = Number(body.discountPercent || 0);
+      if (!(Number.isInteger(percent) && percent >= 0 && percent <= 100)) throw new Fail(400, "Discount: a whole number from 0 to 100.");
+      const items = readItems(body);
+      const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0), discount = Math.round(subtotal * percent / 100);
+      const charges = CHARGES_ON ? chargesOn(subtotal - discount) : { serviceCharge: 0, cgst: 0, sgst: 0 };
+      const answer = await db().rpc("place_staff_order", {
+        p_staff_id: staff.id, p_table_number: table, p_add_to_table: addToTable, p_customer_name: name, p_phone: phone || null,
+        p_people_count: people, p_items: items, p_request_key: String(body.key || "").slice(0, 60) || null,
+        p_subtotal: subtotal, p_discount: discount, p_discount_percent: percent,
+        p_service_charge: charges.serviceCharge, p_cgst: charges.cgst, p_sgst: charges.sgst,
+      });
+      if (answer.error?.code === "PGRST202") throw new Fail(503, "Walk-in orders need supabase/migrations/046_walk-in-orders.sql. Run it in the Supabase SQL Editor, then try again.");
+      if (answer.error?.message === "table_in_use") throw new Fail(409, `Table ${table} has guests now. Pick another table.`, "table_in_use");
+      if (answer.error?.message === "not_allowed") throw new Fail(403, "Only the owner, a manager or a cashier can take orders.");
+      if (answer.error?.message === "bad_order") throw new Fail(400, "Something in this order isn't right. Please check it and try again.");
+      stockFail(answer);
+      const orderId = must(answer, "place walk-in order");
+      if (items.some((i) => findItem(i.id.split("~").pop())?.stockLeft !== undefined)) menuReadAt = 0; // stock went down
+      kot.nudge(); // the KOT and BOT print straight away
+      const order = await findOrder((q) => q.eq("id", orderId), "read order");
+      return { order: { id: order.id, number: order.running_bill_number ?? order.bill_number ?? order.order_number, kotNumber: order.bill_number ?? order.order_number, table: order.table_number, total: order.total } };
+    },
 
     /* the tables other customers are sitting at: the menu page warns before this customer tries to order at one */
     "GET /api/tables-in-use": async (req) => {

@@ -6,6 +6,7 @@ import { readOrders, type LiveOrder } from "../live-orders/useLiveOrders";
 import { peopleAtTable } from "./tablePeople";
 import { setTableQrKeys } from "./tableQrCodes";
 import { DEFAULT_STICKER_NOTE } from "./tableStickerNote";
+import { TAKEAWAY } from "./tableLabel";
 
 export type TablesData = {
   orders: LiveOrder[];                      // today's orders, oldest first
@@ -27,19 +28,22 @@ export const tableNumbersInUse = ({ tableCount, removedTables }: Pick<TablesData
    Orders have no served step any more, so a table is in use from its first order until everyone there has paid
    (Supabase clears it then) or staff clear it. */
 export function summariseTables(data: Pick<TablesData, "orders" | "clearedAt" | "tableCount" | "removedTables">): TableSummary[] {
-  const { orders, clearedAt } = data;
-  return tableNumbersInUse(data).map((number) => {
-    const tableOrders = orders.filter((order) => order.table === number && order.placedAt > (clearedAt[number] ?? 0));
-    const state: TableState = tableOrders.length === 0 ? "free" : "in-use";
-    return {
-      number, state, orders: tableOrders,
-      guests: [...new Set(tableOrders.map((order) => order.customerName))].join(", "),
-      people: peopleAtTable(tableOrders),
-      total: tableOrders.reduce((sum, order) => sum + order.total, 0),
-      seatedAt: tableOrders[0]?.placedAt ?? null,
-    };
-  });
+  return tableNumbersInUse(data).map((number) => summariseTable(number, data));
 }
+function summariseTable(number: number, { orders, clearedAt }: Pick<TablesData, "orders" | "clearedAt">): TableSummary {
+  const tableOrders = orders.filter((order) => order.table === number && order.placedAt > (clearedAt[number] ?? 0));
+  const state: TableState = tableOrders.length === 0 ? "free" : "in-use";
+  return {
+    number, state, orders: tableOrders,
+    guests: [...new Set(tableOrders.map((order) => order.customerName))].join(", "),
+    people: peopleAtTable(tableOrders),
+    total: tableOrders.reduce((sum, order) => sum + order.total, 0),
+    seatedAt: tableOrders[0]?.placedAt ?? null,
+  };
+}
+/* Walk-in takeaways waiting to be paid (table 0, 046_walk-in-orders.sql): "in use" while any is open. Paying the last one,
+   or clearing it, empties it again, like a table. */
+export const summariseTakeaway = (data: Pick<TablesData, "orders" | "clearedAt">) => summariseTable(TAKEAWAY, data);
 
 type ClearingRow ={ table_number: number; cleared_at: string };
 

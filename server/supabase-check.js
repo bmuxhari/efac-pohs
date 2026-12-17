@@ -64,6 +64,11 @@ const { error: billPrintsError } = await supabase.from("bill_prints").select("id
 if (!billPrintsError) console.log("  ✓ Final bill on the BOT printer: ready");
 else fail(`Printing the final bill on the BOT printer isn't set up yet (${billPrintsError.message}). Run supabase/migrations/045_bill-prints.sql in the Supabase SQL Editor.`);
 
+// Walk-in orders placed by staff, dine-in or takeaway (046_walk-in-orders.sql). The function itself only the server can see.
+const { error: walkInError } = await supabase.from("orders").select("walk_in, placed_by_name, walk_in_phone").limit(1);
+if (!walkInError) console.log("  ✓ Walk-in orders (Tables > New order): ready");
+else fail(`Walk-in orders aren't set up yet (${walkInError.message}). Run supabase/migrations/046_walk-in-orders.sql in the Supabase SQL Editor.`);
+
 // The rewards (040_rewards.sql): Reward 249, 499, 999, 1999 and the first-order offer, with what they can give
 // (prizes read on their own: from 042 the two tables are linked twice, so one can't be read inside the other)
 const { data: rewardRules, error: rewardsError } = await supabase.from("reward_rules").select("*").order("sort_order");

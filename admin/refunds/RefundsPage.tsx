@@ -27,6 +27,7 @@ import {
   type Complaint, type ComplaintReason, type ComplaintStatus,
 } from "./useRefundsData";
 import styles from "./RefundsPage.module.css";
+import { tableLabel } from "../tables/tableLabel";
 
 type FilterKey = "all" | ComplaintStatus;
 const DATE_CHOICES: DateChoice[] = ["all", "today", "yesterday", "last-7-days", "last-30-days", "one-date", "between"];
@@ -174,7 +175,7 @@ function RefundsBoard({ complaints, reload, searchText }: { complaints: Complain
                 </span>
               ),
             },
-            { key: "order", header: "Order", render: (complaint) => <span className={styles["order-cell"]}>#{complaint.order.number} · Table {complaint.order.table}<small>{dayAndTime(complaint.createdAt)}</small></span> },
+            { key: "order", header: "Order", render: (complaint) => <span className={styles["order-cell"]}>#{complaint.order.number} · {tableLabel(complaint.order.table)}<small>{dayAndTime(complaint.createdAt)}</small></span> },
             { key: "customer", header: "Customer", render: (complaint) => <CustomerName name={complaint.order.customerName} isInactive={complaint.order.isInactiveCustomer} /> },
             {
               key: "amount", header: "Money back", render: (complaint) => (
@@ -298,7 +299,7 @@ function NewComplaintModal({ complaints, isSaving, onSave, onClose }: {
       <ModalSection number={1} title="Which order">
         <FormField
           label="Bill number" htmlFor="new-complaint-order" error={errors.order}
-          hint={isLooking ? "Looking it up…" : order ? `${order.customerName} · Table ${order.table} · ${rupees(order.total)} · ${dayAndTime(order.placedAt)}` : "The Bill No on the bill, in Payments and on Live orders, not the KOT number."}
+          hint={isLooking ? "Looking it up…" : order ? `${order.customerName} · ${tableLabel(order.table)} · ${rupees(order.total)} · ${dayAndTime(order.placedAt)}` : "The Bill No on the bill, in Payments and on Live orders, not the KOT number."}
         >
           <input id="new-complaint-order" className={formInputClass} inputMode="numeric" value={orderNumberText} onChange={(event) => void lookUp(event.target.value.replace(/[^\d]/g, ""))} aria-invalid={Boolean(errors.order)} autoComplete="off" />
         </FormField>
