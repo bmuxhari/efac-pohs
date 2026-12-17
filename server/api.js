@@ -277,7 +277,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     });
   }
   /* the customer's choices in the cart for a reward: the free item picked, and money off or a spin on the first order */
-  const readChoice = (body) => ({ pick: typeof body.reward?.pick === "string" ? body.reward.pick.slice(0, 80) : undefined, first: ["percent", "spin"].includes(body.reward?.first) ? body.reward.first : undefined });
+  const readChoice = (body) => ({ pick: typeof body.reward?.pick === "string" ? body.reward.pick.slice(0, 80) : undefined, first: ["percent", "spin"].includes(body.reward?.first) ? body.reward.first : undefined, skip: typeof body.reward?.skip === "string" ? body.reward.skip.slice(0, 20) : undefined });
 
   async function sendWhatsApp(phone, code) {
     const r = await fetch(`https://graph.facebook.com/${env.WHATSAPP_API_VERSION || "v23.0"}/${env.WHATSAPP_PHONE_ID}/messages`, {

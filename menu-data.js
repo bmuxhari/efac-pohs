@@ -423,7 +423,9 @@ export function chargesOn(food) {
   return { serviceCharge, cgst: part(food + serviceCharge, CHARGES.cgst), sgst: part(food + serviceCharge, CHARGES.sgst) };
 }
 /* What an order costs. items: [{ id, name, price, qty }]; user: the customer (user.loyalty, see rewardCard; loyalty.firstOrder:
-   the first-order offer is theirs). choice: { pick: the item chosen for a "pick" prize, first: "percent" or "spin" }.
+   the first-order offer is theirs). choice: { pick: the item chosen for a "pick" prize, first: "percent" or "spin",
+   skip: a ready reward the customer keeps for later ("Not now"; not once its toss or spin is won) }.
+   skipped: that reward, kept for later: the order earns no star for it and gets the normal offers.
    reward: the reward this order uses, { rule, name, prize, item: the free item or null, off: what it is worth }, and freeLine
    the free item to add to the order at ₹0. needs: what the customer still has to do before ordering: "spin" (the toss or spin
    of needsRule), "pick" (choose the free item), "first" (money off or a spin), or "".
@@ -432,11 +434,15 @@ export function priceOrder(items, user = {}, now = Date.now(), choice = {}) {
   const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
   const rule = rewardFor(subtotal), card = rule ? rewardCard(user, rule.id, now) : NO_CARD, first = firstOffer();
   const money = (r) => ({ kind: "percent", label: `${r.percentOff}% off`, percent: r.percentOff });
-  let use = null, prize = null, needs = "";
+  let use = null, prize = null, needs = "", skipped = null;
   if (rule && card.ready) {
-    use = rule;
-    if (rule.spinMin != null && subtotal < rule.spinMin) prize = money(rule); // Reward 1999 under ₹3,999: 10% off
-    else if (card.prize) prize = card.prize; else needs = "spin";
+    if (card.prize) { use = rule; prize = card.prize; }                 // won already: it goes on this order, it can't be put off
+    else if (choice.skip === rule.id) skipped = rule;                    // "Not now": the reward waits for a later order
+    else {
+      use = rule;
+      if (rule.spinMin != null && subtotal < rule.spinMin) prize = money(rule); // Reward 1999 under ₹3,999: 10% off
+      else needs = "spin";
+    }
   } else if (first && user?.loyalty?.firstOrder && subtotal >= first.min) {
     use = first;
     const saved = rewardCard(user, FIRST_ORDER, now).prize; // spun already: that's the choice
@@ -456,7 +462,7 @@ export function priceOrder(items, user = {}, now = Date.now(), choice = {}) {
   const reward = use && !needs ? { rule: use.id, name: use.name, prize, item: item && { id: item.id, name: item.name, price: value }, off: item ? value : discount } : null;
   const freeLine = reward?.item ? { id: item.id, name: `${item.name} (FREE)`, price: 0, qty: 1, img: item.img, free: true } : null;
   const food = subtotal - discount, charges = chargesOn(food);
-  return { subtotal, reward, freeLine, needs, needsRule: needs ? use.id : null, prize: needs === "pick" ? prize : null, starRule: rule && !card.ready ? rule.id : null,
+  return { subtotal, reward, freeLine, needs, needsRule: needs ? use.id : null, prize: needs === "pick" ? prize : null, starRule: rule && !card.ready ? rule.id : null, skipped: skipped?.id || null,
     usedReward: Boolean(reward), percent, discount, ...charges, total: food + charges.serviceCharge + charges.cgst + charges.sgst,
     freeDrink: null, drinkOff: 0, freeDessert: null, dessertOff: 0, starOff: false, spin: false }; // the old free treats and wheel: never now
 }

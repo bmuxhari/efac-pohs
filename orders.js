@@ -11,7 +11,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const rs = (n) => "₹" + Number(n).toLocaleString("en-IN");
 /* a photo uploaded in the admin is a full https link (Supabase Storage); the others are files under public/images */
 const app = $("#app");
-/* the customer's choices in the cart for a reward: { pick: the free item picked, first: "percent" or "spin" on the first order } */
+/* the customer's choices in the cart for a reward: { pick: the free item picked, first: "percent" or "spin" on the first order,
+   skip: a ready reward kept for later ("Not now") } */
 const readChoice = () => { try { return JSON.parse(sessionStorage.getItem("kaapi-reward")) || {}; } catch { return {}; } };
 const saveChoice = () => { try { sessionStorage.setItem("kaapi-reward", JSON.stringify(state.choice)); } catch {} };
 const state = { user: null, table: 0, people: 0, view: "", login: null, draft: null, order: null, orders: [], history: [], choice: readChoice(), cart: getCart(), next: "", fromCart: false, cat: "", dish: "", inUse: [] }; // cat, dish: the part of the menu, or the dish, to open it at; inUse: tables other customers are at
@@ -425,7 +426,7 @@ const views = {
         <div class="pts__top"><span class="pts__icon">${iconOf(r)}</span><div><h3>${esc(r.name)}</h3><p>Orders of ${rangeText(r)}</p></div><span class="pts__count">${c.ready ? "Ready" : `${c.stars} of ${n}`}</span></div>
         <div class="pts__bar" style="grid-template-columns:repeat(${n},1fr)" role="img" aria-label="${c.ready ? "Reward ready" : `${c.stars} of ${n} stars`}">${Array.from({ length: n }, (_, i) => `<i class="${i < have ? "on" : ""}" style="--i:${i}"></i>`).join("")}</div>
         <p class="pts__say">${c.startedAt ? `Started <b>${dmy(c.startedAt)}</b> · valid till <b>${dmy(lastDay(c.endsAt))}</b>` : `Your next order of ${rangeText(r)} starts your month.`}</p>
-        ${c.ready ? `<p class="pts__say"><b>${c.prize ? `You won ${esc(prizeName(c.prize))}` : `A ${playName(r)} is waiting`}</b> for your next order of ${rangeText(r)}${r.spinMin != null ? ` (${r.percentOff}% off below ${rs(r.spinMin)})` : ""}.</p>` : ""}
+        ${c.ready ? `<p class="pts__say"><b>${c.prize ? `You won ${esc(prizeName(c.prize))}` : `A ${playName(r)} is waiting`}</b> for your next order of ${rangeText(r)}${!c.prize && r.spinMin != null ? ` (${r.percentOff}% off below ${rs(r.spinMin)})` : ""}. Use it by <b>${dmy(lastDay(c.endsAt))}</b>.</p>` : ""}
         ${thisMonth.length ? `<ul class="pts__list" aria-label="${esc(r.name)} orders this month">${thisMonth.map((h) => `<li><span>${dayMonth(h.placedAt)} · Bill ${h.number} · ${rs(h.subtotal)}</span><b>${STAR}+1</b></li>`).join("")}</ul>` : ""}
         ${ended.length ? `<details class="pts__old"><summary>Ended months</summary><ul>${ended.join("")}</ul></details>` : ""}
       </article>`;
@@ -566,34 +567,50 @@ function earnLine(t) {
   if (rule) return `You'll earn a ${esc(rule.name)} star (${Math.min(cardOf(rule).stars + 1, rule.starsNeeded)} of ${rule.starsNeeded})`;
   const used = rewardRule(t.reward?.rule || t.needsRule);
   if (used) return `This order uses your ${esc(used.name)}, so it earns no star`;
+  const kept = rewardRule(t.skipped);
+  if (kept) return `Your ${esc(kept.name)} is waiting, so this order earns no star`;
   const lowest = starRewards()[0];
   return lowest && t.subtotal < lowest.min ? `${rs(lowest.min - t.subtotal)} more for a ${esc(lowest.name)} star` : "";
 }
 /* the reward in the cart: what to do before ordering (choose, toss or spin, pick), what this order gets, and what's waiting */
 function rewardBox(t) {
   if (!state.user?.loyalty) return "";
+  const others = readyElsewhere(t);
   const first = firstOffer(), box = (cls, title, note, end = "") => `<div class="rwd${cls}"><span class="rwd__icon">${GIFT}</span><div class="rwd__txt"><b>${title}</b><small>${note}</small></div>${end}</div>`;
   const choices = (list) => `<div class="rwd__choices">${list}</div>`;
   if (t.needs === "first") return box("", `First order of ${rs(first.min)} or more`, "Choose one. This order earns a star too.",
     choices(`<button class="rwd__choice" data-act="rewardFirst" data-first="percent">${first.percentOff}% off the bill</button><button class="rwd__choice" data-act="rewardFirst" data-first="spin">A spin for a free treat</button>`));
   if (t.needs === "spin") {
     const r = rewardRule(t.needsRule), toss = playName(r) === "coin toss";
-    return box(" rwd--go", r.id === FIRST_ORDER ? "Your first order spin" : `${esc(r.name)} is ready`, `${toss ? "Toss the coin" : "Spin the wheel"} to win a free treat for this order.`,
-      `<button class="btn btn--orange btn--sm rwd__go" data-act="rewardPlay" data-rule="${r.id}">${toss ? "Toss now" : "Spin now"}</button>`);
+    const first = r.id === FIRST_ORDER;
+    return box(" rwd--go", first ? "Your first order spin" : `${esc(r.name)} is ready`, `${toss ? "Toss the coin" : "Spin the wheel"} to win a free treat for this order.${first ? "" : " Or keep it for a later order."}`,
+      `<div class="rwd__btns"><button class="btn btn--orange btn--sm rwd__go" data-act="rewardPlay" data-rule="${r.id}">${toss ? "Toss now" : "Spin now"}</button>${first ? "" : `<button class="rwd__change" data-act="rewardSkip" data-rule="${r.id}">Not now</button>`}</div>`) + others;
   }
   if (t.needs === "pick") return box("", `You won ${esc(t.prize.label)}`, "Pick the one you'd like. It's added free.",
-    choices(prizeChoices(t.prize).map((m) => `<button class="rwd__choice" data-act="rewardPick" data-id="${m.id}">${esc(m.name)}</button>`).join("")));
+    choices(prizeChoices(t.prize).map((m) => `<button class="rwd__choice" data-act="rewardPick" data-id="${m.id}">${esc(m.name)}</button>`).join(""))) + others;
   if (t.reward) {
-    const r = rewardRule(t.reward.rule), more = r?.spinMin != null && t.subtotal < r.spinMin;
-    const change = t.reward.prize.kind === "pick" ? `<button class="rwd__change" data-act="rewardRepick">Change</button>` : t.reward.rule === FIRST_ORDER && t.reward.prize.id == null ? `<button class="rwd__change" data-act="rewardFirst" data-first="">Change</button>` : "";
+    const r = rewardRule(t.reward.rule), won = t.reward.prize.id != null, more = !won && r?.spinMin != null && t.subtotal < r.spinMin;
+    const change = t.reward.prize.kind === "pick" ? `<button class="rwd__change" data-act="rewardRepick">Change</button>`
+      : t.reward.rule === FIRST_ORDER && !won ? `<button class="rwd__change" data-act="rewardFirst" data-first="">Change</button>`
+      : more ? `<button class="rwd__change" data-act="rewardSkip" data-rule="${r.id}">Not now</button>` : "";
     return box(" rwd--done", `${esc(t.reward.rule === FIRST_ORDER ? "First order" : t.reward.name)}: ${esc(t.reward.item ? `${t.reward.item.name} free` : `${t.percent}% off`)}`,
-      more ? `Add ${rs(r.spinMin - t.subtotal)} more for a spin instead.` : `${t.reward.item ? "Added to this order" : "Taken off this bill"}. Bill offers don't apply with a reward.`, change);
+      more ? `Add ${rs(r.spinMin - t.subtotal)} more for a spin instead, or keep it for later.` : `${t.reward.item ? "Added to this order" : "Taken off this bill"}${won && t.reward.rule !== FIRST_ORDER ? ", as you won it" : ""}. Bill offers don't apply with a reward.`, change) + others;
   }
-  const notes = starRewards().filter((r) => cardOf(r).ready).map((r) => t.subtotal < r.min
-    ? `${esc(r.name)} is ready. Add ${rs(r.min - t.subtotal)} more to unlock your ${r.spinMin != null ? "reward" : playName(r)}.`
-    : `${esc(r.name)} is ready for orders of ${rangeText(r)}.`);
-  if (first && state.user.loyalty.firstOrder && t.subtotal < first.min) notes.push(`First order: add ${rs(first.min - t.subtotal)} more for ${first.percentOff}% off or a spin.`);
-  return notes.map((n) => `<p class="rwd-note">${GIFT}<span>${n}</span></p>`).join("");
+  const kept = rewardRule(t.skipped);
+  if (kept) return box(" rwd--kept", `${esc(kept.name)} kept for later`, `It waits for your next order of ${rangeText(kept)}, till ${dmy(lastDay(cardOf(kept).endsAt))}. Normal bill offers apply to this order.`,
+    `<button class="rwd__change" data-act="rewardUnskip">Use it now</button>`) + others;
+  if (first && state.user.loyalty.firstOrder && t.subtotal < first.min) return others + `<p class="rwd-note">${GIFT}<span>First order: add ${rs(first.min - t.subtotal)} more for ${first.percentOff}% off or a spin.</span></p>`;
+  return others;
+}
+/* the rewards that are ready but not for an order this size: "Oops" above their range, "add more" below it */
+function readyElsewhere(t) {
+  const here = rewardFor(t.subtotal)?.id, earns = rewardRule(t.starRule);
+  return starRewards().filter((r) => r.id !== here && cardOf(r).ready).map((r) => {
+    const c = cardOf(r), what = c.prize ? `${prizeName(c.prize)} (won)` : r.spinMin != null && t.subtotal < r.spinMin ? "reward" : playName(r);
+    const say = t.subtotal < r.min ? `Add ${rs(r.min - t.subtotal)} more to use your ${esc(r.name)} ${esc(what)}.`
+      : `Oops! Your ${esc(r.name)} ${esc(what)} is only for orders of ${rangeText(r)}.${earns ? ` This order earns a ${esc(earns.name)} star instead.` : ""}`;
+    return `<p class="rwd-note${t.subtotal < r.min ? "" : " rwd-note--oops"}">${GIFT}<span>${say}</span></p>`;
+  }).join("");
 }
 /* true, and the reward is pointed out, while it still needs the customer before the order can go */
 function needsReward() {
@@ -1003,6 +1020,8 @@ const actions = {
   rewardFirst: (b) => { state.choice.first = b.dataset.first || undefined; saveChoice(); if (b.dataset.first === "spin") openPlay(FIRST_ORDER); else showRewards(); },
   rewardPick: (b) => { state.choice.pick = b.dataset.id; saveChoice(); if (playing) closePlay(); else showRewards(); toast(`${findItem(b.dataset.id)?.name || "Your pick"} added to your order, free`); },
   rewardRepick: () => { state.choice.pick = undefined; saveChoice(); showRewards(); },
+  rewardSkip: (b) => { state.choice.skip = b.dataset.rule; saveChoice(); showRewards(); toast(`${rewardRule(b.dataset.rule)?.name || "Your reward"} is kept for a later order.`); },
+  rewardUnskip: () => { state.choice.skip = undefined; saveChoice(); showRewards(); },
   google: () => window.open(GOOGLE_REVIEW_URL, "_blank", "noopener"),
   again: () => { state.table ||= state.order.table; go("menu"); },
   reorder: () => {

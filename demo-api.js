@@ -69,7 +69,7 @@ export function demoApi(path, body, headers) {
       const items = readItems(), now = Date.now();
       const bill = priceOrder(items, { loyalty: loyalty() }, now, body.reward || {});
       if (bill.needs) fail(409, bill.needs === "pick" ? "Please choose your free item in your cart first." : bill.needs === "first" ? "Please choose money off or a spin for your first order." : "Please toss or spin for your reward in your cart first.");
-      const { reward, freeLine, needs, needsRule, prize, ...prices } = bill;
+      const { reward, freeLine, needs, needsRule, prize, skipped, ...prices } = bill;
       const o = { id: crypto.getRandomValues(new Uint32Array(2)).join("-"), number: Math.max(0, ...db.orders.map((x) => x.number)) + 1, kotNumber: db.orders.filter((x) => dayOf(x.placedAt) === dayOf(now)).length + 1, phone: u.phone, name: u.name, table, people: Number(body.people) || null,
         items: freeLine ? [...items, { id: freeLine.id, name: freeLine.name, price: 0, qty: 1 }] : items, ...prices, status: "placed", createdAt: now, placedAt: now,
         reward: reward && { rule: reward.rule, label: reward.prize.label, kind: reward.prize.kind, percent: reward.prize.percent ?? null, item: reward.item, off: reward.off }, starRule: null, rewardReady: false };
@@ -78,6 +78,7 @@ export function demoApi(path, body, headers) {
       if (rule) {
         const card = { ...rewardCard({ loyalty: { cards } }, rule.id, now) };
         if (reward && reward.rule === rule.id) { o.rewardStart = card.startedAt; cards[rule.id] = { stars: 0, ready: false, startedAt: null, endsAt: null, prize: null }; }
+        else if (card.ready) cards[rule.id] = card; // kept for later ("Not now"): no star
         else {
           if (!card.startedAt) { card.startedAt = now; card.endsAt = rewardEnds(now, rule.validMonths); }
           card.stars++; o.starRule = rule.id; o.windowStart = card.startedAt;
