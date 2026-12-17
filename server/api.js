@@ -5,7 +5,7 @@ import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { keysFrom, makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
-import { MENU, findItem, isServedNow, SPECIALS_DAYS, SPECIALS_HOURS, ORDER_NEWS, isTable, MOST_PEOPLE, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, WEB_ORDERING, priceNow, priceOrder, CHARGES_ON, applyMenu, REWARDS, FIRST_ORDER, rewardRule, rewardCard, prizeSlots, prizeChoices, firstOffer } from "../menu-data.js";
+import { MENU, findItem, isServedNow, SPECIALS_DAYS, SPECIALS_HOURS, ORDER_NEWS, isTable, MOST_PEOPLE, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, WEB_ORDERING, priceNow, priceOrder, CHARGES_ON, applyMenu, REWARDS, FIRST_ORDER, rewardRule, rewardCard, prizeSlots, prizeChoices, firstOffer, landOn } from "../menu-data.js";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
@@ -323,7 +323,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
         ...(CHARGES_ON ? { p_service_charge: bill.serviceCharge, p_cgst: bill.cgst, p_sgst: bill.sgst } : {}), // 033_gst-and-daily-bills.sql
         p_drink_min_order: DRINK_MIN_ORDER, p_star_min_order: STAR_MIN_ORDER, p_stars_needed: STARS_NEEDED, p_month: monthNow(),
         ...(withPeople ? { p_people_count: people } : {}),
-        ...(rewardsOn ? { p_reward: bill.reward && { rule: bill.reward.rule, prize: { ...bill.reward.prize, item: bill.reward.item }, off: bill.reward.off } } : {}),
+        ...(rewardsOn ? { p_reward: bill.reward && { rule: bill.reward.rule, prize: { ...bill.reward.prize, item: bill.reward.item, ...(bill.reward.item && bill.percent ? { percent: bill.percent } : {}) }, off: bill.reward.off } } : {}),
       });
     };
     let answer = await save();
@@ -687,7 +687,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       }
       const slots = prizeSlots(rule);
       if (!slots.length) throw new Fail(503, `${rule.name} has nothing in stock to win right now. Please ask our staff.`);
-      const won = slots[randomInt(slots.length)];
+      const won = landOn(rule, slots, randomInt(slots.length)); // "Always win" in the admin, or random
       const prize = { id: won.id, kind: won.kind, label: won.label, itemIds: won.itemIds, categoryId: won.categoryId ?? null, ...(won.kind === "percent" ? { percent: won.percent } : {}) };
       if (ruleId === FIRST_ORDER) must(await db().from("customer_rewards").upsert({ customer_id: u.id, rule_id: FIRST_ORDER }, { onConflict: "customer_id,rule_id", ignoreDuplicates: true }), "save spin");
       let save = db().from("customer_rewards").update({ prize, updated_at: new Date().toISOString() }).eq("customer_id", u.id).eq("rule_id", ruleId);

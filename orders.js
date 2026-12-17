@@ -55,7 +55,9 @@ const prizesText = (r) => orList(r.prizes.map(prizeName));
 /* a toss needs exactly two things to win; with more in stock it's a spin */
 const playName = (r) => (r.play === "toss" && prizeSlots(r).length === 2 ? "coin toss" : "spin");
 /* what a reward gives, in a few words */
-const rewardWhat = (r) => (r.spinMin != null ? `${r.percentOff}% off, or a spin on ${rs(r.spinMin)} and above` : `${r.play === "toss" ? "Toss" : "Spin"}: ${prizesText(r)}`);
+const rewardWhat = (r) => (r.spinMin != null ? `${r.percentOff}% off, or ${r.spinPercentOff ? `${r.spinPercentOff}% off + ` : ""}a spin from ${rs(r.spinMin)}` : `${r.play === "toss" ? "Toss" : "Spin"}: ${prizesText(r)}`);
+/* what a won reward gives together: "Classic Matcha free + 50% off" */
+const withBonus = (r, what) => (r?.spinPercentOff ? `${what} + ${r.spinPercentOff}% off` : what);
 const cardOf = (r) => rewardCard(state.user, r.id);
 /* the tables page: each reward's stars */
 function starCard() {
@@ -64,7 +66,7 @@ function starCard() {
   return `<section class="stars"><div class="stars__intro"><h2>Loyalty points</h2><p>Each reward's stars last a month from its first star.</p></div>
     ${rules.map((r) => { const c = cardOf(r), have = c.ready ? r.starsNeeded : c.stars, left = r.starsNeeded - c.stars; return `<div class="reward reward--${kindOf(r)}${c.ready ? " reward--ready" : ""}">
       <div class="reward__text"><b>${c.ready ? `${esc(r.name)} is ready` : `${left} more ${left === 1 ? "order" : "orders"} to ${esc(r.name)}`}</b><small>${c.ready ? `Your next order of ${rangeText(r)} gets a ${playName(r)}. Use it by ${dmy(lastDay(c.endsAt))}.` : `Each order of ${rangeText(r)} counts${c.startedAt ? `, till ${dmy(lastDay(c.endsAt))}` : ""}.`}</small></div>
-      <ul class="reward__picks" aria-label="What you can win">${[...(r.spinMin != null ? [`${r.percentOff}% off`] : []), ...r.prizes.map(prizeName)].map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
+      <ul class="reward__picks" aria-label="What you can win">${[...(r.spinMin != null ? [`${r.percentOff}% off`] : []), ...(r.spinPercentOff ? [`${r.spinPercentOff}% off from ${rs(r.spinMin ?? r.min)}`] : []), ...r.prizes.map(prizeName)].map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
       <div class="stars__row" style="--n:${have}" role="img" aria-label="${have} of ${r.starsNeeded} stars">${Array.from({ length: r.starsNeeded }, (_, i) => `<span class="${i < have ? "on" : i === have ? "next" : ""}" style="--i:${i}">${iconOf(r)}</span>`).join("")}</div></div>`; }).join("")}
   </section>`;
 }
@@ -192,10 +194,12 @@ function needsPeople() {
   toast("Please tell us how many people are at your table.");
   return true;
 }
-/* the bill for a placed order, laid out like a printed till receipt; add-ons sit under their dish */
+/* the bill for a placed order, laid out like a printed till receipt; add-ons sit under their dish.
+   One bill for the whole order: the customer never sees how it is split between the bar and the kitchen.
+   still: a past order's bill, opened from the profile, which doesn't print out again */
 let printed = "";
-const kotOf = (o) => o.kotNumber ?? o.number; // the kitchen's number, from 1 each day; o.number is the bill number, which never starts again
-function billSlip(o) {
+const kotOf = (o) => o.kotNumber ?? o.number; // the order's token, from 1 each day; o.number is the bill number, which never starts again
+function billSlip(o, { still = false } = {}) {
   const when = new Date(o.placedAt), num = (n) => Number(n).toLocaleString("en-IN");
   const date = when.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).replace(/ /g, "-");
   const time = when.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -205,13 +209,13 @@ function billSlip(o) {
   }).join("");
   const off = o.reward ? `${o.reward.rule === FIRST_ORDER ? "First order" : rewardRule(o.reward.rule)?.name || "Reward"} ${o.percent}% off` : o.usedReward ? `Loyalty ${o.percent}% off` : `Offer ${o.percent}% off`;
   const count = o.items.filter((i) => !String(i.id).includes("~")).reduce((s, i) => s + i.qty, 0);
-  const print = printed !== o.id; printed = o.id; // it prints out once, not every time the page updates
+  const print = !still && printed !== o.id; if (!still) printed = o.id; // it prints out once, not every time the page updates
   return `<section class="slip${print ? " slip--print" : ""}"><div class="slip__paper"><div class="receipt till">
     ${CAFE?.gstNumber ? `<p class="till__gst">GSTIN: ${esc(CAFE.gstNumber)}</p>` : ""}
     <i class="till__rule till__rule--double"></i><p class="till__title">TABLE</p><i class="till__rule till__rule--double"></i>
     <p class="till__sub">BILL</p>
     <div class="till__pair"><span>Date: ${date}</span><span>Time: ${time}</span></div>
-    <div class="till__pair"><span>Bill No: ${o.number}</span><span>kot: #${kotOf(o)}</span></div>
+    <div class="till__pair"><span>Bill No: ${o.number}</span><span>Token: #${kotOf(o)}</span></div>
     <p class="till__table">Table No: T${o.table}</p>
     <i class="till__rule"></i>
     <div class="till__row till__row--head"><span>Item</span><span>Qty</span><span>Amt</span></div>
@@ -233,7 +237,7 @@ function billSlip(o) {
 function earnedNote(o) {
   const used = o.reward && rewardRule(o.reward.rule), star = o.starRule && rewardRule(o.starRule);
   return [
-    o.reward ? `<p class="won won--one">${GIFT} ${esc(o.reward.rule === FIRST_ORDER ? "First order offer" : used?.name || "Reward")}: ${esc(o.reward.item ? `${o.reward.item.name} free` : o.reward.label || `${o.reward.percent}% off`)}</p>` : "",
+    o.reward ? `<p class="won won--one">${GIFT} ${esc(o.reward.rule === FIRST_ORDER ? "First order offer" : used?.name || "Reward")}: ${esc(o.reward.item ? `${o.reward.item.name} free${o.reward.percent ? ` + ${o.reward.percent}% off` : ""}` : o.reward.label || `${o.reward.percent}% off`)}</p>` : "",
     star && o.rewardReady ? `<p class="won">That's ${star.starsNeeded} stars. ${esc(star.name)} is ready: your next order of ${rangeText(star)} gets a ${playName(star)}.</p>`
       : star ? `<p class="won won--one">${STAR} You earned a ${esc(star.name)} star with this order.</p>` : "",
   ].join("");
@@ -407,12 +411,16 @@ const views = {
       const of = list.filter((o) => dayKey(o.placedAt) === k);
       return `<h3 class="past-day">${day(of[0].placedAt)}</h3><ul class="past-list">${of.map(orderRow).join("")}</ul>`;
     }).join("");
+    // a tap opens the order's full bill underneath: every item, its add-ons, the charges and the total
     const orderRow = (o) => {
       const dishes = o.items.filter((i) => !String(i.id).includes("~")), photo = dishes.map((i) => MENU.find((m) => m.id === i.id)?.img).find(Boolean);
-      return `<li class="past${o.status === "cancelled" ? " past--off" : ""}">
+      const open = state.openBill === o.id;
+      return `<li class="past-item"><button type="button" class="past${o.status === "cancelled" ? " past--off" : ""}" data-act="pastBill" data-id="${esc(o.id)}" aria-expanded="${open}" aria-label="Bill ${o.number}, ${rs(o.total)}. ${open ? "Hide" : "Show"} the items">
         <span class="past__img">${photo ? `<img src="${photoSrc(photo)}" alt="" loading="lazy" decoding="async" />` : CUP}</span>
-        <div class="past__txt"><b>${(dishes.length ? dishes : o.items).map((i) => `${i.qty} × ${esc(i.name)}`).join(", ")}</b><small>${clock(o.placedAt)} · Table ${o.table} · Bill ${o.number}</small></div>
-        <div class="past__sum"><b>${rs(o.total)}</b>${o.status === "cancelled" ? `<small class="past__tag past__tag--off">Cancelled</small>` : isFresh(o) ? `<small class="past__tag">Order placed</small>` : ""}</div></li>`;
+        <span class="past__txt"><b>${(dishes.length ? dishes : o.items).map((i) => `${i.qty} × ${esc(i.name)}`).join(", ")}</b><small>${clock(o.placedAt)} · Table ${o.table} · Bill ${o.number}</small></span>
+        <span class="past__sum"><b>${rs(o.total)}</b>${o.status === "cancelled" ? `<small class="past__tag past__tag--off">Cancelled</small>` : isFresh(o) ? `<small class="past__tag">Order placed</small>` : ""}</span>
+        <svg class="past__open" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg></button>
+        ${open ? `<div class="past__bill">${billSlip(o, { still: true })}</div>` : ""}</li>`;
     };
     // one card for each reward: its stars, this month's dates and orders, and the months that ended
     const points = (r) => {
@@ -537,7 +545,7 @@ function go(view, push = true) {
   if (!views[view]) view = firstView;
   if (view === "status" && !state.order) view = firstView;
   if (!["tables", "login"].includes(view)) state.fromCart = false;
-  state.view = view; state.spinning = false; state.sure = false; state.allPast = false;
+  state.view = view; state.spinning = false; state.sure = false; state.allPast = false; state.openBill = "";
   if (state.table) { remember(state.table); readPeople(); }
   clearInterval(poll); clearInterval(tick);
   if (push) history.pushState({ view }, "", location.pathname + (state.table && view !== "tables" ? `?table=${state.table}` : "") + (HASH[view] ? "#" + HASH[view] : ""));
@@ -583,7 +591,7 @@ function rewardBox(t) {
   if (t.needs === "spin") {
     const r = rewardRule(t.needsRule), toss = playName(r) === "coin toss";
     const first = r.id === FIRST_ORDER;
-    return box(" rwd--go", first ? "Your first order spin" : `${esc(r.name)} is ready`, `${toss ? "Toss the coin" : "Spin the wheel"} to win a free treat for this order.${first ? "" : " Or keep it for a later order."}`,
+    return box(" rwd--go", first ? "Your first order spin" : `${esc(r.name)} is ready`, `${r.spinPercentOff ? `You get ${r.spinPercentOff}% off this bill. ` : ""}${toss ? "Toss the coin" : "Spin the wheel"} to win a free treat for this order.${first ? "" : " Or keep it for a later order."}`,
       `<div class="rwd__btns"><button class="btn btn--orange btn--sm rwd__go" data-act="rewardPlay" data-rule="${r.id}">${toss ? "Toss now" : "Spin now"}</button>${first ? "" : `<button class="rwd__change" data-act="rewardSkip" data-rule="${r.id}">Not now</button>`}</div>`) + others;
   }
   if (t.needs === "pick") return box("", `You won ${esc(t.prize.label)}`, "Pick the one you'd like. It's added free.",
@@ -593,8 +601,9 @@ function rewardBox(t) {
     const change = t.reward.prize.kind === "pick" ? `<button class="rwd__change" data-act="rewardRepick">Change</button>`
       : t.reward.rule === FIRST_ORDER && !won ? `<button class="rwd__change" data-act="rewardFirst" data-first="">Change</button>`
       : more ? `<button class="rwd__change" data-act="rewardSkip" data-rule="${r.id}">Not now</button>` : "";
-    return box(" rwd--done", `${esc(t.reward.rule === FIRST_ORDER ? "First order" : t.reward.name)}: ${esc(t.reward.item ? `${t.reward.item.name} free` : `${t.percent}% off`)}`,
-      more ? `Add ${rs(r.spinMin - t.subtotal)} more for a spin instead, or keep it for later.` : `${t.reward.item ? "Added to this order" : "Taken off this bill"}${won && t.reward.rule !== FIRST_ORDER ? ", as you won it" : ""}. Bill offers don't apply with a reward.`, change) + others;
+    const lost = t.lostPrize ? `<p class="rwd-note rwd-note--oops">${GIFT}<span>Oops! Your order is now below ${rs(r.spinMin)}, so your ${esc(withBonus(r, `${prizeName(t.lostPrize)} free`))} has been removed. Only ${t.percent}% off applies.</span></p>` : "";
+    return box(" rwd--done", `${esc(t.reward.rule === FIRST_ORDER ? "First order" : t.reward.name)}: ${esc(t.reward.item ? `${t.reward.item.name} free${t.percent ? ` + ${t.percent}% off` : ""}` : `${t.percent}% off`)}`,
+      more ? `Add ${rs(r.spinMin - t.subtotal)} more for ${r.spinPercentOff ? `${r.spinPercentOff}% off + ` : ""}${t.lostPrize ? `your ${esc(prizeName(t.lostPrize))} back` : "a spin"} instead, or keep it for later.` : `${t.reward.item ? "Added to this order" : "Taken off this bill"}${won && t.reward.rule !== FIRST_ORDER ? ", as you won it" : ""}. Bill offers don't apply with a reward.`, change) + lost + others;
   }
   const kept = rewardRule(t.skipped);
   if (kept) return box(" rwd--kept", `${esc(kept.name)} kept for later`, `It waits for your next order of ${rangeText(kept)}, till ${dmy(lastDay(cardOf(kept).endsAt))}. Normal bill offers apply to this order.`,
@@ -606,10 +615,13 @@ function rewardBox(t) {
 function readyElsewhere(t) {
   const here = rewardFor(t.subtotal)?.id, earns = rewardRule(t.starRule);
   return starRewards().filter((r) => r.id !== here && cardOf(r).ready).map((r) => {
-    const c = cardOf(r), what = c.prize ? `${prizeName(c.prize)} (won)` : r.spinMin != null && t.subtotal < r.spinMin ? "reward" : playName(r);
-    const say = t.subtotal < r.min ? `Add ${rs(r.min - t.subtotal)} more to use your ${esc(r.name)} ${esc(what)}.`
-      : `Oops! Your ${esc(r.name)} ${esc(what)} is only for orders of ${rangeText(r)}.${earns ? ` This order earns a ${esc(earns.name)} star instead.` : ""}`;
-    return `<p class="rwd-note${t.subtotal < r.min ? "" : " rwd-note--oops"}">${GIFT}<span>${say}</span></p>`;
+    const c = cardOf(r), what = r.spinMin != null && t.subtotal < r.spinMin ? "reward" : playName(r), below = t.subtotal < r.min, instead = earns ? ` This order earns a ${esc(earns.name)} star instead.` : "";
+    // a prize won already: removed from a cart outside its range, and back (the same one, no new spin) once the cart is in it again
+    const say = c.prize ? (below ? `Oops! Your order is now below ${rs(r.min)}, so your ${esc(r.name)} prize (${esc(prizeName(c.prize))}) has been removed. It's only for orders of ${rangeText(r)}.`
+        : `Oops! Your ${esc(r.name)} prize (${esc(prizeName(c.prize))}) is only for orders of ${rangeText(r)}, so it isn't on this order.${instead}`)
+      : below ? `Add ${rs(r.min - t.subtotal)} more to use your ${esc(r.name)} ${esc(what)}.`
+      : `Oops! Your ${esc(r.name)} ${esc(what)} is only for orders of ${rangeText(r)}.${instead}`;
+    return `<p class="rwd-note${below && !c.prize ? "" : " rwd-note--oops"}">${GIFT}<span>${say}</span></p>`;
   }).join("");
 }
 /* true, and the reward is pointed out, while it still needs the customer before the order can go */
@@ -1036,6 +1048,13 @@ const actions = {
     $(".me").classList.add("me--still"); // the loyalty bars do not fill up again
     $(".past-more").focus({ preventScroll: true });
     if (!state.allPast) $("#pastTitle").scrollIntoView({ block: "center" }); // the list got shorter: back to its top
+  },
+  // a past order's bill opens under it (one at a time); a second tap closes it
+  pastBill: (b) => {
+    const id = b.dataset.id;
+    state.openBill = state.openBill === id ? "" : id; render();
+    $(".me").classList.add("me--still");
+    $$("[data-act=pastBill]").find((x) => x.dataset.id === id)?.focus({ preventScroll: true });
   },
   sure: () => { state.sure = true; render(); $(".bye .btn")?.focus(); },
   keep: () => { state.sure = false; render(); $(".me__delete")?.focus(); },

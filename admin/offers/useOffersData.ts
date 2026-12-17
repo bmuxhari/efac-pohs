@@ -18,6 +18,12 @@ export type RewardPrize = { id: number | null; kind: RewardPrizeKind; label: str
 export type RewardRule = {
   id: string; name: string; minSpend: number; maxSpend: number | null; starsNeeded: number; validMonths: number;
   play: "toss" | "spin"; spinMin: number | null; percentOff: number; isOn: boolean; prizes: RewardPrize[];
+  /* "Always win" (042_reward-always-win.sql): the prize every toss or spin lands on, or null for random.
+     canFix false: 042 hasn't been run yet. fixedAt: on saving, the place in prizes of the one to fix (new prizes have no id yet) */
+  fixedPrizeId: number | null; canFix: boolean; fixedAt?: number | null;
+  /* money off as well as the spin, on reward orders from spinMin (043_reward-1999-bonus.sql; Reward 1999: 50%).
+     canBonus false: 043 hasn't been run yet */
+  spinPercentOff: number; canBonus: boolean;
 };
 /* a product from Menu & pricing, to choose as a prize. isInStock false = marked sold out, or its stock has run out:
    it isn't won while it's out (the toss or spin leaves it out until it's back) */
@@ -33,7 +39,7 @@ export type OffersData = {
 };
 export type OffersDataState = { status: "loading" } | { status: "problem"; message: string } | { status: "ready"; offers: OffersData };
 
-type RuleRow = { id: string; name: string; min_subtotal: number; max_subtotal: number | null; stars_needed: number; valid_months: number; play: "toss" | "spin"; spin_min: number | null; percent_off: number; is_on: boolean; sort_order: number };
+type RuleRow = { id: string; name: string; min_subtotal: number; max_subtotal: number | null; stars_needed: number; valid_months: number; play: "toss" | "spin"; spin_min: number | null; percent_off: number; is_on: boolean; sort_order: number; fixed_prize_id?: number | null; spin_percent_off?: number };
 type PrizeRow = { id: number; rule_id: string; kind: RewardPrizeKind; label: string; item_ids: string[] | null; category_id: string | null; percent: number | null; sort_order: number };
 
 /* Midnight on the 1st of this month, in India (these numbers start then) */
@@ -62,6 +68,8 @@ export async function readOffers(): Promise<OffersData> {
     rewards: missing ? null : ((ruleAnswer.data ?? []) as RuleRow[]).map((row) => ({
       id: row.id, name: row.name, minSpend: row.min_subtotal, maxSpend: row.max_subtotal, starsNeeded: row.stars_needed, validMonths: row.valid_months,
       play: row.play, spinMin: row.spin_min, percentOff: row.percent_off, isOn: row.is_on,
+      fixedPrizeId: row.fixed_prize_id ?? null, canFix: "fixed_prize_id" in row,
+      spinPercentOff: row.spin_percent_off ?? 0, canBonus: "spin_percent_off" in row,
       prizes: prizeRows.filter((prize) => prize.rule_id === row.id).map((prize) => ({ id: prize.id, kind: prize.kind, label: prize.label, itemIds: prize.item_ids ?? [], categoryId: prize.category_id, percent: prize.percent })),
     })),
     menuProducts: categoryRows.flatMap((category) => itemRows.filter((item) => item.category_id === category.id)
@@ -116,13 +124,22 @@ export async function saveReward(rule: RewardRule, before: RewardRule) {
   await adminSave(supabase.from("reward_rules").update({
     name: rule.name, min_subtotal: rule.minSpend, max_subtotal: rule.maxSpend, stars_needed: rule.starsNeeded, valid_months: rule.validMonths,
     play: rule.play, spin_min: rule.spinMin, percent_off: rule.percentOff, is_on: rule.isOn, updated_at: new Date().toISOString(),
+    ...(rule.canBonus ? { spin_percent_off: rule.spinPercentOff } : {}),
   }).eq("id", rule.id).select("id"), { mustChangeRows: true });
   const kept = new Set(rule.prizes.map((prize) => prize.id).filter((id): id is number => id !== null));
   const gone = before.prizes.map((prize) => prize.id).filter((id): id is number => id !== null && !kept.has(id));
   if (gone.length) await adminSave(supabase.from("reward_prizes").delete().in("id", gone).select("id"), { mustChangeRows: true });
+  const ids: number[] = [];
   for (const [place, prize] of rule.prizes.entries()) {
     const row = { rule_id: rule.id, kind: prize.kind, label: prize.label, item_ids: prize.kind === "percent" ? [] : prize.itemIds, category_id: prize.kind === "pick" ? prize.categoryId : null, percent: prize.kind === "percent" ? prize.percent : null, sort_order: (place + 1) * 10, is_on: true };
-    if (prize.id === null) await adminSave(supabase.from("reward_prizes").insert(row).select("id"), { mustChangeRows: true });
-    else await adminSave(supabase.from("reward_prizes").update(row).eq("id", prize.id).select("id"), { mustChangeRows: true });
+    const saved = prize.id === null
+      ? await adminSave(supabase.from("reward_prizes").insert(row).select("id"), { mustChangeRows: true })
+      : await adminSave(supabase.from("reward_prizes").update(row).eq("id", prize.id).select("id"), { mustChangeRows: true });
+    ids.push((saved as { id: number }[])[0].id);
+  }
+  // "Always win": set once its prize has an id
+  if (rule.canFix) {
+    const fixed = rule.fixedAt == null ? null : ids[rule.fixedAt] ?? null;
+    await adminSave(supabase.from("reward_rules").update({ fixed_prize_id: fixed }).eq("id", rule.id).select("id"), { mustChangeRows: true });
   }
 }

@@ -60,11 +60,22 @@ if (!peopleError) console.log("  ✓ People at the table: ready");
 else fail(`People at the table isn't set up yet (${peopleError.message}). Run supabase/migrations/039_people-at-table.sql in the Supabase SQL Editor.`);
 
 // The rewards (040_rewards.sql): Reward 249, 499, 999, 1999 and the first-order offer, with what they can give
-const { data: rewardRules, error: rewardsError } = await supabase.from("reward_rules").select("id, is_on, reward_prizes(id)").order("sort_order");
+// (prizes read on their own: from 042 the two tables are linked twice, so one can't be read inside the other)
+const { data: rewardRules, error: rewardsError } = await supabase.from("reward_rules").select("*").order("sort_order");
+const { data: rewardPrizes } = await supabase.from("reward_prizes").select("rule_id").eq("is_on", true);
+const prizesOf = (id) => (rewardPrizes || []).filter((p) => p.rule_id === id).length;
 const { error: rewardOrdersError } = await supabase.from("orders").select("star_rule, reward_rule, reward_prize").limit(1);
 const { error: rewardCardsError } = await supabase.from("customer_rewards").select("customer_id").limit(1);
-if (!rewardsError && !rewardOrdersError && !rewardCardsError) console.log(`  ✓ Rewards: ready (${rewardRules.map((r) => `${r.id}${r.is_on ? "" : " off"}: ${r.reward_prizes.length} to win`).join(", ")})`);
+if (!rewardsError && !rewardOrdersError && !rewardCardsError) console.log(`  ✓ Rewards: ready (${rewardRules.map((r) => `${r.id}${r.is_on ? "" : " off"}: ${prizesOf(r.id)} to win`).join(", ")})`);
 else fail(`The rewards aren't set up yet (${(rewardsError || rewardOrdersError || rewardCardsError).message}). Run supabase/migrations/040_rewards.sql in the Supabase SQL Editor.`);
+// "Always win" (042) and Reward 1999's 50% off with the spin (043). 041 ("Not now") can't be seen from here: its SQL says ready.
+if (!rewardsError && rewardRules.length) {
+  const r1999 = rewardRules.find((r) => r.id === "r1999");
+  if ("fixed_prize_id" in rewardRules[0]) console.log(`  ✓ Rewards "Always win": ready (${rewardRules.filter((r) => r.fixed_prize_id != null).map((r) => r.id).join(", ") || "all random"})`);
+  else fail("Rewards \"Always win\" isn't set up yet. Run supabase/migrations/042_reward-always-win.sql in the Supabase SQL Editor.");
+  if ("spin_percent_off" in rewardRules[0]) console.log(`  ✓ Reward 1999 money off with the spin: ready (${r1999?.spin_percent_off ?? 0}%)`);
+  else fail("Reward 1999's 50% off with the spin isn't set up yet. Run supabase/migrations/043_reward-1999-bonus.sql in the Supabase SQL Editor.");
+}
 
 // Cancelling (014_order-cancel.sql): only staff logins may run it, so the server is refused ("permission denied",
 // or "not_allowed" if it gets that far). Either way the function is there and nothing changes.

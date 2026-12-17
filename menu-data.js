@@ -300,8 +300,8 @@ export let REWARDS = [
     prizes: [prizeItem("Guava Zing", "guava-zing"), prizeItem("Lemon Iced Tea", "lemon-iced-tea"), prizeItem("Cookie with Ice Cream", "double-chocolate-cookie-with-ice-cream")] },
   { id: "r999", name: "Reward 999", min: 999, max: 1998, starsNeeded: 5, validMonths: 1, play: "spin", spinMin: null, percentOff: 0, isOn: true,
     prizes: [prizeItem("Hazelnut Frappe", "hazelnut-frappe"), prizeItem("Hot Mocha", "hot-mocha"), prizePick("Dessert", [], "desserts"), prizeItem("Classic Tres Leches", "classic-tres-leches")] },
-  { id: "r1999", name: "Reward 1999", min: 1999, max: null, starsNeeded: 5, validMonths: 1, play: "spin", spinMin: 3999, percentOff: 10, isOn: true,
-    prizes: [prizePick("Cheesecake", ["biscoff-cheesecake", "strawberry-cheesecake"]), prizeItem("Classic Matcha", "classic-matcha"), prizePick("Garlic Bread", ["cheesy-garlic-bread", "roasted-mushroom-cheese-garlic-bread"]), { kind: "percent", label: "50% off", itemIds: [], categoryId: null, percent: 50 }] },
+  { id: "r1999", name: "Reward 1999", min: 1999, max: null, starsNeeded: 5, validMonths: 1, play: "spin", spinMin: 3999, percentOff: 10, spinPercentOff: 50, isOn: true,
+    prizes: [prizePick("Cheesecake", ["biscoff-cheesecake", "strawberry-cheesecake"]), prizeItem("Classic Matcha", "classic-matcha"), prizePick("Garlic Bread", ["cheesy-garlic-bread", "roasted-mushroom-cheese-garlic-bread"])] },
   { id: FIRST_ORDER, name: "First order", min: 3999, max: null, starsNeeded: 1, validMonths: 1, play: "spin", spinMin: null, percentOff: 10, isOn: true,
     prizes: [prizeItem("Jalapeno Cheese Balls", "jalapeno-cheese-balls"), prizeItem("Fresh Lime Soda", "fresh-lime-soda"), prizePick("Hot Tea", ["turmeric-ginger-herbal-tea", "green-tea", "ginger-honey-lemon-tea"])] },
 ].map((rule) => ({ ...rule, prizes: rule.prizes.map((prize, i) => ({ id: `${rule.id}-${i + 1}`, ...prize })) }));
@@ -335,7 +335,13 @@ export function prizeChoices(prize, now = Date.now()) {
   return ids.map((id) => findItem(id, now)).filter((m) => m && !m.dish && !isOutOfStock(m));
 }
 /* the prizes a toss or spin can land on now: money off, or an item that is in stock */
-export const prizeSlots = (rule, now = Date.now()) => (rule?.prizes || []).filter((p) => p.kind === "percent" || prizeChoices(p, now).length > 0);
+export const prizeSlots = (rule, now = Date.now()) => (rule?.prizes || []).filter((p) => p.kind !== "percent" && prizeChoices(p, now).length > 0); // items only (043)
+/* what a toss or spin lands on: the reward's "Always win" prize (fixedPrize, 042_reward-always-win.sql) while it can be won,
+   else one of the slots at random. random: a whole number from 0 below slots.length */
+export function landOn(rule, slots, random) {
+  const fixed = rule?.fixedPrize != null && slots.find((p) => String(p.id) === String(rule.fixedPrize));
+  return fixed || slots[random];
+}
 /* the old dessert and beverage stars (before 040), kept for old orders and the admin's sample history */
 export let STARS_NEEDED = 5;
 export let STAR_MIN_ORDER = 499;    // earns a dessert star; the free dessert comes off orders this big
@@ -434,15 +440,16 @@ export function priceOrder(items, user = {}, now = Date.now(), choice = {}) {
   const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
   const rule = rewardFor(subtotal), card = rule ? rewardCard(user, rule.id, now) : NO_CARD, first = firstOffer();
   const money = (r) => ({ kind: "percent", label: `${r.percentOff}% off`, percent: r.percentOff });
-  let use = null, prize = null, needs = "", skipped = null;
+  let use = null, prize = null, needs = "", skipped = null, bonus = 0, lostPrize = null;
   if (rule && card.ready) {
-    if (card.prize) { use = rule; prize = card.prize; }                 // won already: it goes on this order, it can't be put off
-    else if (choice.skip === rule.id) skipped = rule;                    // "Not now": the reward waits for a later order
-    else {
-      use = rule;
-      if (rule.spinMin != null && subtotal < rule.spinMin) prize = money(rule); // Reward 1999 under ₹3,999: 10% off
-      else needs = "spin";
+    if (rule.spinMin != null && subtotal < rule.spinMin) {               // Reward 1999 under ₹3,999: only its 10% off
+      if (choice.skip === rule.id) skipped = rule;
+      else { use = rule; prize = money(rule); lostPrize = card.prize || null; } // a spin won on a bigger cart doesn't come with it
     }
+    else if (card.prize) { use = rule; prize = card.prize; }            // won already: it goes on this order, it can't be put off
+    else if (choice.skip === rule.id) skipped = rule;                    // "Not now": the reward waits for a later order
+    else { use = rule; needs = "spin"; }
+    if (use && prize?.kind !== "percent") bonus = rule.spinPercentOff || 0; // Reward 1999 from ₹3,999: 50% off as well as the spin
   } else if (first && user?.loyalty?.firstOrder && subtotal >= first.min) {
     use = first;
     const saved = rewardCard(user, FIRST_ORDER, now).prize; // spun already: that's the choice
@@ -457,12 +464,12 @@ export function priceOrder(items, user = {}, now = Date.now(), choice = {}) {
     if (!item) needs = prize.kind === "pick" && choices.length ? "pick" : "spin"; // what was won has run out since: spin again
   }
   const tier = OFFERS.reduce((best, [min, off]) => (subtotal >= min ? off : best), 0);
-  const percent = use ? (!needs && prize?.kind === "percent" ? prize.percent : 0) : offersOn(now) ? tier : 0;
+  const percent = use ? (needs ? 0 : prize?.kind === "percent" ? prize.percent : bonus) : offersOn(now) ? tier : 0;
   const discount = Math.floor(subtotal * percent / 100), value = item ? priceNow(item, now) : 0;
-  const reward = use && !needs ? { rule: use.id, name: use.name, prize, item: item && { id: item.id, name: item.name, price: value }, off: item ? value : discount } : null;
+  const reward = use && !needs ? { rule: use.id, name: use.name, prize, item: item && { id: item.id, name: item.name, price: value }, off: value + discount } : null;
   const freeLine = reward?.item ? { id: item.id, name: `${item.name} (FREE)`, price: 0, qty: 1, img: item.img, free: true } : null;
   const food = subtotal - discount, charges = chargesOn(food);
-  return { subtotal, reward, freeLine, needs, needsRule: needs ? use.id : null, prize: needs === "pick" ? prize : null, starRule: rule && !card.ready ? rule.id : null, skipped: skipped?.id || null,
+  return { subtotal, reward, freeLine, needs, needsRule: needs ? use.id : null, prize: needs === "pick" ? prize : null, starRule: rule && !card.ready ? rule.id : null, skipped: skipped?.id || null, lostPrize,
     usedReward: Boolean(reward), percent, discount, ...charges, total: food + charges.serviceCharge + charges.cgst + charges.sgst,
     freeDrink: null, drinkOff: 0, freeDessert: null, dessertOff: 0, starOff: false, spin: false }; // the old free treats and wheel: never now
 }

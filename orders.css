@@ -541,12 +541,21 @@
 .past-day { display: flex; align-items: center; gap: .7rem; margin: .9rem 0 .5rem; color: #666b60; font-size: .8rem; font-weight: 600; }
 .past-day::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .me__head + .past-day { margin-top: 0; }
-.past-list { display: grid; gap: .45rem; margin: 0; padding: 0; list-style: none; }
-.past { display: flex; align-items: center; gap: .75rem; padding: .5rem .8rem .5rem .5rem; border-radius: 16px; background: #f6f3e9; }
+.past-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem; margin: 0; padding: 0; list-style: none; }
+.past { display: flex; align-items: center; gap: .75rem; width: 100%; padding: .5rem .7rem .5rem .5rem; border: 0; border-radius: 16px; background: #f6f3e9; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background .2s; }
+.past:hover { background: #efebdd; }
+.past:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.past__open { flex: none; width: 18px; fill: none; stroke: #62675c; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s; }
+.past[aria-expanded="true"] .past__open { transform: rotate(180deg); }
+.past__bill { padding: .6rem 14px .4rem; } /* room for the printer's slot, which sticks out 14px each side */
+.past__bill .slip { max-width: 380px; }
+.past__bill .slip .receipt { padding-inline: 1rem; }
+.past__bill .till { font-size: .85rem; }
+.me__main { grid-template-columns: minmax(0, 1fr); } /* an open bill never pushes the boxes wider than the screen */
 .past__img { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 12px; overflow: hidden; background: var(--sage-3); }
 .past__img img { width: 100%; height: 100%; object-fit: cover; }
 .past__img svg { width: 22px; fill: none; stroke: var(--green); stroke-width: 1.6; }
-.past__txt { flex: 1; min-width: 0; }
+.past__txt { display: block; flex: 1; min-width: 0; }
 .past__txt b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--ink); font-size: .9rem; font-weight: 600; line-height: 1.35; }
 .past__txt small { display: block; margin-top: .1rem; font-size: .77rem; color: #62675c; }
 .past__sum { display: grid; justify-items: end; gap: .2rem; flex: none; }

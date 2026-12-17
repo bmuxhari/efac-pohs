@@ -27,7 +27,10 @@ const wholeNumberIn = (text: string, min: number, max: number) => {
 const months = (count: number) => (count === 1 ? "1 month" : `${count} months`);
 /* "₹249 to ₹498", "₹1,999 or more" */
 const rangeOf = (rule: RewardRule) => (rule.maxSpend == null ? `${rupees(rule.minSpend)} or more` : `${rupees(rule.minSpend)} to ${rupees(rule.maxSpend)}`);
-const prizeLabels = (rule: RewardRule) => rule.prizes.map((prize) => prize.label).join(", ") || "nothing yet";
+const prizeLabels = (rule: RewardRule) => {
+  const fixed = rule.prizes.find((prize) => prize.id !== null && prize.id === rule.fixedPrizeId);
+  return (rule.prizes.map((prize) => prize.label).join(", ") || "nothing yet") + (fixed ? ` · always wins ${fixed.label}` : "");
+};
 /* what a reward gives, in one line */
 function rewardGives(rule: RewardRule) {
   if (rule.id === FIRST_ORDER) return `${rule.percentOff}% off, or a spin: ${prizeLabels(rule)}`;
@@ -329,7 +332,7 @@ const NEW_PRIZE_KINDS: Record<NewPrizeKind, string> = {
   section: "The customer picks one item from a menu section",
   percent: "Money off the bill",
 };
-type RewardField = "name" | "min" | "max" | "stars" | "months" | "spinMin" | "percent" | "prizes" | "newPrize";
+type RewardField = "name" | "min" | "max" | "stars" | "months" | "spinMin" | "percent" | "bonus" | "prizes" | "newPrize";
 
 /* Editing one reward: who collects stars, what the reward is, and what its toss or spin can give */
 function RewardModal({ rule, menuProducts, menuSections, reload, isSaving, onSave, onClose }: {
@@ -340,11 +343,14 @@ function RewardModal({ rule, menuProducts, menuSections, reload, isSaving, onSav
   const [texts, setTexts] = useState({
     name: rule.name, min: String(rule.minSpend), max: rule.maxSpend == null ? "" : String(rule.maxSpend), stars: String(rule.starsNeeded),
     months: String(rule.validMonths), spinMin: rule.spinMin == null ? "" : String(rule.spinMin), percent: String(rule.percentOff),
+    bonus: String(rule.spinPercentOff ?? 0),
   });
   const [play, setPlay] = useState(rule.play);
   const [isOn, setIsOn] = useState(rule.isOn);
   const [prizes, setPrizes] = useState<RewardPrize[]>(rule.prizes);
-  const [newKind, setNewKind] = useState<NewPrizeKind>("item");
+  const [fixed, setFixed] = useState<RewardPrize | null>(rule.prizes.find((prize) => prize.id !== null && prize.id === rule.fixedPrizeId) ?? null); // "Always win"
+  const fixedAt = fixed ? prizes.indexOf(fixed) : -1; // -1: random (or the fixed one was removed)
+  const [newKind, setNewKind] = useState<NewPrizeKind>("item"); // a toss or spin gives items only: money off is a setting of the reward
   const [newLabel, setNewLabel] = useState("");
   const [newProduct, setNewProduct] = useState<MenuProduct | null>(null);
   const [newList, setNewList] = useState<MenuProduct[]>([]);
@@ -409,6 +415,7 @@ function RewardModal({ rule, menuProducts, menuSections, reload, isSaving, onSav
     const validMonths = isFirst ? 1 : wholeNumberIn(texts.months, 1, 12);
     const spinMin = isFirst || texts.spinMin.trim() === "" ? null : wholeNumberIn(texts.spinMin, 0, 1_000_000);
     const percentOff = wholeNumberIn(texts.percent || "0", isFirst ? 1 : 0, 90);
+    const spinPercentOff = isFirst ? 0 : wholeNumberIn(texts.bonus || "0", 0, 90);
     if (name.length < 2 || name.length > 40) next.name = "Enter a name of 2 to 40 letters.";
     if (minSpend === null) next.min = "Enter an amount from ₹0 to ₹10,00,000.";
     if (!isFirst && texts.max.trim() !== "" && (maxSpend === null || (minSpend !== null && maxSpend < minSpend))) next.max = "Enter an amount at least the From amount, or leave it empty.";
@@ -416,14 +423,15 @@ function RewardModal({ rule, menuProducts, menuSections, reload, isSaving, onSav
     if (validMonths === null) next.months = "Enter a number from 1 to 12.";
     if (!isFirst && texts.spinMin.trim() !== "" && spinMin === null) next.spinMin = "Enter an amount, or leave it empty.";
     if (percentOff === null) next.percent = isFirst ? "Enter a number from 1 to 90." : "Enter a number from 0 to 90.";
+    if (spinPercentOff === null) next.bonus = "Enter a number from 0 to 90.";
     if (!isFirst && play === "toss" && prizes.length !== 2) next.prizes = "A coin toss has two sides: keep exactly 2 things to win, or choose a spin.";
     else if (prizes.length < (isFirst ? 1 : 2)) next.prizes = isFirst ? "Add at least 1 thing to win." : "Add at least 2 things to win.";
     setErrors(next);
-    const firstError = (["name", "min", "max", "stars", "months", "spinMin", "percent"] as const).find((field) => next[field]);
+    const firstError = (["name", "min", "max", "stars", "months", "spinMin", "percent", "bonus"] as const).find((field) => next[field]);
     if (firstError) { document.getElementById(`reward-${firstError}`)?.focus(); return; }
     if (next.prizes) { document.getElementById("reward-new-label")?.focus(); return; }
     if (isSaving) return;
-    onSave({ ...rule, name, minSpend: minSpend!, maxSpend: isFirst ? null : maxSpend, starsNeeded: starsNeeded!, validMonths: validMonths!, play: isFirst ? "spin" : play, spinMin, percentOff: percentOff!, isOn, prizes });
+    onSave({ ...rule, name, minSpend: minSpend!, maxSpend: isFirst ? null : maxSpend, starsNeeded: starsNeeded!, validMonths: validMonths!, play: isFirst ? "spin" : play, spinMin, percentOff: percentOff!, spinPercentOff: spinPercentOff!, isOn, prizes, fixedAt: fixedAt < 0 ? null : fixedAt });
   }
 
   const listIds = new Set(newList.map((product) => product.id));
@@ -471,16 +479,20 @@ function RewardModal({ rule, menuProducts, menuSections, reload, isSaving, onSav
               <FormField label="Toss or spin only from (₹)" htmlFor="reward-spinMin" error={errors.spinMin} hint="Smaller reward orders get the money off instead. Empty: always.">{numberInput("spinMin", "Always")}</FormField>
               <FormField label="Money off below that (%)" htmlFor="reward-percent" error={errors.percent}>{numberInput("percent")}</FormField>
             </div>
+            {rule.canBonus && (
+              <FormField label="Money off with the spin (%)" htmlFor="reward-bonus" error={errors.bonus} hint={`On reward orders${texts.spinMin ? ` from ₹${texts.spinMin}` : ""}, as well as the ${play === "toss" ? "toss" : "spin"}'s free item. 0: none.`}>{numberInput("bonus")}</FormField>
+            )}
           </>
         )}
       </ModalSection>
 
-      <ModalSection number={3} title="What it can give" note="Each has the same chance. Something out of stock isn't won until it's back. A customer who has won something keeps it, even if it's removed here.">
+      <ModalSection number={3} title="What it can give" note={`${fixedAt >= 0 ? `Every ${isFirst || play === "spin" ? "spin" : "toss"} lands on ${prizes[fixedAt].label}.` : "Each has the same chance."} Something out of stock isn't won until it's back. A customer who has won something keeps it, even if it's removed here.`}>
         <ul className={styles["prize-chip-list"]} aria-label="Things to win">
           {prizes.map((prize, index) => (
             <li key={prize.id ?? `new-${index}`} className={styles["reward-prize-chip"]}>
               <span><b>{prize.label}</b><small>{prizeDetail(prize)}</small></span>
               {isOut(prize) && <small className={styles["prize-out-of-stock-label"]}>Out of stock</small>}
+              {index === fixedAt && <small className={styles["prize-always-label"]}>Always wins</small>}
               <button type="button" className={styles["prize-remove-button"]} aria-label={`Remove ${prize.label}`} onClick={() => setPrizes(prizes.filter((_, at) => at !== index))}>
                 <X aria-hidden="true" strokeWidth={2} />
               </button>
@@ -488,11 +500,21 @@ function RewardModal({ rule, menuProducts, menuSections, reload, isSaving, onSav
           ))}
         </ul>
         {errors.prizes && <p className={styles["reward-error"]} role="alert">{errors.prizes}</p>}
+        {rule.canFix ? (
+          <FormField label="Always win" htmlFor="reward-fixed" hint={fixedAt >= 0 ? `Every customer wins ${prizes[fixedAt].label}. If it's out of stock, it's random until it's back.` : "Random: every customer has the same chance of each."}>
+            <select id="reward-fixed" className={formInputClass} value={fixedAt < 0 ? "" : String(fixedAt)} onChange={(event) => setFixed(event.target.value === "" ? null : prizes[Number(event.target.value)] ?? null)}>
+              <option value="">Random</option>
+              {prizes.map((prize, index) => <option key={prize.id ?? `new-${index}`} value={String(index)}>{prize.label}</option>)}
+            </select>
+          </FormField>
+        ) : (
+          <p className={styles["reward-error"]}>To choose a prize that always wins, run 042_reward-always-win.sql in Supabase.</p>
+        )}
         <div className={styles["reward-add-box"]}>
           <div className={formTwoColumnClass}>
             <FormField label="Add" htmlFor="reward-new-kind">
               <select id="reward-new-kind" className={formInputClass} value={newKind} onChange={(event) => { setNewKind(event.target.value as NewPrizeKind); clearNewPrize(); setErrors({ ...errors, newPrize: undefined }); }}>
-                {(Object.keys(NEW_PRIZE_KINDS) as NewPrizeKind[]).map((kind) => <option key={kind} value={kind}>{NEW_PRIZE_KINDS[kind]}</option>)}
+                {(Object.keys(NEW_PRIZE_KINDS) as NewPrizeKind[]).filter((kind) => kind !== "percent").map((kind) => <option key={kind} value={kind}>{NEW_PRIZE_KINDS[kind]}</option>)}
               </select>
             </FormField>
             <FormField label="Name on the wheel" htmlFor="reward-new-label" error={errors.newPrize} hint={newKind === "list" ? "Needed, like Croissant." : "Optional."}>

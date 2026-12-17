@@ -88,9 +88,15 @@
 /* The order details pop-up */
 .details-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-12); }
 .details-customer { font-size: var(--text-section-title-size); font-weight: var(--weight-bold); color: var(--admin-text-dark); }
-.details-item-list { display: grid; gap: var(--space-8); padding: var(--space-12) 0; border-block: 1px dashed var(--admin-line); }
-.details-item-list li { display: flex; justify-content: space-between; gap: var(--space-16); font-size: var(--text-body-size); color: var(--admin-text-dark); font-variant-numeric: tabular-nums; }
-.details-item-list li span:last-child { flex: none; color: var(--admin-text-muted); }
+/* the items under BOT (beverages) and KOT (kitchen) */
+.details-stations { display: grid; gap: var(--space-16); padding: var(--space-12) 0; border-block: 1px dashed var(--admin-line); }
+.details-station-head { display: flex; align-items: center; gap: var(--space-8); margin-bottom: var(--space-8); font-size: var(--text-small-size); font-weight: var(--weight-bold); color: var(--admin-text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.details-station-items { display: grid; gap: var(--space-8); }
+.details-station-items li { display: flex; justify-content: space-between; gap: var(--space-16); font-size: var(--text-body-size); color: var(--admin-text-dark); font-variant-numeric: tabular-nums; }
+.details-station-items li span:last-child { flex: none; color: var(--admin-text-muted); }
+/* the BOT and KOT tags on an order's row: how many items go to each */
+.order-stations { display: inline-flex; gap: var(--space-4); margin-right: var(--space-8); vertical-align: 1px; }
+.order-station { display: inline-flex; align-items: center; gap: 3px; font-size: var(--text-small-size); color: var(--admin-text-muted); font-variant-numeric: tabular-nums; }
 .details-treat { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); flex-wrap: wrap; padding: var(--space-12); border-radius: 12px; background: var(--admin-sage-light); }
 .details-treat p { display: flex; align-items: center; gap: var(--space-8); font-size: var(--text-body-size); color: var(--admin-text-dark); }
 .details-treat p svg { width: 17px; height: 17px; flex: none; color: var(--admin-green); }

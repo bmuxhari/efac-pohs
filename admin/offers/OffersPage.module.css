@@ -23,6 +23,7 @@
 .prize-chip-list li svg { width: 15px; height: 15px; }
 .prize-chip-list li:has(> svg:first-child) { padding-left: var(--space-8); padding-right: var(--space-12); }
 .prize-out-of-stock-label { padding: 0 var(--space-8); border-radius: 99px; background: var(--admin-orange-pale); color: #6b3c12; font-size: var(--text-small-size); }
+.prize-always-label { padding: 0 var(--space-8); border-radius: 99px; background: var(--admin-green-pale, #e3ecdf); color: var(--admin-green, #2f4a35); font-size: var(--text-small-size); font-weight: var(--weight-semibold, 600); white-space: nowrap; }
 .prize-remove-button { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: var(--admin-green); transition: background .2s; }
 .prize-remove-button:hover { background: rgba(62, 90, 68, .15); }
 .prize-remove-button svg { width: 14px !important; height: 14px !important; }

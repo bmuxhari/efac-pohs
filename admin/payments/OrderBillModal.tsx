@@ -1,14 +1,17 @@
-/* The bill for one order: items, discount, total, how it was paid and any refund. Used on Payments and Refunds.
+/* The bill for one order: items (each tagged BOT or KOT, where it is made), discount, total, how it was paid and any refund. Used on Payments and Refunds.
    On Payments, staff who may (onServiceCharge is given) take the service charge off an unpaid bill or put it back. */
 import { AdminModal } from "../components/AdminModal";
 import { AdminButton } from "../components/AdminButton";
 import { dayAndTime, rupees, type HistoryOrder } from "../sample-data/sampleCafeHistory";
 import { rewardText } from "../live-orders/useLiveOrders";
+import { stationOf, ticketName, useStationOf } from "../live-orders/orderStations";
+import { StationTag } from "../components/StationTag";
 import styles from "./PaymentsPage.module.css";
 
 export function OrderBillModal({ order, onClose, onServiceCharge, isSaving = false }: {
   order: HistoryOrder; onClose: () => void; onServiceCharge?: (isOn: boolean) => void; isSaving?: boolean;
 }) {
+  useStationOf(); // the BOT and KOT tags: draws again once the menu sections are read
   const food = order.subtotal - (order.drinkOff ?? 0) - (order.dessertOff ?? 0) - order.discount;
   const hasCharge = (order.serviceCharge ?? 0) > 0;
   // off, not missing: bills from before GST have no charges at all, and under ₹10 the service charge rounds to nothing
@@ -17,13 +20,16 @@ export function OrderBillModal({ order, onClose, onServiceCharge, isSaving = fal
   return (
     <AdminModal
       title={`Bill No ${order.number}`}
-      subtitle={`${order.kotNumber ? `KOT #${order.kotNumber} · ` : ""}Table ${order.table} · ${order.customerName} · ${dayAndTime(order.placedAt)}`}
+      subtitle={`${order.kotNumber ? `${ticketName(order.items)} #${order.kotNumber} · ` : ""}Table ${order.table} · ${order.customerName} · ${dayAndTime(order.placedAt)}`}
       onClose={onClose}
       footer={<AdminButton variant="secondary" onClick={onClose}>Close</AdminButton>}
     >
       <ul className={styles["bill-item-list"]}>
-        {order.items.map((item) => (
-          <li key={item.id}><span>{item.qty} × {item.name}</span><span>{item.price === 0 && / \(FREE\)$/.test(item.name) ? "FREE" : rupees(item.price * item.qty)}</span></li>
+        {order.items.map((item, at) => (
+          <li key={`${item.id}-${at}`}>
+            <span className={styles["bill-item-name"]}><StationTag station={stationOf(item.id)} />{item.qty} × {item.id.includes("~") ? `+ ${item.name.replace(/ for .*/, "")}` : item.name}</span>
+            <span>{item.price === 0 && / \(FREE\)$/.test(item.name) ? "FREE" : rupees(item.price * item.qty)}</span>
+          </li>
         ))}
       </ul>
       <dl className={styles["bill-sum-list"]}>

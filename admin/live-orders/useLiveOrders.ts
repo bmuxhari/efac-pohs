@@ -45,7 +45,7 @@ export type OrderReward = { rule: string; name: string; label: string; itemName:
 /* "Reward 249" from r249; "First order" for the first-order offer */
 export const rewardName = (rule: string) => (rule === "first" ? "First order" : `Reward ${rule.replace(/^r/, "")}`);
 /* "Reward 499: Guava Zing free", "Reward 1999: 10% off" */
-export const rewardText = (reward: OrderReward) => `${reward.name}: ${reward.itemName ? `${reward.itemName} free` : reward.label}`;
+export const rewardText = (reward: OrderReward) => `${reward.name}: ${reward.itemName ? `${reward.itemName} free${reward.percent ? ` + ${reward.percent}% off` : ""}` : reward.label}`;
 type RewardPrizeRow = { label?: string; percent?: number | null; item?: { name?: string } | null } | null;
 
 // every column, so the admin keeps working before a migration that adds some has been run (033_gst-and-daily-bills.sql)

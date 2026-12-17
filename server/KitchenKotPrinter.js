@@ -8,7 +8,8 @@
 
    The print queue is in Supabase: an order whose kot_printed_at is empty is waiting for its ticket, and "Reprint KOT"
    puts it back (with kot_reprint, so the ticket says REPRINT). Each printer that is on prints its part of every order:
-   beverages (BOT), food (KOT) or everything (KitchenKotSplit.js, 038_bot-and-kot-printers.sql). Before
+   beverages (BOT), food (KOT) or everything (KitchenKotSplit.js, 038_bot-and-kot-printers.sql). Beverages always come out
+   on a BOT ticket and food on a KOT ticket, never mixed: a printer printing everything prints the two one after the other. Before
    sending one, the ticket is claimed for that printer (kot_prints), so two computers never print it twice. If the printer
    doesn't take it, the claim comes off and it prints once the printer is back; the other printers carry on meanwhile.
    Once all of them have printed it, the order gets its kot_printed_at. */
@@ -131,7 +132,7 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
     if (!waiting.length) return;
     const { data: orders, error } = await db.from("orders").select(KOT_COLUMNS).in("id", waiting.slice(0, 10).map((o) => o.id)).is("kot_printed_at", null).order("kot_requested_at");
     if (error) return trouble("", "KOT printing", "can't read orders", error);
-    const categoryOf = parts.length === 2 && !waiting.some((o) => printOf(o, printer)) ? new Map() : await readCategories(db, orders);
+    const categoryOf = await readCategories(db, orders); // always: even a printer that prints both parts prints a BOT and a KOT ticket
     for (const o of orders) {
       const earlier = printOf(waiting.find((w) => w.id === o.id), printer), had = earlier ? partsOf(earlier.prints) : [];
       const now = parts.filter((part) => !had.includes(part));
@@ -139,11 +140,14 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
       const claimed = await job.claim();
       if (claimed.error) return trouble("", "KOT printing", "can't mark an order printed", claimed.error);
       if (!claimed.data.length) continue; // another computer is printing it
-      const mine = orderPart(kotOrder(o), now, categoryOf);
-      if (!mine) { await job.done(); continue; } // nothing for this printer, e.g. no beverages in the order
-      if (!(await send(kitchenKotTicket(mine, { ...ticket, prints: partsName(now), reprint: o.kot_reprint })))) { await job.release(); return; } // try again on the next look
+      // one ticket for each part this printer prints: BOT with the beverages only, KOT with the food only. A printer
+      // that prints both (the other one is off) prints them one after the other, each cut off on its own
+      const tickets = now.map((part) => ({ part, order: orderPart(kotOrder(o), [part], categoryOf) })).filter((t) => t.order);
+      if (!tickets.length) { await job.done(); continue; } // nothing for this printer, e.g. no beverages in the order
+      const bytes = Buffer.concat(tickets.map((t) => kitchenKotTicket(t.order, { ...ticket, prints: t.part, reprint: o.kot_reprint })));
+      if (!(await send(bytes))) { await job.release(); return; } // try again on the next look
       await job.done();
-      console.log(`[kaapi] ${partsName(now) === "drinks" ? "BOT" : "KOT"} printed on ${printer.name}: #${o.bill_number ?? o.order_number}, table ${o.table_number}${o.kot_reprint ? " (reprint)" : ""}`);
+      console.log(`[kaapi] ${tickets.map((t) => (t.part === "drinks" ? "BOT" : "KOT")).join(" and ")} printed on ${printer.name}: #${o.bill_number ?? o.order_number}, table ${o.table_number}${o.kot_reprint ? " (reprint)" : ""}`);
     }
   }
 

@@ -20,6 +20,8 @@ import { readLiveToday, type LiveToday } from "./useLiveToday";
 import { CancelOrderModal } from "./CancelOrderModal";
 import { LiveOrderDetailsModal } from "./LiveOrderDetailsModal";
 import { peopleText } from "../tables/tablePeople";
+import { StationTag } from "../components/StationTag";
+import { itemsByStation, stationName, ticketName, useStationOf } from "./orderStations";
 import styles from "./LiveOrdersPage.module.css";
 
 const REFRESH_EVERY_MS = 5_000; // asks if anything changed; the orders are loaded again only then (adminLiveChanges.ts)
@@ -46,7 +48,7 @@ function orderMatchesSearch(order: LiveOrder, searchText: string) {
   if (!words) return true;
   return String(order.table) === words
     || String(order.number).includes(words)
-    || `kot ${order.kotNumber}` === words.replace(/^kot\s*#?\s*/, "kot ")
+    || `kot ${order.kotNumber}` === words.replace(/^[kb]ot\s*#?\s*/, "kot ")
     || order.customerName.toLowerCase().includes(words)
     || order.items.some((item) => item.name.toLowerCase().includes(words));
 }
@@ -110,6 +112,7 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
   const canCancel = canCancelOrders(useStaffMember());
   const { toast, showToast } = useAdminToast();
   const isNew = (order: LiveOrder) => order.isNew && !seenHere.has(order.id);
+  useStationOf(); // the BOT and KOT tags: draws again once the menu sections are read
 
   const isToday = dateFilter.choice === "today";
   const shownOrders = isToday ? today.orders : ranged?.orders ?? [];
@@ -293,12 +296,12 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
                             key={order.id}
                             className={`${styles["order-row"]} ${orderIsNew ? styles["order-row-new"] : ""}`}
                             tabIndex={0}
-                            aria-label={`Bill ${order.number}, KOT #${order.kotNumber}, ${order.customerName}${orderIsNew ? ", new" : ""}. Open the order details.`}
+                            aria-label={`Bill ${order.number}, ${ticketName(order.items)} #${order.kotNumber}, ${order.customerName}${orderIsNew ? ", new" : ""}. Open the order details.`}
                             onClick={() => void openOrder(order)}
                             onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); void openOrder(order); } }}
                           >
                             <span className={styles["order-number-and-name"]}>
-                              <span className={styles["order-number-pill"]}>Bill {order.number} · KOT #{order.kotNumber}</span>
+                              <span className={styles["order-number-pill"]}>Bill {order.number} · {ticketName(order.items)} #{order.kotNumber}</span>
                               <span className={styles["order-customer"]}><CustomerName name={order.customerName} isInactive={!order.customerId} /></span>
                               <span className={styles["order-time"]}>
                                 <Clock aria-hidden="true" strokeWidth={1.8} />{whenText(order.placedAt)}{order.peopleCount !== null && ` · ${peopleText(order.peopleCount)}`}
@@ -306,6 +309,13 @@ export function LiveOrdersBoard({ today, isStale, reload, searchText, ranged, ra
                             </span>
                             <span className={`${styles["order-tag"]} ${styles[orderIsNew ? "order-tag-new" : "order-tag-seen"]}`}>{orderIsNew ? "New" : "Seen"}</span>
                             <span className={styles["order-items"]}>
+                              <span className={styles["order-stations"]}>
+                                {itemsByStation(order.items.filter((item) => !item.id.includes("~"))).map(({ station, items }) => (
+                                  <span key={station} className={styles["order-station"]} title={`${items.reduce((sum, item) => sum + item.qty, 0)} on the ${station} ticket (${stationName(station).toLowerCase()})`}>
+                                    <StationTag station={station} />{items.reduce((sum, item) => sum + item.qty, 0)}
+                                  </span>
+                                ))}
+                              </span>
                               {itemsText}
                               {moreItems > 0 && <span className={styles["more-items"]}> + {moreItems} more</span>}
                             </span>

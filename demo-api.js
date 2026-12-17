@@ -1,6 +1,6 @@
 /* Demo only: the same answers as server/api.js, kept in this browser. No message is sent,
    and the café does not receive these orders. */
-import { findItem, isTable, priceNow, priceOrder, rewardFor, rewardRule, rewardCard, rewardEnds, prizeSlots, prizeChoices, FIRST_ORDER } from "./menu-data.js";
+import { findItem, isTable, priceNow, priceOrder, rewardFor, rewardRule, rewardCard, rewardEnds, prizeSlots, prizeChoices, landOn, FIRST_ORDER } from "./menu-data.js";
 const KEY = "kaapi-demo";
 const fail = (status, msg) => { throw Object.assign(new Error(msg), { status }); };
 const load = () => { try { return moved(JSON.parse(localStorage.getItem(KEY))) || fresh(); } catch { return fresh(); } };
@@ -69,10 +69,10 @@ export function demoApi(path, body, headers) {
       const items = readItems(), now = Date.now();
       const bill = priceOrder(items, { loyalty: loyalty() }, now, body.reward || {});
       if (bill.needs) fail(409, bill.needs === "pick" ? "Please choose your free item in your cart first." : bill.needs === "first" ? "Please choose money off or a spin for your first order." : "Please toss or spin for your reward in your cart first.");
-      const { reward, freeLine, needs, needsRule, prize, skipped, ...prices } = bill;
+      const { reward, freeLine, needs, needsRule, prize, skipped, lostPrize, ...prices } = bill;
       const o = { id: crypto.getRandomValues(new Uint32Array(2)).join("-"), number: Math.max(0, ...db.orders.map((x) => x.number)) + 1, kotNumber: db.orders.filter((x) => dayOf(x.placedAt) === dayOf(now)).length + 1, phone: u.phone, name: u.name, table, people: Number(body.people) || null,
         items: freeLine ? [...items, { id: freeLine.id, name: freeLine.name, price: 0, qty: 1 }] : items, ...prices, status: "placed", createdAt: now, placedAt: now,
-        reward: reward && { rule: reward.rule, label: reward.prize.label, kind: reward.prize.kind, percent: reward.prize.percent ?? null, item: reward.item, off: reward.off }, starRule: null, rewardReady: false };
+        reward: reward && { rule: reward.rule, label: reward.prize.label, kind: reward.prize.kind, percent: reward.prize.percent ?? (reward.item && prices.percent ? prices.percent : null), item: reward.item, off: reward.off }, starRule: null, rewardReady: false };
       // one star, for the reward this order's size falls in; or that reward is used (the same as place_customer_order)
       const rule = rewardFor(o.subtotal), cards = (u.cards ||= {});
       if (rule) {
@@ -100,7 +100,7 @@ export function demoApi(path, body, headers) {
       const slots = prizeSlots(rule);
       if (!slots.length) fail(503, `${rule.name} has nothing in stock to win right now.`);
       const cards = (u.cards ||= {});
-      cards[rule.id] = { ...(rule.id === FIRST_ORDER ? { stars: 0, ready: false, startedAt: null, endsAt: null } : card), prize: slots[Math.floor(Math.random() * slots.length)] };
+      cards[rule.id] = { ...(rule.id === FIRST_ORDER ? { stars: 0, ready: false, startedAt: null, endsAt: null } : card), prize: landOn(rule, slots, Math.floor(Math.random() * slots.length)) };
       save(db);
       return { prize: cards[rule.id].prize, user: me() };
     }

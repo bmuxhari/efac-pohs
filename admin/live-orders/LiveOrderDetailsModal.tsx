@@ -1,11 +1,13 @@
 /* The full order, opened by tapping its row on Live orders (which marks it seen): who and where, every item with its
-   price, free dessert and drink, wheel treat, discount and total, and Cancel Order for the owner and managers.
+   price under BOT (beverages) or KOT (kitchen), free dessert and drink, wheel treat, discount and total, and Cancel Order for the owner and managers.
    It follows the live list, so it changes as soon as the order does. */
 import { Cookie, CupSoda, Gift, XCircle } from "lucide-react";
 import { AdminModal } from "../components/AdminModal";
 import { AdminButton } from "../components/AdminButton";
 import { CustomerName } from "../components/CustomerName";
+import { StationTag } from "../components/StationTag";
 import { rewardText, type LiveOrder } from "./useLiveOrders";
+import { itemsByStation, stationName, ticketName, useStationOf } from "./orderStations";
 import { peopleText } from "../tables/tablePeople";
 import styles from "./LiveOrdersPage.module.css";
 
@@ -19,10 +21,11 @@ export function LiveOrderDetailsModal({ order, isNew, isLocked, canCancel, onCan
   canCancel: boolean;  // owner or manager
   onCancel: () => void; onClose: () => void;
 }) {
+  useStationOf(); // draws again once the menu sections are read
   return (
     <AdminModal
       title={`Bill No ${order.number}`}
-      subtitle={`KOT #${order.kotNumber} · Table ${order.table}${order.peopleCount !== null ? ` · ${peopleText(order.peopleCount)}` : ""} · placed ${placedText(order.placedAt)}`}
+      subtitle={`${ticketName(order.items)} #${order.kotNumber} · Table ${order.table}${order.peopleCount !== null ? ` · ${peopleText(order.peopleCount)}` : ""} · placed ${placedText(order.placedAt)}`}
       onClose={onClose}
       footer={
         <>
@@ -40,14 +43,22 @@ export function LiveOrderDetailsModal({ order, isNew, isLocked, canCancel, onCan
         <span className={`${styles["order-tag"]} ${styles[isNew ? "order-tag-new" : "order-tag-seen"]}`}>{isNew ? "New" : "Seen"}</span>
       </div>
 
-      <ul className={styles["details-item-list"]}>
-        {order.items.map((item) => (
-          <li key={item.id}>
-            <span><b>{item.qty} ×</b> {item.name}</span>
-            <span>{item.price === 0 && / \(FREE\)$/.test(item.name) ? "FREE" : rupees(item.price * item.qty)}</span>
-          </li>
+      {/* beverages (BOT, the bar) and food (KOT, the kitchen), each with its own items, as the tickets print */}
+      <div className={styles["details-stations"]}>
+        {itemsByStation(order.items).map(({ station, items }) => (
+          <section key={station} className={styles["details-station"]} aria-label={`${station}: ${stationName(station)}`}>
+            <h3 className={styles["details-station-head"]}><StationTag station={station} />{stationName(station)}</h3>
+            <ul className={styles["details-station-items"]}>
+              {items.map((item, at) => (
+                <li key={`${item.id}-${at}`}>
+                  <span><b>{item.qty} ×</b> {item.id.includes("~") ? `+ ${item.name.replace(/ for .*/, "")}` : item.name}</span>
+                  <span>{item.price === 0 && / \(FREE\)$/.test(item.name) ? "FREE" : rupees(item.price * item.qty)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
         ))}
-      </ul>
+      </div>
 
       {order.reward && (
         <div className={styles["details-treat"]}>

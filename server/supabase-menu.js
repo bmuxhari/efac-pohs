@@ -19,7 +19,7 @@ const isMissing = (error) => /reward_(rules|prizes)|schema cache|does not exist/
 export function shapeRewards(ruleRows, prizeRows) {
   return ruleRows.map((r) => ({
     id: r.id, name: r.name, min: r.min_subtotal, max: r.max_subtotal, starsNeeded: r.stars_needed, validMonths: r.valid_months,
-    play: r.play, spinMin: r.spin_min, percentOff: r.percent_off, isOn: r.is_on,
+    play: r.play, spinMin: r.spin_min, percentOff: r.percent_off, spinPercentOff: r.spin_percent_off ?? 0, isOn: r.is_on, // spinPercentOff: 043 fixedPrize: r.fixed_prize_id ?? null, // fixedPrize: "Always win" (042)
     prizes: prizeRows.filter((p) => p.rule_id === r.id && p.is_on)
       .map((p) => ({ id: p.id, kind: p.kind, label: p.label, itemIds: p.item_ids || [], categoryId: p.category_id, ...(p.kind === "percent" ? { percent: p.percent } : {}) })),
   }));
