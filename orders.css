@@ -295,6 +295,8 @@
 .bill .btn { width: 100%; padding-inline: 1rem; }
 .bill__row { display: flex; justify-content: space-between; gap: 1rem; padding: .22rem 0; font-variant-numeric: tabular-nums; }
 .bill__note { margin: .3rem 0 0; font-size: .84rem; line-height: 1.4; opacity: .8; }
+/* "Total is inclusive of taxes and charges.": right under the total, 2px smaller than the note below it */
+.bill__note--inclusive { margin-top: .1rem; font-size: calc(.84rem - 2px); }
 .bill__row--off { color: #b04a17; font-weight: 600; }
 .bill__row--sum { font-weight: 800; font-size: 1.15rem; color: var(--ink); }
 .earn { display: flex; align-items: center; gap: .5rem; margin-top: .6rem; font-size: .88rem; }
@@ -308,9 +310,6 @@
 .slip::after { content: ""; position: absolute; top: 9px; left: 0; right: 0; height: 4px; border-radius: 2px; background: #0b0d0c; z-index: 3; }
 .slip__paper { position: relative; overflow: hidden; padding: 0 2px 20px; filter: drop-shadow(0 14px 16px rgba(45, 36, 22, .2)); }
 .slip .receipt { max-height: none; overflow: visible; padding: 1.9rem 1.4rem 2.3rem; border-radius: 0; background: linear-gradient(rgba(0, 0, 0, .1), transparent 14px), linear-gradient(90deg, rgba(120, 100, 60, .06), transparent 9%, transparent 91%, rgba(120, 100, 60, .06)), #fffefa; }
-.slip--print .receipt { animation: printOut 2.4s steps(24) both; }
-@keyframes printOut { from { transform: translateY(-100%); } to { transform: none; } }
-@media (prefers-reduced-motion: reduce) { .slip--print .receipt { animation: none; } }
 .till { font-family: "Courier New", Courier, ui-monospace, monospace; font-size: .95rem; line-height: 1.4; color: #1f1f1f; font-variant-numeric: tabular-nums; }
 .till__rule { display: block; height: 1.2em; overflow: hidden; white-space: nowrap; color: #444; letter-spacing: .04em; margin: .25rem 0; }
 .till__rule::before { content: "------------------------------------------------------------------------------------------"; }
@@ -319,6 +318,8 @@
 .till__gst { text-align: center; font-weight: 700; margin: 0 0 .5rem; }
 .till__sub { text-align: center; margin: .3rem 0; }
 .till__note { text-align: center; margin: .6rem 0 0; font-size: .84rem; }
+.till__note--inclusive { margin-top: .4rem; font-size: calc(.84rem - 2px); }
+.till__note--inclusive + .till__note { margin-top: .25rem; }
 .till__pair { display: flex; justify-content: space-between; gap: 1rem; margin-top: .15rem; }
 .till__pair span:last-child { text-align: right; }
 .till__table { margin: .7rem 0 .5rem; text-align: center; font-weight: 700; font-size: 1.9rem; line-height: 1.1; transform: scaleX(.78); }
@@ -350,16 +351,28 @@
 .who div { min-width: 0; overflow-wrap: anywhere; }
 /* "Order placed": a green tick, the token (order number) and the bill below. No tracking after this. */
 .placed { display: grid; justify-items: center; text-align: center; gap: .35rem; }
-.placed__tick { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--green); color: #fff; animation: placedPop .45s cubic-bezier(.2, 1.4, .4, 1) both; }
+.placed__tick { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--green); color: #fff; animation: placedPop .45s cubic-bezier(.2, 1.4, .4, 1) both, placedRing 1s .75s ease-out both; }
 .placed__tick svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+/* the check mark draws itself once the circle is in */
+.placed__tick path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: placedTick .45s .4s cubic-bezier(.65, 0, .35, 1) forwards; }
+@keyframes placedTick { to { stroke-dashoffset: 0; } }
+@keyframes placedRing { from { box-shadow: 0 0 0 0 rgba(62, 90, 68, .45); } to { box-shadow: 0 0 0 18px rgba(62, 90, 68, 0); } }
 .placed__token { padding: .3rem 1rem; border-radius: 99px; background: var(--sage-2); color: var(--ink); font-size: 1.05rem; }
 .placed__token b { font-size: 1.25rem; }
+/* the thank-you under the token: fades in once the tick has drawn itself */
+.placed__thanks { display: grid; gap: .35rem; justify-items: center; max-width: 30rem; margin-top: .6rem; padding: 0 .5rem; animation: placedThanks .5s .9s ease-out both; }
+.placed__thanks p { margin: 0; text-wrap: balance; }
+.placed__thanks-big { font-size: clamp(1.2rem, 1rem + 1vw, 1.45rem); font-weight: 800; color: var(--ink); line-height: 1.3; }
+.placed__thanks-small { font-size: 1rem; color: color-mix(in srgb, var(--ink) 72%, var(--muted)); line-height: 1.5; max-width: 24rem; }
+@keyframes placedThanks { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes placedPop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .placed__tick { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .placed__tick, .placed__thanks { animation: none; } .placed__tick path { animation: none; stroke-dashoffset: 0; } }
 
 /* order status */
 .won { text-align: center; font-weight: 700; color: var(--ink); font-size: 1.1rem; }
-.won--one { display: flex; justify-content: center; align-items: center; gap: .5rem; font-size: 1rem; }
+/* the icon sits right before the first word (inline), so when the line wraps on a phone it stays with the text, centred */
+.won--one { font-size: 1rem; text-wrap: balance; }
+.won--one svg { display: inline-block; vertical-align: -3px; margin-right: .4rem; }
 .narrow .stars { margin: 0; }
 
 /* offers and the treat wheel */

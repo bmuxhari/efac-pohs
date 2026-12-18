@@ -192,14 +192,15 @@ const itemRows = (items, free) => items.map((i) => `<div class="bill__row"><span
   + (free ? `<div class="bill__row bill__row--free"><span>1 × ${esc(free.name.replace(/ \(FREE\)$/, ""))}</span><span>FREE</span></div>` : ""); // the reward's free item
 /* the service charge is optional: the café takes it off when asked (admin > Payments), and the bill here follows */
 const CHARGE_NOTE = "The service charge is optional. Ask our staff to remove it.";
+/* the customer sees only the total: the service charge, CGST and SGST are in it, not listed (the amounts are the same;
+   the admin and the printed bill still list them) */
+const INCLUSIVE_NOTE = "Total is inclusive of taxes and charges.";
 const billRows = (t) => `
   <div class="bill__row"><span>Subtotal</span><span>${rs(t.subtotal)}</span></div>
   ${t.reward?.item ? `<div class="bill__row bill__row--off"><span>${esc(t.reward.rule === FIRST_ORDER ? "First order" : t.reward.name)}</span><span>${esc(t.reward.item.name)} free</span></div>` : ""}
   ${t.discount ? `<div class="bill__row bill__row--off"><span>${t.reward ? `${esc(t.reward.rule === FIRST_ORDER ? "First order" : t.reward.name)} ${t.percent}% off` : `Offer ${t.percent}% off`}</span><span>−${rs(t.discount)}</span></div>` : t.usedReward || t.needs ? "" : `<div class="bill__row"><span>Offer</span><span>${rs(0)}</span></div>`}
-  ${CHARGES_ON ? `<div class="bill__row"><span>Service charge ${CHARGES.service}%</span><span>${rs(t.serviceCharge)}</span></div>
-  <div class="bill__row"><span>CGST ${CHARGES.cgst}%</span><span>${rs(t.cgst)}</span></div>
-  <div class="bill__row"><span>SGST ${CHARGES.sgst}%</span><span>${rs(t.sgst)}</span></div>` : ""}
   <div class="bill__row bill__row--sum"><span>Total</span><span>${rs(t.total)}</span></div>
+  ${CHARGES_ON ? `<p class="bill__note bill__note--inclusive">${INCLUSIVE_NOTE}</p>` : ""}
   ${CHARGES_ON && t.serviceCharge ? `<p class="bill__note">${CHARGE_NOTE}</p>` : ""}`;
 
 /* "How many people are at your table?", asked before every order. 0: not answered yet. The answer is kept for this table
@@ -236,10 +237,9 @@ function needsPeople() {
 }
 /* the bill for a placed order, laid out like a printed till receipt; add-ons sit under their dish.
    One bill for the whole order: the customer never sees how it is split between the bar and the kitchen.
-   still: a past order's bill, opened from the profile, which doesn't print out again */
-let printed = "";
+   It shows straight away (no printing-out animation); the total includes the service charge and GST, not listed here. */
 const kotOf = (o) => o.kotNumber ?? o.number; // the order's token, from 1 each day; o.number is the bill number, which never starts again
-function billSlip(o, { still = false } = {}) {
+function billSlip(o) {
   const when = new Date(o.placedAt), num = (n) => Number(n).toLocaleString("en-IN");
   const date = when.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).replace(/ /g, "-");
   const time = when.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -249,8 +249,7 @@ function billSlip(o, { still = false } = {}) {
   }).join("");
   const off = o.reward ? `${o.reward.rule === FIRST_ORDER ? "First order" : rewardRule(o.reward.rule)?.name || "Reward"} ${o.percent}% off` : o.usedReward ? `Loyalty ${o.percent}% off` : `Offer ${o.percent}% off`;
   const count = o.items.filter((i) => !String(i.id).includes("~")).reduce((s, i) => s + i.qty, 0);
-  const print = !still && printed !== o.id; if (!still) printed = o.id; // it prints out once, not every time the page updates
-  return `<section class="slip${print ? " slip--print" : ""}"><div class="slip__paper"><div class="receipt till">
+  return `<section class="slip"><div class="slip__paper"><div class="receipt till">
     ${CAFE?.gstNumber ? `<p class="till__gst">GSTIN: ${esc(CAFE.gstNumber)}</p>` : ""}
     <i class="till__rule till__rule--double"></i><p class="till__title">TABLE</p><i class="till__rule till__rule--double"></i>
     <p class="till__sub">BILL</p>
@@ -267,10 +266,10 @@ function billSlip(o, { still = false } = {}) {
     ${o.dessertOff ? `<div class="till__row till__row--sum"><span>Free dessert</span><span></span><span>-${num(o.dessertOff)}</span></div>` : ""}
     ${o.drinkOff ? `<div class="till__row till__row--sum"><span>Free beverage</span><span></span><span>-${num(o.drinkOff)}</span></div>` : ""}
     ${o.discount ? `<div class="till__row till__row--sum"><span>${off}</span><span></span><span>-${num(o.discount)}</span></div>` : o.usedReward ? "" : `<div class="till__row till__row--sum"><span>Offer</span><span></span><span>0</span></div>`}
-    ${[["Service charge", o.serviceCharge, CHARGES.service], ["CGST", o.cgst, CHARGES.cgst], ["SGST", o.sgst, CHARGES.sgst]].filter(([, amount]) => amount).map(([name, amount, percent]) => `<div class="till__row till__row--sum"><span>${name} ${percent}%</span><span></span><span>${num(amount)}</span></div>`).join("")}
     <i class="till__rule till__rule--double"></i>
     <div class="till__row till__total"><span>TOTAL</span><span></span><span>Rs ${num(o.total)}</span></div>
     <i class="till__rule till__rule--double"></i>
+    ${o.serviceCharge || o.cgst || o.sgst ? `<p class="till__note till__note--inclusive">${INCLUSIVE_NOTE}</p>` : ""}
     ${o.serviceCharge && !o.isPaid ? `<p class="till__note">${CHARGE_NOTE}</p>` : ""}</div></div></section>`;
 }
 /* what this order did for the customer's rewards */
@@ -460,7 +459,7 @@ const views = {
         <span class="past__txt"><b>${(dishes.length ? dishes : o.items).map((i) => `${i.qty} × ${esc(i.name)}`).join(", ")}</b><small>${clock(o.placedAt)} · Table ${o.table} · Bill ${o.number}</small></span>
         <span class="past__sum"><b>${rs(o.total)}</b>${o.status === "cancelled" ? `<small class="past__tag past__tag--off">Cancelled</small>` : isFresh(o) ? `<small class="past__tag">Order placed</small>` : ""}</span>
         <svg class="past__open" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6" /></svg></button>
-        ${open ? `<div class="past__bill">${billSlip(o, { still: true })}</div>` : ""}</li>`;
+        ${open ? `<div class="past__bill">${billSlip(o)}</div>` : ""}</li>`;
     };
     // one card for each reward: its stars, this month's dates and orders, and the months that ended
     const points = (r) => {
@@ -513,7 +512,10 @@ const views = {
         <span class="placed__tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
         <h1>Order placed</h1>
         <p class="placed__token">Your token <b>#${kotOf(o)}</b></p>
-        <p class="lede">We've got it, table ${o.table}. We'll bring it to your table. Here's your bill.</p></div>
+        <div class="placed__thanks">
+          <p class="placed__thanks-big">🎉 Thank you for your order!</p>
+          <p class="placed__thanks-small">❤️ Do visit us again soon — until then, we’ll miss you! 💕</p>
+        </div></div>
       ${earnedNote(o)}
       ${billSlip(o)}
       ${reviewCard()}
