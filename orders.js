@@ -130,25 +130,42 @@ function totals() {
   const items = lines();
   return { items, count: items.reduce((s, i) => s + i.qty, 0), ...priceOrder(items, state.user || {}, Date.now(), state.choice) };
 }
-/* what the customer gets by spending a little more: the normal offers, which an order using a reward doesn't get */
+/* what the customer gets by spending a little more, as marks on one bar: the normal offers (which an order using a
+   reward doesn't get, and only in offer hours) and, for a logged-in customer, the star of each reward (Reward 249, 499,
+   999, 1999), at the order size where its range starts. Each order earns one star, in its own range; a reward that is
+   ready shows a gift instead, as that order uses it. Marks at the same amount share one place: "5% off" with a star. */
 function offerSteps(t) {
   return offersOn() && !t.usedReward && !t.needs ? OFFERS.map(([min, off]) => [min, `${off}% off`]) : [];
 }
+function meterSteps(t) {
+  const steps = new Map(offerSteps(t).map(([min, off]) => [min, { min, off, rule: null }]));
+  if (state.user?.loyalty && !t.usedReward && !t.needs && !t.skipped)
+    for (const r of starRewards()) steps.set(r.min, { min: r.min, off: steps.get(r.min)?.off ?? null, rule: r });
+  return [...steps.values()].sort((a, b) => a.min - b.min);
+}
+// "a Reward 499 star", "your Reward 499 (ready)", "5% off + a Reward 999 star"
+const stepWhat = (s) => [s.off, s.rule && (cardOf(s.rule).ready ? `your ${esc(s.rule.name)} (ready)` : `a ${esc(s.rule.name)} star`)].filter(Boolean).join(" + ");
 function nextOffer(t) {
   if (t.usedReward || t.needs) return "";
-  const steps = offerSteps(t), next = steps.find(([min]) => t.subtotal < min);
-  if (!next) return steps.length ? "You get our best offer" : offersOn() ? "" : `Weekend offers run from ${WEEKEND_HOURS}`;
-  return `Add ${rs(next[0] - t.subtotal)} more for ${next[1]}`;
+  const steps = meterSteps(t), next = steps.find((s) => t.subtotal < s.min);
+  // what this order gets already: its star (with the count it reaches) and its bill offer
+  const star = t.starRule && rewardRule(t.starRule), card = star && cardOf(star), offer = offerSteps(t).filter(([min]) => t.subtotal >= min).pop();
+  const got = [star && `${esc(star.name)} star ✓ (${Math.min(card.stars + 1, star.starsNeeded)} of ${star.starsNeeded})`, offer && `${offer[1]} ✓`].filter(Boolean).join(" · ");
+  if (next) return got ? `${got} · ${rs(next.min - t.subtotal)} more for ${stepWhat(next)}` : `Add ${rs(next.min - t.subtotal)} more for ${stepWhat(next)}`;
+  if (got) return offer ? `${got} · You get our best offer` : got;
+  return offerSteps(t).length ? "You get our best offer" : offersOn() ? "" : `Weekend offers run from ${WEEKEND_HOURS}`;
 }
-/* fills up as the order grows, with evenly spaced marks, one for each offer */
+/* fills up as the order grows, with evenly spaced marks, one for each amount */
 let filled = 0;
 function spendMeter(t) {
-  const steps = offerSteps(t);
+  const steps = meterSteps(t);
   if (!steps.length) { filled = 0; return nextOffer(t) ? `<div class="offers"><p class="offer-note">${nextOffer(t)}</p></div>` : ""; }
-  const x = (i) => i < 0 ? 0 : (i + .5) / steps.length, at = steps.findIndex(([min]) => t.subtotal < min), from = at > 0 ? steps[at - 1][0] : 0;
-  const p = at < 0 ? 1 : x(at - 1) + (x(at) - x(at - 1)) * (t.subtotal - from) / (steps[at][0] - from), was = filled;
+  const x = (i) => i < 0 ? 0 : (i + .5) / steps.length, at = steps.findIndex((s) => t.subtotal < s.min), from = at > 0 ? steps[at - 1].min : 0;
+  const p = at < 0 ? 1 : x(at - 1) + (x(at) - x(at - 1)) * (t.subtotal - from) / (steps[at].min - from), was = filled;
   filled = p;
-  return `<div class="offers"><p class="offer-note">${nextOffer(t)}</p><div class="meter" style="--was:${was};--p:${p}" role="group" aria-label="Offers"><div class="meter__track"><i></i></div>${steps.map(([min, get], i) => `<div class="meter__mark ${t.subtotal >= min ? "got" : ""}" style="--x:${x(i)}"><b>${get}</b><span>${rs(min)}</span></div>`).join("")}</div></div>`;
+  const label = (s) => s.rule ? `${cardOf(s.rule).ready ? GIFT : STAR}${s.off || (cardOf(s.rule).ready ? "ready" : "star")}` : s.off;
+  const title = (s) => [s.off, s.rule && (cardOf(s.rule).ready ? `${s.rule.name} ready` : `${s.rule.name} star`)].filter(Boolean).join(" and ");
+  return `<div class="offers"><p class="offer-note">${nextOffer(t)}</p><div class="meter" style="--was:${was};--p:${p}" role="group" aria-label="Offers and stars"><div class="meter__track"><i></i></div>${steps.map((s, i) => `<div class="meter__mark ${t.subtotal >= s.min ? "got" : ""}${s.rule ? " meter__mark--star" : ""}" style="--x:${x(i)}" title="${esc(title(s))} from ${rs(s.min)}"><b>${label(s)}</b><span>${rs(s.min)}</span></div>`).join("")}</div></div>`;
 }
 const stepper = (m) => buyButton(m, state.cart[m.id]);
 /* the add-ons for a dish, once it is in the cart */

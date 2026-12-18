@@ -195,6 +195,11 @@
 .meter__mark b { display: block; color: var(--ink); font-size: .82rem; }
 .meter__mark.got::before { background: var(--orange); border-color: var(--orange); }
 .meter__mark.got b { color: #b04a17; }
+/* a reward's star (or its gift, when it's ready) before the mark's words */
+.meter__mark--star b { display: flex; align-items: center; justify-content: center; gap: 3px; }
+.meter__mark--star b svg { width: 13px; height: 13px; flex: none; fill: #e5a41b; }
+.meter__mark--star b svg:has(path + path) { fill: none; stroke: var(--orange); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.meter__mark--star.got b svg:not(:has(path + path)) { fill: var(--orange); }
 /* add-ons under a dish */
 .extras { grid-column: 1 / -1; }
 .extras:empty { display: none; }
