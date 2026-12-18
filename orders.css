@@ -295,7 +295,7 @@
 .bill .btn { width: 100%; padding-inline: 1rem; }
 .bill__row { display: flex; justify-content: space-between; gap: 1rem; padding: .22rem 0; font-variant-numeric: tabular-nums; }
 .bill__note { margin: .3rem 0 0; font-size: .84rem; line-height: 1.4; opacity: .8; }
-/* "Total is inclusive of taxes and charges.": right under the total, 2px smaller than the note below it */
+/* "Total is inclusive of taxes and charges.": right under the total, small */
 .bill__note--inclusive { margin-top: .1rem; font-size: calc(.84rem - 2px); }
 .bill__row--off { color: #b04a17; font-weight: 600; }
 .bill__row--sum { font-weight: 800; font-size: 1.15rem; color: var(--ink); }
@@ -319,7 +319,6 @@
 .till__sub { text-align: center; margin: .3rem 0; }
 .till__note { text-align: center; margin: .6rem 0 0; font-size: .84rem; }
 .till__note--inclusive { margin-top: .4rem; font-size: calc(.84rem - 2px); }
-.till__note--inclusive + .till__note { margin-top: .25rem; }
 .till__pair { display: flex; justify-content: space-between; gap: 1rem; margin-top: .15rem; }
 .till__pair span:last-child { text-align: right; }
 .till__table { margin: .7rem 0 .5rem; text-align: center; font-weight: 700; font-size: 1.9rem; line-height: 1.1; transform: scaleX(.78); }

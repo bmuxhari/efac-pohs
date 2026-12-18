@@ -190,18 +190,15 @@ const stepper = (m) => buyButton(m, state.cart[m.id]);
 const extras = (m) => state.cart[m.id] ? addOnsFor(m).map((a) => `<div class="extra"><span>${a.label} <b>+${rs(a.price)}</b></span><div data-step="${a.id}">${stepper(a)}</div></div>`).join("") : "";
 const itemRows = (items, free) => items.map((i) => `<div class="bill__row"><span>${i.qty} × ${esc(i.name)}</span><span>${rs(i.price * i.qty)}</span></div>`).join("")
   + (free ? `<div class="bill__row bill__row--free"><span>1 × ${esc(free.name.replace(/ \(FREE\)$/, ""))}</span><span>FREE</span></div>` : ""); // the reward's free item
-/* the service charge is optional: the café takes it off when asked (admin > Payments), and the bill here follows */
-const CHARGE_NOTE = "The service charge is optional. Ask our staff to remove it.";
 /* the customer sees only the total: the service charge, CGST and SGST are in it, not listed (the amounts are the same;
-   the admin and the printed bill still list them) */
+   the admin and the printed bill still list them). The service charge is still optional: staff take it off in admin > Payments */
 const INCLUSIVE_NOTE = "Total is inclusive of taxes and charges.";
 const billRows = (t) => `
   <div class="bill__row"><span>Subtotal</span><span>${rs(t.subtotal)}</span></div>
   ${t.reward?.item ? `<div class="bill__row bill__row--off"><span>${esc(t.reward.rule === FIRST_ORDER ? "First order" : t.reward.name)}</span><span>${esc(t.reward.item.name)} free</span></div>` : ""}
   ${t.discount ? `<div class="bill__row bill__row--off"><span>${t.reward ? `${esc(t.reward.rule === FIRST_ORDER ? "First order" : t.reward.name)} ${t.percent}% off` : `Offer ${t.percent}% off`}</span><span>−${rs(t.discount)}</span></div>` : t.usedReward || t.needs ? "" : `<div class="bill__row"><span>Offer</span><span>${rs(0)}</span></div>`}
   <div class="bill__row bill__row--sum"><span>Total</span><span>${rs(t.total)}</span></div>
-  ${CHARGES_ON ? `<p class="bill__note bill__note--inclusive">${INCLUSIVE_NOTE}</p>` : ""}
-  ${CHARGES_ON && t.serviceCharge ? `<p class="bill__note">${CHARGE_NOTE}</p>` : ""}`;
+  ${CHARGES_ON ? `<p class="bill__note bill__note--inclusive">${INCLUSIVE_NOTE}</p>` : ""}`;
 
 /* "How many people are at your table?", asked before every order. 0: not answered yet. The answer is kept for this table
    for a few hours, so a second order on the same visit doesn't ask again. */
@@ -269,8 +266,7 @@ function billSlip(o) {
     <i class="till__rule till__rule--double"></i>
     <div class="till__row till__total"><span>TOTAL</span><span></span><span>Rs ${num(o.total)}</span></div>
     <i class="till__rule till__rule--double"></i>
-    ${o.serviceCharge || o.cgst || o.sgst ? `<p class="till__note till__note--inclusive">${INCLUSIVE_NOTE}</p>` : ""}
-    ${o.serviceCharge && !o.isPaid ? `<p class="till__note">${CHARGE_NOTE}</p>` : ""}</div></div></section>`;
+    ${o.serviceCharge || o.cgst || o.sgst ? `<p class="till__note till__note--inclusive">${INCLUSIVE_NOTE}</p>` : ""}</div></div></section>`;
 }
 /* what this order did for the customer's rewards */
 function earnedNote(o) {
