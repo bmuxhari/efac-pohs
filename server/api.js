@@ -5,7 +5,7 @@ import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { keysFrom, makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
-import { MENU, findItem, isServedNow, SPECIALS_DAYS, SPECIALS_HOURS, ORDER_NEWS, isTable, MOST_PEOPLE, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, WEB_ORDERING, priceNow, priceOrder, CHARGES_ON, chargesOn, applyMenu, REWARDS, FIRST_ORDER, rewardRule, rewardCard, prizeSlots, prizeChoices, firstOffer, landOn } from "../menu-data.js";
+import { MENU, findItem, isServedNow, SPECIALS_DAYS, SPECIALS_HOURS, ORDER_NEWS, isTable, MOST_PEOPLE, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, WEB_ORDERING, priceNow, priceOrder, CHARGES_ON, chargesOn, applyMenu, REWARDS, FIRST_ORDER, BIG_ORDER, isChoiceOffer, bigOffer, rewardRule, rewardCard, prizeSlots, prizeChoices, firstOffer, landOn } from "../menu-data.js";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
@@ -66,6 +66,7 @@ const NEEDS = {
   spin: (b) => `Your ${rewardRule(b.needsRule)?.name || "reward"} is ready. Please ${rewardRule(b.needsRule)?.play === "toss" ? "toss the coin" : "spin"} in your cart first, then place your order.`,
   pick: () => "Please choose your free item in your cart first.",
   first: () => `Please choose ${firstOffer()?.percentOff || 10}% off or a spin for your first order.`,
+  big: () => `Your order is over ₹${(bigOffer()?.min || 3999).toLocaleString("en-IN")}. Please choose ${bigOffer()?.percentOff || 10}% off or a spin first.`,
 };
 
 // clockOnly: just the order clock and its alerts, with no KOT printing (the print helper prints on its own)
@@ -277,7 +278,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     });
   }
   /* the customer's choices in the cart for a reward: the free item picked, and money off or a spin on the first order */
-  const readChoice = (body) => ({ pick: typeof body.reward?.pick === "string" ? body.reward.pick.slice(0, 80) : undefined, first: ["percent", "spin"].includes(body.reward?.first) ? body.reward.first : undefined, skip: typeof body.reward?.skip === "string" ? body.reward.skip.slice(0, 20) : undefined });
+  const readChoice = (body) => ({ pick: typeof body.reward?.pick === "string" ? body.reward.pick.slice(0, 80) : undefined, first: ["percent", "spin"].includes(body.reward?.first) ? body.reward.first : undefined, big: ["percent", "spin"].includes(body.reward?.big) ? body.reward.big : undefined, skip: typeof body.reward?.skip === "string" ? body.reward.skip.slice(0, 20) : undefined });
 
   async function sendWhatsApp(phone, code) {
     const r = await fetch(`https://graph.facebook.com/${env.WHATSAPP_API_VERSION || "v23.0"}/${env.WHATSAPP_PHONE_ID}/messages`, {
@@ -731,7 +732,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       menuReadAt = 0; await freshMenu(); // the stock as it is right now, so nobody wins an item that has run out
       const items = readItems(body), user = await userOut(u), ruleId = String(body.rule || ""), rule = rewardRule(ruleId);
       if (!user.loyalty || !rule) throw new Fail(400, "That reward isn't on right now.");
-      const bill = priceOrder(items, user, Date.now(), { first: "spin" }), card = rewardCard(user, ruleId);
+      const bill = priceOrder(items, user, Date.now(), { first: "spin", big: "spin" }), card = rewardCard(user, ruleId);
       if (bill.needs !== "spin" || bill.needsRule !== ruleId) {
         if (card.prize) return { prize: card.prize, user }; // spun already: the same result
         throw new Fail(409, `Your order isn't in the range for ${rule.name} right now. Please check your order.`);
@@ -740,7 +741,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       if (!slots.length) throw new Fail(503, `${rule.name} has nothing in stock to win right now. Please ask our staff.`);
       const won = landOn(rule, slots, randomInt(slots.length)); // "Always win" in the admin, or random
       const prize = { id: won.id, kind: won.kind, label: won.label, itemIds: won.itemIds, categoryId: won.categoryId ?? null, ...(won.kind === "percent" ? { percent: won.percent } : {}) };
-      if (ruleId === FIRST_ORDER) must(await db().from("customer_rewards").upsert({ customer_id: u.id, rule_id: FIRST_ORDER }, { onConflict: "customer_id,rule_id", ignoreDuplicates: true }), "save spin");
+      if (isChoiceOffer(ruleId)) must(await db().from("customer_rewards").upsert({ customer_id: u.id, rule_id: ruleId }, { onConflict: "customer_id,rule_id", ignoreDuplicates: true }), "save spin");
       let save = db().from("customer_rewards").update({ prize, updated_at: new Date().toISOString() }).eq("customer_id", u.id).eq("rule_id", ruleId);
       const runOut = card.prize && card.prize.kind !== "percent" && !prizeChoices(card.prize).length; // what was won has run out since
       save = runOut ? save.eq("prize->>id", String(card.prize.id)) : save.is("prize", null);

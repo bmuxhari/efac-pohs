@@ -15,7 +15,7 @@ import { rupees } from "../sample-data/sampleCafeHistory";
 import { canChangeMenu, useStaffMember } from "../supabase/useAdminSession";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import {
-  FIRST_ORDER, removeBillOffer, saveBillOffer, saveReward, setBillOfferOn, setRewardOn, useOffersData,
+  BIG_ORDER, FIRST_ORDER, isChoiceOffer, offerName, removeBillOffer, saveBillOffer, saveReward, setBillOfferOn, setRewardOn, useOffersData,
   type BillOffer, type MenuProduct, type MenuSection, type OffersData, type RewardPrize, type RewardRule,
 } from "./useOffersData";
 import styles from "./OffersPage.module.css";
@@ -33,7 +33,7 @@ const prizeLabels = (rule: RewardRule) => {
 };
 /* what a reward gives, in one line */
 function rewardGives(rule: RewardRule) {
-  if (rule.id === FIRST_ORDER) return `${rule.percentOff}% off, or a spin: ${prizeLabels(rule)}`;
+  if (isChoiceOffer(rule.id)) return `${rule.percentOff}% off, or a spin: ${prizeLabels(rule)}`;
   const play = `${rule.play === "toss" ? "Coin toss" : "Spin"}: ${prizeLabels(rule)}`;
   return rule.spinMin != null ? `At ${rule.starsNeeded + 1}th order bill between ${rupees(rule.spinMin)} and ${rupees(4000)} and get flat ${rule.spinPercentOff || rule.percentOff}% off + spin: ${prizeLabels(rule)}` : play;
 }
@@ -62,7 +62,8 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
 
   const sortedOffers = [...billOffers].sort((a, b) => a.minSpend - b.minSpend);
   const rewardOrders = ordersThisMonth.filter((order) => order.rewardRule);
-  const starRewardOrders = rewardOrders.filter((order) => order.rewardRule !== FIRST_ORDER);
+  const starRewardOrders = rewardOrders.filter((order) => !isChoiceOffer(order.rewardRule ?? ""));
+  const bigOrders = rewardOrders.filter((order) => order.rewardRule === BIG_ORDER).length;
   const itemRewards = starRewardOrders.filter((order) => order.rewardHasItem).length;
 
   // Runs one save: shows the problem if it fails, otherwise the done message, then fetches everything again
@@ -93,7 +94,7 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
         <StatCard label="Discounts given" value={rupees(ordersThisMonth.reduce((sum, order) => sum + order.discount + order.drinkOff + order.dessertOff + (order.rewardHasItem ? order.rewardOff : 0), 0))} Icon={TicketPercent} note="This month: offers, and free items from rewards" />
         <StatCard label="Bill offers used" value={ordersThisMonth.filter((order) => order.percent > 0 && !order.usedReward).length} Icon={Percent} note="Orders this month" />
         <StatCard label="Rewards used" value={starRewardOrders.length} Icon={Star} note={`${itemRewards} free items, ${starRewardOrders.length - itemRewards} money off`} />
-        <StatCard label="First order offers" value={rewardOrders.length - starRewardOrders.length} Icon={Gift} note="Used this month" />
+        <StatCard label="First and big order offers" value={rewardOrders.length - starRewardOrders.length} Icon={Gift} note={`Used this month: ${rewardOrders.length - starRewardOrders.length - bigOrders} first, ${bigOrders} big`} />
       </StatCardRow>
 
       <SectionCard
@@ -148,8 +149,8 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
               rowKey={(rule) => rule.id}
               emptyMessage="No rewards."
               columns={[
-                { key: "reward", header: "Reward", isMainColumn: true, render: (rule) => <span className={styles["reward-name-cell"]}><b>{rule.id === FIRST_ORDER ? "First order offer" : rule.name}</b><small>{rule.id === FIRST_ORDER ? `First order of ${rupees(rule.minSpend)} or more` : `Orders of ${rangeOf(rule)}`}</small></span> },
-                { key: "stars", header: "Stars", canWrap: true, render: (rule) => (rule.id === FIRST_ORDER ? "None needed" : `${rule.starsNeeded} within ${months(rule.validMonths)}`) },
+                { key: "reward", header: "Reward", isMainColumn: true, render: (rule) => <span className={styles["reward-name-cell"]}><b>{offerName(rule)}</b><small>{rule.id === FIRST_ORDER ? `First order of ${rupees(rule.minSpend)} or more` : rule.id === BIG_ORDER ? `Every order of ${rupees(rule.minSpend)} or more` : `Orders of ${rangeOf(rule)}`}</small></span> },
+                { key: "stars", header: "Stars", canWrap: true, render: (rule) => (isChoiceOffer(rule.id) ? "None needed" : `${rule.starsNeeded} within ${months(rule.validMonths)}`) },
                 { key: "gives", header: "Gives", canWrap: true, render: (rule) => <span className={styles["reward-gives-cell"]}>{rewardGives(rule)}</span> },
                 { key: "used", header: "Used this month", canWrap: true, render: (rule) => rewardOrders.filter((order) => order.rewardRule === rule.id).length },
                 {
@@ -157,7 +158,7 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
                     <ToggleSwitch
                       isOn={rule.isOn} label={`${rule.name} on`} onText="On" offText="Off"
                       isDisabled={!canEdit || busyKey === `reward-on-${rule.id}`}
-                      onChange={(isOn) => void runSave(`reward-on-${rule.id}`, () => setRewardOn(rule.id, isOn), `${rule.id === FIRST_ORDER ? "First order offer" : rule.name} turned ${isOn ? "on" : "off"}`)}
+                      onChange={(isOn) => void runSave(`reward-on-${rule.id}`, () => setRewardOn(rule.id, isOn), `${offerName(rule)} turned ${isOn ? "on" : "off"}`)}
                     />
                   ),
                 },
@@ -184,7 +185,7 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
           menuSections={menuSections}
           reload={reload}
           isSaving={Boolean(busyKey)}
-          onSave={async (rule) => { if (await runSave("reward", () => saveReward(rule, rewardBeingEdited), `${rule.id === FIRST_ORDER ? "First order offer" : rule.name} saved`)) setRewardBeingEdited(null); }}
+          onSave={async (rule) => { if (await runSave("reward", () => saveReward(rule, rewardBeingEdited), `${offerName(rule)} saved`)) setRewardBeingEdited(null); }}
           onClose={() => setRewardBeingEdited(null)}
         />
       )}
@@ -339,7 +340,8 @@ function RewardModal({ rule, menuProducts, menuSections, reload, isSaving, onSav
   rule: RewardRule; menuProducts: MenuProduct[]; menuSections: MenuSection[]; reload: () => Promise<void>; isSaving: boolean;
   onSave: (rule: RewardRule) => void; onClose: () => void;
 }) {
-  const isFirst = rule.id === FIRST_ORDER;
+  const isFirst = isChoiceOffer(rule.id); // the first or the big order offer: money off or a spin, no stars to collect
+  const isBig = rule.id === BIG_ORDER;
   const [texts, setTexts] = useState({
     name: rule.name, min: String(rule.minSpend), max: rule.maxSpend == null ? "" : String(rule.maxSpend), stars: String(rule.starsNeeded),
     months: String(rule.validMonths), spinMin: rule.spinMin == null ? "" : String(rule.spinMin), percent: String(rule.percentOff),
@@ -437,8 +439,8 @@ function RewardModal({ rule, menuProducts, menuSections, reload, isSaving, onSav
   const listIds = new Set(newList.map((product) => product.id));
   return (
     <AdminModal
-      title={isFirst ? "First order offer" : `Edit ${rule.name}`}
-      subtitle={isFirst ? "A customer's first order, if it is big enough: they choose money off or a spin. It earns its star too." : "Changes count from the next order. Stars already collected stay."}
+      title={isFirst ? offerName(rule) : `Edit ${rule.name}`}
+      subtitle={isBig ? "Every order this big, any day (weekends during offer hours only): the customer chooses money off or a spin. It earns its star too. A ready Reward 1999 is used instead." : isFirst ? "A customer's first order, if it is big enough: they choose money off or a spin. It earns its star too." : "Changes count from the next order. Stars already collected stay."}
       onClose={onClose}
       onSubmit={save}
       footer={<><AdminButton variant="secondary" onClick={onClose}>Cancel</AdminButton><AdminButton type="submit" disabled={isSaving}>{isSaving ? "Saving…" : "Save reward"}</AdminButton></>}
@@ -448,7 +450,7 @@ function RewardModal({ rule, menuProducts, menuSections, reload, isSaving, onSav
           <input id="reward-name" className={formInputClass} value={texts.name} maxLength={40} onChange={(event) => setTexts({ ...texts, name: event.target.value })} aria-invalid={Boolean(errors.name)} autoComplete="off" />
         </FormField>
         {isFirst ? (
-          <FormField label="First order of at least (₹)" htmlFor="reward-min" error={errors.min}>{numberInput("min")}</FormField>
+          <FormField label={isBig ? "Orders of at least (₹)" : "First order of at least (₹)"} htmlFor="reward-min" error={errors.min}>{numberInput("min")}</FormField>
         ) : (
           <>
             <div className={formTwoColumnClass}>

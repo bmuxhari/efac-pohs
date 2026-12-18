@@ -184,7 +184,7 @@
 .reward--ready .reward__text b { color: #f6c9a6; }
 .reward--ready .reward__text b::before { content: ""; display: inline-block; width: 8px; height: 8px; margin: 0 .5rem .12rem 0; border-radius: 50%; background: #f6c9a6; box-shadow: 0 0 0 4px rgba(246, 201, 166, .25); animation: starNext 1.8s ease-in-out infinite; }
 /* offers, in the order summary */
-.offers { margin-top: 1rem; padding-top: .9rem; border-top: 1.5px dashed #cfc8b8; }
+.offers { container-type: inline-size; margin-top: 1rem; padding-top: .9rem; border-top: 1.5px dashed #cfc8b8; }
 .offers .offer-note { margin: 0 0 .9rem; }
 .meter { position: relative; height: 58px; }
 .meter__track { height: 8px; border-radius: 8px; background: var(--sage-3); overflow: hidden; }
@@ -200,6 +200,34 @@
 .meter__mark--star b svg { width: 13px; height: 13px; flex: none; fill: #e5a41b; }
 .meter__mark--star b svg:has(path + path) { fill: none; stroke: var(--orange); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .meter__mark--star.got b svg:not(:has(path + path)) { fill: var(--orange); }
+/* only the mark the order has reached is lit; the ones passed keep just their dot and amount, the ones ahead their icon */
+.meter__mark--past b { visibility: hidden; }
+.meter__mark--past span { color: var(--muted); }
+.meter__mark--now::before { box-shadow: 0 0 0 4px rgba(226, 118, 58, .22); }
+.meter__mark--now b { margin-inline: -4px; padding: 0 4px; border-radius: 6px; background: #fde9d9; }
+.meter__mark:not(.got) b svg { opacity: .8; }
+/* the big order offer, at the end: two short lines, kept inside the meter's right edge */
+.meter--big { height: 72px; }
+.meter__mark--big b { align-items: flex-start; }
+.meter__mark--big b em { font-style: normal; line-height: 1.15; text-align: left; font-size: .74rem; }
+/* a narrow meter (a phone, or the bill beside the menu): five marks share the width, so the words get a little smaller */
+@container (max-width: 400px) {
+  .meter--big .meter__mark { font-size: .7rem; }
+  .meter--big .meter__mark b { font-size: .74rem; gap: 2px; }
+  .meter--big .meter__mark--big b em { font-size: .68rem; }
+  .meter--big .meter__mark--star b svg { width: 11px; height: 11px; }
+}
+/* narrower still: each mark's icon sits over its words */
+@container (max-width: 315px) {
+  .offers .meter--big { height: 84px; }
+  .meter--big .meter__mark--star b { flex-direction: column; align-items: center; gap: 1px; }
+  .meter--big .meter__mark--big:last-child b { align-items: flex-end; }
+  .meter--big .meter__mark--big:last-child b em { text-align: right; }
+  .meter--big .meter__mark--now b { margin-inline: -2px; padding: 0 2px; }
+}
+.meter__mark--big:last-child { translate: calc(-100% + 12px); text-align: right; }
+.meter__mark--big:last-child::before { left: auto; right: 4px; margin-left: 0; }
+.meter__mark--big:last-child b { justify-content: flex-end; }
 /* add-ons under a dish */
 .extras { grid-column: 1 / -1; }
 .extras:empty { display: none; }
@@ -394,6 +422,7 @@
   .bar .offers { margin: 0; padding: 0; border: 0; }
   .bar .offers .offer-note { margin-bottom: .7rem; line-height: 1.35; }
   .bar .meter { height: 50px; }
+  .bar .meter--big { height: 62px; }
   .bar .btn { padding-inline: 1.3rem; }
 }
 /* a phone on its side has no height to spare */

@@ -4,7 +4,7 @@ import { paintCart, paintProfile, buyButton, smooth } from "./header.js";
 import { openTodaysSpecial, TODAYS_SPECIAL } from "./todays-special.js";
 import { openNotice } from "./site-notice.js";
 import { AWAY, checkArea, checkAreaQuietly, isAreaProblem } from "./ordering-area.js";
-import { photoSrc, MENU, menuNow, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, MOST_PEOPLE, GOOGLE_REVIEW_URL, OFFERS, FIRST_ORDER, rewardRule, starRewards, firstOffer, rewardFor, rangeText, rewardCard, lastDay, rewardEnds, prizeChoices, prizeSlots, ORDER_NEWS, priceOrder, getCart, saveCart, claimCart, emptyCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, WEEKEND_OFFERS, offersOn, WEB_ORDERING, tablePass, saveTablePass, canOrderHere, isAway, setAway, ORDERING_AREA_ON, CHARGES, CHARGES_ON, CAFE } from "./menu-data.js";
+import { photoSrc, MENU, menuNow, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, MOST_PEOPLE, GOOGLE_REVIEW_URL, OFFERS, FIRST_ORDER, BIG_ORDER, isChoiceOffer, bigOffer, rewardRule, starRewards, firstOffer, rewardFor, rangeText, rewardCard, lastDay, rewardEnds, prizeChoices, prizeSlots, ORDER_NEWS, priceOrder, getCart, saveCart, claimCart, emptyCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, WEEKEND_OFFERS, offersOn, WEB_ORDERING, tablePass, saveTablePass, canOrderHere, isAway, setAway, ORDERING_AREA_ON, CHARGES, CHARGES_ON, CAFE } from "./menu-data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -103,7 +103,7 @@ const GIFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v9H4z
 function offersPanel() {
   const first = firstOffer();
   const deals = [...OFFERS.map(([min, off]) => [TAG, `${off}% off`, `on orders of ${rs(min)} and above`]),
-    ...(first ? [[TAG, `${first.percentOff}% off or spin`, `on orders of above ${rs(SPIN_UPTO)}`]] : [])];
+    ...(bigOffer() ? [[GIFT, `${bigOffer().percentOff}% off or spin`, `on every order of ${rs(bigOffer().min)} and above`]] : first ? [[TAG, `${first.percentOff}% off or spin`, `on orders of above ${rs(SPIN_UPTO)}`]] : [])];
   return `<aside class="lp lp--offers" style="--n:1" aria-labelledby="offersTitle"><div class="lp__head"><span class="lp__icon">${TAG}</span><div><h2 id="offersTitle">Offers</h2><p>${offersOn() ? "On every order of the minimum amount" : `Not on right now. Today's hours are ${WEEKEND_HOURS}`}</p></div></div>
     ${deals.length ? `<ul class="deals${offersOn() ? "" : " deals--off"}">${deals.map(([icon, what, when]) => `<li><span class="deals__icon">${icon}</span><span class="deals__txt"><b>${what}</b><small>${when}</small></span></li>`).join("")}</ul><p class="lp__note deals__note"><b>Saturday and Sunday: ${WEEKEND_HOURS} only.</b> Not with a reward.</p>` : ""}</aside>`;
 }
@@ -134,18 +134,29 @@ function totals() {
    reward doesn't get, and only in offer hours) and, for a logged-in customer, the star of each reward (Reward 249, 499,
    999, 1999), at the order size where its range starts. Each order earns one star, in its own range; a reward that is
    ready shows a gift instead, as that order uses it. Marks at the same amount share one place: "5% off" with a star. */
+// the order is using the big order offer, or choosing it: the meter stays, with its mark lit
+const bigTurn = (t) => t.reward?.rule === BIG_ORDER || (t.needs !== "" && t.needsRule === BIG_ORDER);
+const meterOn = (t) => bigTurn(t) || (!t.usedReward && !t.needs);
 function offerSteps(t) {
-  return offersOn() && !t.usedReward && !t.needs ? OFFERS.map(([min, off]) => [min, `${off}% off`]) : [];
+  return offersOn() && meterOn(t) ? OFFERS.map(([min, off]) => [min, `${off}% off`]) : [];
 }
 function meterSteps(t) {
-  const steps = new Map(offerSteps(t).map(([min, off]) => [min, { min, off, rule: null }]));
-  if (state.user?.loyalty && !t.usedReward && !t.needs && !t.skipped)
-    for (const r of starRewards()) steps.set(r.min, { min: r.min, off: steps.get(r.min)?.off ?? null, rule: r });
+  const steps = new Map(offerSteps(t).map(([min, off]) => [min, { min, off, rule: null, big: null }]));
+  const at = (min) => steps.get(min) || { min, off: null, rule: null, big: null };
+  if (state.user?.loyalty && meterOn(t) && !t.skipped)
+    for (const r of starRewards()) steps.set(r.min, { ...at(r.min), rule: r });
+  const big = bigOffer(); // the big order offer, for every order of its amount, in offer hours
+  if (big && state.user?.loyalty && offersOn() && meterOn(t)) steps.set(big.min, { ...at(big.min), big });
   return [...steps.values()].sort((a, b) => a.min - b.min);
 }
-// "a Reward 499 star", "your Reward 499 (ready)", "5% off + a Reward 999 star"
-const stepWhat = (s) => [s.off, s.rule && (cardOf(s.rule).ready ? `your ${esc(s.rule.name)} (ready)` : `a ${esc(s.rule.name)} star`)].filter(Boolean).join(" + ");
+// "a Reward 499 star", "your Reward 499 (ready)", "5% off + a Reward 999 star", "10% off or a spin"
+const stepWhat = (s) => [s.off, s.rule && (cardOf(s.rule).ready ? `your ${esc(s.rule.name)} (ready)` : `a ${esc(s.rule.name)} star`), s.big && `${s.big.percentOff}% off or a spin`].filter(Boolean).join(" + ");
 function nextOffer(t) {
+  if (bigTurn(t)) { // the top of the meter: its star, and the big order offer chosen (or still to choose)
+    const star = t.starRule && rewardRule(t.starRule), card = star && cardOf(star);
+    return [star && `${esc(star.name)} star ✓ (${Math.min(card.stars + 1, star.starsNeeded)} of ${star.starsNeeded})`,
+      t.reward ? `${esc(t.reward.item ? `${t.reward.item.name} free` : `${t.percent}% off`)} ✓` : `Choose ${bigOffer()?.percentOff || 10}% off or a spin`].filter(Boolean).join(" · ");
+  }
   if (t.usedReward || t.needs) return "";
   const steps = meterSteps(t), next = steps.find((s) => t.subtotal < s.min);
   // what this order gets already: its star (with the count it reaches) and its bill offer
@@ -160,12 +171,19 @@ let filled = 0;
 function spendMeter(t) {
   const steps = meterSteps(t);
   if (!steps.length) { filled = 0; return nextOffer(t) ? `<div class="offers"><p class="offer-note">${nextOffer(t)}</p></div>` : ""; }
-  const x = (i) => i < 0 ? 0 : (i + .5) / steps.length, at = steps.findIndex((s) => t.subtotal < s.min), from = at > 0 ? steps[at - 1].min : 0;
+  // evenly spaced; with the big order mark at the end (two lines of words), the others sit a little to the left to give it room
+  const n = steps.length, lastBig = steps[n - 1].big != null && n > 1;
+  const x = (i) => i < 0 ? 0 : lastBig && i < n - 1 ? (i + .5) / (n + .45) : (i + .5) / n, at = steps.findIndex((s) => t.subtotal < s.min), from = at > 0 ? steps[at - 1].min : 0;
   const p = at < 0 ? 1 : x(at - 1) + (x(at) - x(at - 1)) * (t.subtotal - from) / (steps[at].min - from), was = filled;
   filled = p;
-  const label = (s) => s.rule ? `${cardOf(s.rule).ready ? GIFT : STAR}${s.off || (cardOf(s.rule).ready ? "ready" : "star")}` : s.off;
-  const title = (s) => [s.off, s.rule && (cardOf(s.rule).ready ? `${s.rule.name} ready` : `${s.rule.name} star`)].filter(Boolean).join(" and ");
-  return `<div class="offers"><p class="offer-note">${nextOffer(t)}</p><div class="meter" style="--was:${was};--p:${p}" role="group" aria-label="Offers and stars"><div class="meter__track"><i></i></div>${steps.map((s, i) => `<div class="meter__mark ${t.subtotal >= s.min ? "got" : ""}${s.rule ? " meter__mark--star" : ""}" style="--x:${x(i)}" title="${esc(title(s))} from ${rs(s.min)}"><b>${label(s)}</b><span>${rs(s.min)}</span></div>`).join("")}</div></div>`;
+  // each mark: the reward's icon (a cup, a glass, a cookie, a star; a gift when it's ready, or for the big order) and its words
+  const label = (s) => s.big ? `${GIFT}<em>${s.off ? `${esc(s.off)} · ` : ""}${s.big.percentOff}% off<br />or spin</em>`
+    : s.rule ? `${cardOf(s.rule).ready ? GIFT : iconOf(s.rule)}${s.off || (cardOf(s.rule).ready ? "ready" : "star")}` : s.off;
+  const title = (s) => [s.off, s.rule && (cardOf(s.rule).ready ? `${s.rule.name} ready` : `${s.rule.name} star`), s.big && `${s.big.percentOff}% off or a spin`].filter(Boolean).join(" and ");
+  // only the mark the order has reached is lit, with its icon and words; the ones passed keep just their dot and amount
+  const now = steps.findLastIndex((s) => t.subtotal >= s.min);
+  const markClass = (i) => i < now ? "got meter__mark--past" : i === now ? "got meter__mark--now" : "";
+  return `<div class="offers"><p class="offer-note">${nextOffer(t)}</p><div class="meter${steps.some((s) => s.big) ? " meter--big" : ""}" style="--was:${was};--p:${p}" role="group" aria-label="Offers and stars"><div class="meter__track"><i></i></div>${steps.map((s, i) => `<div class="meter__mark ${markClass(i)}${s.rule || s.big ? " meter__mark--star" : ""}${s.big ? " meter__mark--big" : ""}" style="--x:${x(i)}" title="${esc(title(s))} from ${rs(s.min)}"><b>${label(s)}</b><span>${rs(s.min)}</span></div>`).join("")}</div></div>`;
 }
 const stepper = (m) => buyButton(m, state.cart[m.id]);
 /* the add-ons for a dish, once it is in the cart */
@@ -608,12 +626,15 @@ function rewardBox(t) {
   const others = readyElsewhere(t);
   const first = firstOffer(), box = (cls, title, note, end = "") => `<div class="rwd${cls}"><span class="rwd__icon">${GIFT}</span><div class="rwd__txt"><b>${title}</b><small>${note}</small></div>${end}</div>`;
   const choices = (list) => `<div class="rwd__choices">${list}</div>`;
+  const big = bigOffer(), bigNote = bigLostNote(t);
+  if (t.needs === "big") return box("", `Order of ${rs(big.min)} or more`, "Choose one. This order earns a star too.",
+    choices(`<button class="rwd__choice" data-act="rewardBig" data-big="percent">${big.percentOff}% off the bill</button><button class="rwd__choice" data-act="rewardBig" data-big="spin">A spin for a free treat</button>`)) + others;
   if (t.needs === "first") return box("", `First order of ${rs(first.min)} or more`, "Choose one. This order earns a star too.",
     choices(`<button class="rwd__choice" data-act="rewardFirst" data-first="percent">${first.percentOff}% off the bill</button><button class="rwd__choice" data-act="rewardFirst" data-first="spin">A spin for a free treat</button>`));
   if (t.needs === "spin") {
     const r = rewardRule(t.needsRule), toss = playName(r) === "coin toss";
-    const first = r.id === FIRST_ORDER;
-    return box(" rwd--go", first ? "Your first order spin" : `${esc(r.name)} is ready`, `${r.spinPercentOff ? `You get ${r.spinPercentOff}% off this bill. ` : ""}${toss ? "Toss the coin" : "Spin the wheel"} to win a free treat for this order.${first ? "" : " Or keep it for a later order."}`,
+    const first = isChoiceOffer(r.id); // the first and the big order: no "Not now", it's this order's offer
+    return box(" rwd--go", esc(spinTitle(r)), `${r.spinPercentOff ? `You get ${r.spinPercentOff}% off this bill. ` : ""}${toss ? "Toss the coin" : "Spin the wheel"} to win a free treat for this order.${first ? "" : " Or keep it for a later order."}`,
       `<div class="rwd__btns"><button class="btn btn--orange btn--sm rwd__go" data-act="rewardPlay" data-rule="${r.id}">${toss ? "Toss now" : "Spin now"}</button>${first ? "" : `<button class="rwd__change" data-act="rewardSkip" data-rule="${r.id}">Not now</button>`}</div>`) + others;
   }
   if (t.needs === "pick") return box("", `You won ${esc(t.prize.label)}`, "Pick the one you'd like. It's added free.",
@@ -622,16 +643,27 @@ function rewardBox(t) {
     const r = rewardRule(t.reward.rule), won = t.reward.prize.id != null, more = !won && r?.spinMin != null && t.subtotal < r.spinMin;
     const change = t.reward.prize.kind === "pick" ? `<button class="rwd__change" data-act="rewardRepick">Change</button>`
       : t.reward.rule === FIRST_ORDER && !won ? `<button class="rwd__change" data-act="rewardFirst" data-first="">Change</button>`
+      : t.reward.rule === BIG_ORDER && !won ? `<button class="rwd__change" data-act="rewardBig" data-big="">Change</button>`
       : more ? `<button class="rwd__change" data-act="rewardSkip" data-rule="${r.id}">Not now</button>` : "";
     const lost = t.lostPrize ? `<p class="rwd-note rwd-note--oops">${GIFT}<span>Oops! Your order is now below ${rs(r.spinMin)}, so your ${esc(withBonus(r, `${prizeName(t.lostPrize)} free`))} has been removed. Only ${t.percent}% off applies.</span></p>` : "";
     return box(" rwd--done", `${esc(t.reward.rule === FIRST_ORDER ? "First order" : t.reward.name)}: ${esc(t.reward.item ? `${t.reward.item.name} free${t.percent ? ` + ${t.percent}% off` : ""}` : `${t.percent}% off`)}`,
-      more ? `Add ${rs(r.spinMin - t.subtotal)} more for ${r.spinPercentOff ? `${r.spinPercentOff}% off + ` : ""}${t.lostPrize ? `your ${esc(prizeName(t.lostPrize))} back` : "a spin"} instead, or keep it for later.` : `${t.reward.item ? "Added to this order" : "Taken off this bill"}${won && t.reward.rule !== FIRST_ORDER ? ", as you won it" : ""}. Bill offers don't apply with a reward.`, change) + lost + others;
+      more ? `Add ${rs(r.spinMin - t.subtotal)} more for ${r.spinPercentOff ? `${r.spinPercentOff}% off + ` : ""}${t.lostPrize ? `your ${esc(prizeName(t.lostPrize))} back` : "a spin"} instead, or keep it for later.` : `${t.reward.item ? "Added to this order" : "Taken off this bill"}${won && !isChoiceOffer(t.reward.rule) ? ", as you won it" : ""}. Bill offers don't apply with a reward.`, change) + lost + others;
   }
   const kept = rewardRule(t.skipped);
   if (kept) return box(" rwd--kept", `${esc(kept.name)} kept for later`, `It waits for your next order of ${rangeText(kept)}, till ${dmy(lastDay(cardOf(kept).endsAt))}. Normal bill offers apply to this order.`,
-    `<button class="rwd__change" data-act="rewardUnskip">Use it now</button>`) + others;
-  if (first && state.user.loyalty.firstOrder && t.subtotal < first.min) return others + `<p class="rwd-note">${GIFT}<span>First order: add ${rs(first.min - t.subtotal)} more for ${first.percentOff}% off or a spin.</span></p>`;
-  return others;
+    `<button class="rwd__change" data-act="rewardUnskip">Use it now</button>`) + bigNote + others;
+  if (first && state.user.loyalty.firstOrder && t.subtotal < first.min) return bigNote + others + `<p class="rwd-note">${GIFT}<span>First order: add ${rs(first.min - t.subtotal)} more for ${first.percentOff}% off or a spin.</span></p>`;
+  return bigNote + others;
+}
+/* the title over a spin: the first or big order's own, or "Reward 999 is ready" */
+const spinTitle = (r) => r.id === FIRST_ORDER ? "Your first order spin" : r.id === BIG_ORDER ? "Your big order spin" : `${r.name} is ready`;
+/* a big order spin won already, while the cart is below the big order amount (or outside offer hours): the prize waits */
+function bigLostNote(t) {
+  const big = bigOffer();
+  if (!t.bigLost || !big) return "";
+  const say = t.subtotal < big.min ? `Oops! Your order is now below ${rs(big.min)}, so your ${esc(prizeName(t.bigLost))} has been removed. Add ${rs(big.min - t.subtotal)} more to get it back.`
+    : `Your ${esc(prizeName(t.bigLost))} from the big order spin is only during offer hours (${WEEKEND_HOURS} on Saturday and Sunday).`;
+  return `<p class="rwd-note rwd-note--oops">${GIFT}<span>${say}</span></p>`;
 }
 /* the rewards that are ready but not for an order this size: "Oops" above their range, "add more" below it */
 function readyElsewhere(t) {
@@ -654,7 +686,7 @@ function needsReward() {
   box?.classList.remove("rwd--missing"); void box?.offsetWidth; box?.classList.add("rwd--missing");
   box?.scrollIntoView({ block: "center", behavior: "smooth" });
   const r = rewardRule(t.needsRule);
-  toast(t.needs === "first" ? "Choose your first order offer first." : t.needs === "pick" ? "Pick your free item first." : `${r.id === FIRST_ORDER ? "Your first order spin" : `${r.name} is ready`}. ${playName(r) === "coin toss" ? "Toss the coin" : "Spin"} first, it's free.`);
+  toast(t.needs === "first" ? "Choose your first order offer first." : t.needs === "big" ? "Choose your big order offer first." : t.needs === "pick" ? "Pick your free item first." : `${spinTitle(r)}. ${playName(r) === "coin toss" ? "Toss the coin" : "Spin"} first, it's free.`);
   return true;
 }
 /* the cart's reward bits after a choice or a spin, without moving the page */
@@ -674,7 +706,7 @@ function renderBill() {
     : `<p>Nothing here yet. Add something you like.</p>${meter}`}`;
   const bar = $("#bar");
   bar.classList.toggle("show", t.count > 0);
-  const waiting = t.needs ? `<div class="offers"><p class="offer-note rwd-bar">${GIFT}${t.needs === "spin" ? `${esc(rewardRule(t.needsRule).id === FIRST_ORDER ? "Your first order spin" : `${rewardRule(t.needsRule).name} is ready`)}. Open your order to ${playName(rewardRule(t.needsRule)) === "coin toss" ? "toss" : "spin"}.` : t.needs === "pick" ? "Open your order to pick your free item." : "First order: open your order to choose your offer."}</p></div>` : "";
+  const waiting = t.needs ? `<div class="offers"><p class="offer-note rwd-bar">${GIFT}${t.needs === "spin" ? `${esc(spinTitle(rewardRule(t.needsRule)))}. Open your order to ${playName(rewardRule(t.needsRule)) === "coin toss" ? "toss" : "spin"}.` : t.needs === "pick" ? "Open your order to pick your free item." : t.needs === "big" ? "Big order: open your order to choose your offer." : "First order: open your order to choose your offer."}</p></div>` : "";
   bar.innerHTML = t.count ? `${waiting || meter}<div class="bar__go"><span><b>${rs(t.total)}</b><small>${t.count} ${t.count === 1 ? "item" : "items"}${CHARGES_ON ? ", with taxes" : ""}</small></span><button class="btn btn--orange" data-act="cart">View order</button></div>` : "";
 }
 function changeQty(id, by) {
@@ -924,7 +956,7 @@ function openPlay(ruleId) {
   const pop = document.createElement("div");
   pop.className = "play"; pop.id = "play";
   pop.innerHTML = `<div class="play__box spin" role="dialog" aria-modal="true" aria-labelledby="playTitle">${CLOSE}
-    <h2 id="playTitle" tabindex="-1">${rule.id === FIRST_ORDER ? "Your first order spin" : `${esc(rule.name)} is ready`}</h2>
+    <h2 id="playTitle" tabindex="-1">${esc(spinTitle(rule))}</h2>
     <p>${playing.toss ? "Toss the coin. The side it lands on is yours, free." : "Spin the wheel. Whatever it lands on is yours, free."}</p>
     ${playing.toss ? coin(slots) : wheel(slots.map((s) => prizeName(s)))}
     <button class="btn btn--orange" data-act="playGo">${playing.toss ? "Toss the coin" : "Spin the wheel"}</button></div>`;
@@ -1053,6 +1085,7 @@ const actions = {
   playGo: (b) => playGo(b),
   playClose: () => closePlay(),
   rewardFirst: (b) => { state.choice.first = b.dataset.first || undefined; saveChoice(); if (b.dataset.first === "spin") openPlay(FIRST_ORDER); else showRewards(); },
+  rewardBig: (b) => { state.choice.big = b.dataset.big || undefined; saveChoice(); if (b.dataset.big === "spin") openPlay(BIG_ORDER); else showRewards(); },
   rewardPick: (b) => { state.choice.pick = b.dataset.id; saveChoice(); if (playing) closePlay(); else showRewards(); toast(`${findItem(b.dataset.id)?.name || "Your pick"} added to your order, free`); },
   rewardRepick: () => { state.choice.pick = undefined; saveChoice(); showRewards(); },
   rewardSkip: (b) => { state.choice.skip = b.dataset.rule; saveChoice(); showRewards(); toast(`${rewardRule(b.dataset.rule)?.name || "Your reward"} is kept for a later order.`); },

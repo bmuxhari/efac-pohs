@@ -44,7 +44,7 @@ export async function readCustomers(): Promise<CustomersData> {
   const cardsByCustomer = new Map<string, CustomerCard[]>();
   for (const row of cardRows) {
     const rule = ruleOf.get(row.rule_id), endsAt = row.ends_at ? Date.parse(row.ends_at) : null;
-    if (!rule || row.rule_id === "first" || (endsAt !== null && endsAt <= Date.now()) || (!row.stars && !row.is_ready)) continue; // its month is over: nothing left
+    if (!rule || row.rule_id === "first" || row.rule_id === "big" || (endsAt !== null && endsAt <= Date.now()) || (!row.stars && !row.is_ready)) continue; // its month is over: nothing left
     cardsByCustomer.set(row.customer_id, [...(cardsByCustomer.get(row.customer_id) ?? []), { rule: rule.id, name: rule.name, stars: row.stars, starsNeeded: rule.stars_needed, isReady: row.is_ready, endsAt }]);
   }
   const minOf = (card: CustomerCard) => ruleOf.get(card.rule)?.min_subtotal ?? 0;

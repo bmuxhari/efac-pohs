@@ -14,7 +14,7 @@ const NORMAL = [GS, 0x21, 0x00], BIG = [GS, 0x21, 0x11]; // normal, double width
 const CUT = [GS, 0x56, 0x42, 0x00];
 
 const numbersText = (list) => (list.length > 3 ? `${list[0]} to ${list[list.length - 1]}` : list.join(", "));
-const rewardName = (rule) => (rule === FIRST_ORDER ? "First order" : `Reward ${String(rule).replace(/^r/, "")}`);
+const rewardName = (rule) => (rule === FIRST_ORDER ? "First order" : rule === "big" ? "Big order" : `Reward ${String(rule).replace(/^r/, "")}`);
 const offLabel = (o) => (o.reward_rule ? `${rewardName(o.reward_rule)} ${o.discount_percent}% off` : `${o.used_reward ? "Loyalty" : "Offer"} ${o.discount_percent}% off`);
 const ist = (ms, options) => new Date(ms).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", ...options });
 const clock = (ms) => ist(ms, { hour: "2-digit", minute: "2-digit" });

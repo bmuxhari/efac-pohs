@@ -12,6 +12,12 @@ export type BillOffer = { id: number | null; minSpend: number; percent: number; 
    in the cart before ordering, for one of its prizes. spinMin: on reward orders below it, percentOff instead of a spin.
    The reward "first" is the first-order offer: a customer's first order of minSpend or more chooses percentOff or a spin. */
 export const FIRST_ORDER = "first";
+/* The reward "big" is the big order offer (047_big-order-offer.sql): every order of minSpend or more, in offer hours,
+   chooses percentOff or a spin, and earns its star as well. A ready Reward 1999 is used instead of it. */
+export const BIG_ORDER = "big";
+export const isChoiceOffer = (id: string) => id === FIRST_ORDER || id === BIG_ORDER;
+/* the name staff see: "First order offer", "Big order offer", or the reward's own name */
+export const offerName = (rule: { id: string; name: string }) => (rule.id === FIRST_ORDER ? "First order offer" : rule.id === BIG_ORDER ? "Big order offer" : rule.name);
 export type RewardPrizeKind = "item" | "pick" | "percent";
 /* item: that item free; pick: the customer picks one of itemIds, or of the menu section categoryId; percent: money off the bill */
 export type RewardPrize = { id: number | null; kind: RewardPrizeKind; label: string; itemIds: string[]; categoryId: string | null; percent: number | null }; // id null = new

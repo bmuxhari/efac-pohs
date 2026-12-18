@@ -43,7 +43,7 @@ export type LiveOrder = {
 /* A reward an order used: its free item (in the order at ₹0, worth "off") or its money off */
 export type OrderReward = { rule: string; name: string; label: string; itemName: string | null; percent: number | null; off: number };
 /* "Reward 249" from r249; "First order" for the first-order offer */
-export const rewardName = (rule: string) => (rule === "first" ? "First order" : `Reward ${rule.replace(/^r/, "")}`);
+export const rewardName = (rule: string) => (rule === "first" ? "First order" : rule === "big" ? "Big order" : `Reward ${rule.replace(/^r/, "")}`);
 /* "Reward 499: Guava Zing free", "Reward 1999: 10% off" */
 export const rewardText = (reward: OrderReward) => `${reward.name}: ${reward.itemName ? `${reward.itemName} free${reward.percent ? ` + ${reward.percent}% off` : ""}` : reward.label}`;
 type RewardPrizeRow = { label?: string; percent?: number | null; item?: { name?: string } | null } | null;
