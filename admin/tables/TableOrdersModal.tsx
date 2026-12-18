@@ -2,7 +2,8 @@
    Each order is a card: tap it for its full details, with Cancel and Download / print on top and Paid below.
    "One bill for the table" (the switch): the cards are only to look at, cancel or print, and the whole table pays once,
    on the table's bill below the switch, which also shows every order on one printed bill (View bill).
-   Paying asks how: UPI, Cash, Card, or Split over several (PaymentMethodModal.tsx, 042_split-payments.sql). */
+   Paying asks how: UPI, Cash, Card, or Split over several (PaymentMethodModal.tsx, 042_split-payments.sql).
+   The bill prints on the BOT printer only when staff press "Print on BOT", never by itself on paying. */
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, Ban, PartyPopper, Plus, Printer, ReceiptText } from "lucide-react";
 import { AdminModal } from "../components/AdminModal";
@@ -78,13 +79,10 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onAddItems
     setIsSaving(true);
     try {
       const { tableFreed } = await payOrders(paying.orders.map((order) => order.id), payments);
-      // the final bill comes out on the BOT printer by itself: the whole table's once every order is paid, else what was paid
-      const printed = await printBillOnBot((tableFreed ? orders : paying.orders).map((order) => order.id)).catch(() => ({ text: "The bill didn't print. Use Print on BOT.", isError: true }));
       await onChanged();
       setPaying(null);
-      const paid = `${paying.title} paid by ${paidText(payments)}${tableFreed && !isTakeaway(table.number) ? `. Table ${table.number} is free for the next guests` : ""}`;
-      if (printed.isError) showToast(`${paid}. But the bill didn't print: ${printed.text}`, "error");
-      else showToast(`${paid}. The bill is printing on the BOT printer.`);
+      // no bill prints here: press "Print on BOT" for it (it shows PAID once paid)
+      showToast(`${paying.title} paid by ${paidText(payments)}${tableFreed && !isTakeaway(table.number) ? `. Table ${table.number} is free for the next guests` : ""}`);
     } catch (problem) {
       showToast(problemMessage(problem), "error");
     } finally {

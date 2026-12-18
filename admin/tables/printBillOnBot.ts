@@ -1,4 +1,4 @@
-/* "Print on BOT", and on every payment in the table window: the final bill on the BOT printer in the café. The browser can't reach the printer, so this
+/* "Print on BOT" (only when staff press it, before or after paying): the table's bill on the BOT printer in the café. The browser can't reach the printer, so this
    asks for it (request_bill_print, 045_bill-prints.sql) and the print helper on the café computer prints it within a
    few seconds (server/KitchenKotPrinter.js, KitchenBillTicket.js). Returns the message for the toast. */
 import { explainSupabaseError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
