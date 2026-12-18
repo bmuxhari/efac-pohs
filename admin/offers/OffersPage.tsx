@@ -35,7 +35,7 @@ const prizeLabels = (rule: RewardRule) => {
 function rewardGives(rule: RewardRule) {
   if (rule.id === FIRST_ORDER) return `${rule.percentOff}% off, or a spin: ${prizeLabels(rule)}`;
   const play = `${rule.play === "toss" ? "Coin toss" : "Spin"}: ${prizeLabels(rule)}`;
-  return rule.spinMin != null ? `${rule.percentOff}% off below ${rupees(rule.spinMin)}. From it, a spin: ${prizeLabels(rule)}` : play;
+  return rule.spinMin != null ? `At ${rule.starsNeeded + 1}th order bill between ${rupees(rule.spinMin)} and ${rupees(4000)} and get flat ${rule.spinPercentOff || rule.percentOff}% off + spin: ${prizeLabels(rule)}` : play;
 }
 
 export function OffersPage() {

@@ -56,7 +56,11 @@ const prizesText = (r) => orList(r.prizes.map(prizeName));
 /* a toss needs exactly two things to win; with more in stock it's a spin */
 const playName = (r) => (r.play === "toss" && prizeSlots(r).length === 2 ? "coin toss" : "spin");
 /* what a reward gives, in a few words */
-const rewardWhat = (r) => (r.spinMin != null ? `${r.percentOff}% off, or ${r.spinPercentOff ? `${r.spinPercentOff}% off + ` : ""}a spin from ${rs(r.spinMin)}` : `${r.play === "toss" ? "Toss" : "Spin"}: ${prizesText(r)}`);
+const nth = (n) => `${n}${[11, 12, 13].includes(n % 100) ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`; // 6 → "6th"
+const SPIN_UPTO = 4000; // Reward 1999's 50% off + spin is shown as "between ₹3,800 and ₹4,000"
+const rewardWhat = (r) => (r.spinMin != null ? `At ${nth(r.starsNeeded + 1)} order bill between ${rs(r.spinMin)} and ${rs(SPIN_UPTO)} and get flat ${r.spinPercentOff || r.percentOff}% off` : `${r.play === "toss" ? "Toss" : "Spin"}: ${prizesText(r)}`);
+/* a reward card's title: "Rewards on minimum order of ₹249" */
+const rewardTitle = (r) => `Rewards on minimum order of ${rs(r.min)}`;
 /* what a won reward gives together: "Classic Matcha free + 50% off" */
 const withBonus = (r, what) => (r?.spinPercentOff ? `${what} + ${r.spinPercentOff}% off` : what);
 const cardOf = (r) => rewardCard(state.user, r.id);
@@ -71,21 +75,19 @@ function starCard() {
       <div class="stars__row" style="--n:${have}" role="img" aria-label="${have} of ${r.starsNeeded} stars">${Array.from({ length: r.starsNeeded }, (_, i) => `<span class="${i < have ? "on" : i === have ? "next" : ""}" style="--i:${i}">${iconOf(r)}</span>`).join("")}</div></div>`; }).join("")}
   </section>`;
 }
-/* the menu header's loyalty card: a row of stars for each reward, ending in its gift; then the first-order offer; then the rules */
+/* the menu header's loyalty card: a row of stars for each reward, ending in its gift; then the rules */
 function loyaltyCards() {
-  const rules = starRewards(), first = firstOffer(), u = state.user;
+  const rules = starRewards();
   if (!rules.length) return "";
   // one circle per star, then the gift; the next one to get glows
   const circles = (filled, needed, icon) => Array.from({ length: needed + 1 }, (_, i) => `<span class="${i < filled ? "on" : i === filled ? "next" : ""}" style="--i:${i}">${i < needed ? icon : GIFT}</span>`).join("");
-  const showFirst = first && (!u || u.loyalty?.firstOrder); // until the customer's first order
   return `<section class="lp lp--loyal" style="--n:0" aria-labelledby="loyalTitle">
     <div class="lp__head"><span class="lp__icon">${STAR}</span><div><h2 id="loyalTitle">Loyalty points</h2><p>Collect ${rules[0].starsNeeded} stars in one range within a month. Your next order in that range gets the reward.</p></div></div>
     <div class="lp__tracks lp__tracks--${rules.length}">${rules.map((r) => { const c = cardOf(r); return `<article class="lp__track${c.ready ? " lp--ready" : ""}">
-        <div class="lp__row"><div><h3>${c.ready ? `${esc(r.name)} is ready` : esc(r.name)}</h3>${c.ready && c.prize ? `<p class="lp__waiting">You won ${esc(prizeName(c.prize))}</p>` : `<p>${esc(rewardWhat(r))}</p>`}</div><span class="lp__count">${c.ready ? "Ready" : `${c.stars} of ${r.starsNeeded}`}</span></div>
+        <div class="lp__row"><div><h3>${esc(rewardTitle(r))}</h3>${c.ready && c.prize ? `<p class="lp__waiting">You won ${esc(prizeName(c.prize))}</p>` : `<p>${esc(rewardWhat(r))}</p>`}</div><span class="lp__count">${c.ready ? "Ready" : `${c.stars} of ${r.starsNeeded}`}</span></div>
         <div class="lp__stars" role="img" aria-label="${c.ready ? "Reward ready" : `${c.stars} of ${r.starsNeeded} stars`}">${circles(c.ready ? r.starsNeeded : c.stars, r.starsNeeded, iconOf(r))}</div>
         <p class="lp__rule">${c.ready ? `Use it on <b>${rangeText(r)}</b> by ${dmy(lastDay(c.endsAt))}` : `1 star on orders of <b>${rangeText(r)}</b>${c.startedAt ? ` · till ${dmy(lastDay(c.endsAt))}` : ""}`}</p>
       </article>`; }).join("")}</div>
-    ${showFirst ? `<div class="lp__big"><div class="lp__six"><h3>First order of ${rs(first.min)} or more</h3><p class="lp__first">Choose one. It earns a ${esc(rewardFor(first.min)?.name || "reward")} star too.</p></div><ul><li><b>${first.percentOff}% off</b><span>on your bill</span></li><li><b>Or a spin</b><span>${esc(prizesText(first))}</span></li></ul></div>` : ""}
     <p class="lp__note">Each order earns one star, only in its own range. Stars and rewards last a month from your first star.</p>
   </section>`;
 }
@@ -99,7 +101,9 @@ const WEEKEND_HOURS = `${hour(WEEKEND_OFFERS.from)} to ${hour(WEEKEND_OFFERS.to)
 const TAG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12.6V4.5a1 1 0 0 1 1-1h8.1l8 8a1.4 1.4 0 0 1 0 2l-7.1 7.1a1.4 1.4 0 0 1-2 0z"/><circle cx="8.2" cy="8.2" r="1.4"/></svg>';
 const GIFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v9H4zM3 7.5h18V11H3zM12 7.5V20"/><path d="M12 7.5C10.5 4 7 4 7 6s3 1.5 5 1.5c2 0 5 .5 5-1.5s-3.5-2-5 1.5"/></svg>';
 function offersPanel() {
-  const deals = OFFERS.map(([min, off]) => [TAG, `${off}% off`, `on orders of ${rs(min)} and above`]);
+  const first = firstOffer();
+  const deals = [...OFFERS.map(([min, off]) => [TAG, `${off}% off`, `on orders of ${rs(min)} and above`]),
+    ...(first ? [[TAG, `${first.percentOff}% off or spin`, `on orders of above ${rs(SPIN_UPTO)}`]] : [])];
   return `<aside class="lp lp--offers" style="--n:1" aria-labelledby="offersTitle"><div class="lp__head"><span class="lp__icon">${TAG}</span><div><h2 id="offersTitle">Offers</h2><p>${offersOn() ? "On every order of the minimum amount" : `Not on right now. Today's hours are ${WEEKEND_HOURS}`}</p></div></div>
     ${deals.length ? `<ul class="deals${offersOn() ? "" : " deals--off"}">${deals.map(([icon, what, when]) => `<li><span class="deals__icon">${icon}</span><span class="deals__txt"><b>${what}</b><small>${when}</small></span></li>`).join("")}</ul><p class="lp__note deals__note"><b>Saturday and Sunday: ${WEEKEND_HOURS} only.</b> Not with a reward.</p>` : ""}</aside>`;
 }

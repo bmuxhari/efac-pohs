@@ -300,7 +300,7 @@ export let REWARDS = [
     prizes: [prizeItem("Guava Zing", "guava-zing"), prizeItem("Lemon Iced Tea", "lemon-iced-tea"), prizeItem("Cookie with Ice Cream", "double-chocolate-cookie-with-ice-cream")] },
   { id: "r999", name: "Reward 999", min: 999, max: 1998, starsNeeded: 5, validMonths: 1, play: "spin", spinMin: null, percentOff: 0, isOn: true,
     prizes: [prizeItem("Hazelnut Frappe", "hazelnut-frappe"), prizeItem("Hot Mocha", "hot-mocha"), prizePick("Dessert", [], "desserts"), prizeItem("Classic Tres Leches", "classic-tres-leches")] },
-  { id: "r1999", name: "Reward 1999", min: 1999, max: null, starsNeeded: 5, validMonths: 1, play: "spin", spinMin: 3999, percentOff: 10, spinPercentOff: 50, isOn: true,
+  { id: "r1999", name: "Reward 1999", min: 1999, max: null, starsNeeded: 5, validMonths: 1, play: "spin", spinMin: 3800, percentOff: 10, spinPercentOff: 50, isOn: true,
     prizes: [prizePick("Cheesecake", ["biscoff-cheesecake", "strawberry-cheesecake"]), prizeItem("Classic Matcha", "classic-matcha"), prizePick("Garlic Bread", ["cheesy-garlic-bread", "roasted-mushroom-cheese-garlic-bread"])] },
   { id: FIRST_ORDER, name: "First order", min: 3999, max: null, starsNeeded: 1, validMonths: 1, play: "spin", spinMin: null, percentOff: 10, isOn: true,
     prizes: [prizeItem("Jalapeno Cheese Balls", "jalapeno-cheese-balls"), prizeItem("Fresh Lime Soda", "fresh-lime-soda"), prizePick("Hot Tea", ["turmeric-ginger-herbal-tea", "green-tea", "ginger-honey-lemon-tea"])] },
