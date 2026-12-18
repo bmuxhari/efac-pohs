@@ -57,8 +57,11 @@
 /* Rewards (040_rewards.sql) */
 .offer-section-gap { margin-top: var(--card-gap); }
 .reward-name-cell, .reward-prize-chip > span { display: grid; gap: 2px; }
+.reward-name-cell { min-width: 7.5rem; }
+.reward-name-cell b { white-space: nowrap; }
 .reward-name-cell small, .reward-prize-chip small:not(.prize-out-of-stock-label) { font-size: var(--text-small-size); color: var(--admin-text-muted); font-weight: normal; }
-.reward-gives-cell { display: block; max-width: 28rem; text-align: left; }
+.reward-gives-cell { display: block; min-width: 10rem; max-width: 28rem; text-align: left; }
+@media (max-width: 720px) { .reward-gives-cell { min-width: 0; text-align: right; } }
 .reward-prize-chip { align-items: center; }
 .reward-error { margin-top: var(--space-8); color: #a3361b; font-size: var(--text-body-size); }
 .reward-add-box { display: grid; gap: var(--space-12); margin-top: var(--space-16); padding: var(--space-16); border-radius: 14px; background: var(--admin-sage-light); }

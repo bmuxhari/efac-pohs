@@ -7,6 +7,7 @@
 }
 .data-table td { padding: var(--space-12); vertical-align: middle; color: var(--admin-text-dark); border-bottom: 1px solid var(--admin-line); white-space: nowrap; }
 .data-table td.data-table-main-cell { white-space: normal; }
+.data-table th.data-table-cell-wrap, .data-table td.data-table-cell-wrap { white-space: normal; overflow-wrap: break-word; }
 .data-table tbody tr { transition: background .15s; }
 .data-table tbody tr:hover { background: var(--admin-warm-white); }
 .data-table tbody tr:last-child td { border-bottom: 0; }

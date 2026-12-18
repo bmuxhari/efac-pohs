@@ -11,6 +11,7 @@ export type DataTableColumn<Row> = {
   render: (row: Row) => ReactNode;
   isMainColumn?: boolean; // left-aligned; shown as the card title on a phone
   isHiddenOnSmallTablet?: boolean; // left out from 721 to 900 px wide, where the table is tight
+  canWrap?: boolean; // long text: goes on to a second line instead of pushing the table wider (the heading too)
 };
 
 type DataTableProps<Row> = {
@@ -38,7 +39,7 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, emptyMessage, i
               <th
                 key={column.key}
                 scope="col"
-                className={`${alignClass(column)} ${column.isHiddenOnSmallTablet ? styles["data-table-cell-small-tablet-hidden"] : ""}`}
+                className={`${alignClass(column)} ${column.isHiddenOnSmallTablet ? styles["data-table-cell-small-tablet-hidden"] : ""} ${column.canWrap ? styles["data-table-cell-wrap"] : ""}`}
               >
                 {column.header || <span className="admin-visually-hidden">Actions</span>}
               </th>
@@ -57,6 +58,7 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, emptyMessage, i
                     column.isMainColumn ? styles["data-table-main-cell"] : "",
                     column.header ? "" : styles["data-table-actions-cell"],
                     column.isHiddenOnSmallTablet ? styles["data-table-cell-small-tablet-hidden"] : "",
+                    column.canWrap ? styles["data-table-cell-wrap"] : "",
                   ].join(" ")}
                 >
                   {column.render(row)}

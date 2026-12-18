@@ -108,8 +108,8 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
           emptyMessage="No bill offers. Add one to give money off big orders."
           columns={[
             { key: "offer", header: "Offer", isMainColumn: true, render: (offer) => <b>{offer.percent}% off</b> },
-            { key: "when", header: "When", render: (offer) => `Order of ${rupees(offer.minSpend)} or more` },
-            { key: "used", header: "Used this month", render: (offer) => ordersThisMonth.filter((order) => !order.usedReward && order.percent === offer.percent).length },
+            { key: "when", header: "When", canWrap: true, render: (offer) => `Order of ${rupees(offer.minSpend)} or more` },
+            { key: "used", header: "Used this month", canWrap: true, render: (offer) => ordersThisMonth.filter((order) => !order.usedReward && order.percent === offer.percent).length },
             {
               key: "on", header: "On / off", render: (offer) => (
                 <ToggleSwitch
@@ -149,9 +149,9 @@ function OffersEditor({ offers, reload }: { offers: OffersData; reload: () => Pr
               emptyMessage="No rewards."
               columns={[
                 { key: "reward", header: "Reward", isMainColumn: true, render: (rule) => <span className={styles["reward-name-cell"]}><b>{rule.id === FIRST_ORDER ? "First order offer" : rule.name}</b><small>{rule.id === FIRST_ORDER ? `First order of ${rupees(rule.minSpend)} or more` : `Orders of ${rangeOf(rule)}`}</small></span> },
-                { key: "stars", header: "Stars", render: (rule) => (rule.id === FIRST_ORDER ? "None needed" : `${rule.starsNeeded} within ${months(rule.validMonths)}`) },
-                { key: "gives", header: "Gives", render: (rule) => <span className={styles["reward-gives-cell"]}>{rewardGives(rule)}</span> },
-                { key: "used", header: "Used this month", render: (rule) => rewardOrders.filter((order) => order.rewardRule === rule.id).length },
+                { key: "stars", header: "Stars", canWrap: true, render: (rule) => (rule.id === FIRST_ORDER ? "None needed" : `${rule.starsNeeded} within ${months(rule.validMonths)}`) },
+                { key: "gives", header: "Gives", canWrap: true, render: (rule) => <span className={styles["reward-gives-cell"]}>{rewardGives(rule)}</span> },
+                { key: "used", header: "Used this month", canWrap: true, render: (rule) => rewardOrders.filter((order) => order.rewardRule === rule.id).length },
                 {
                   key: "on", header: "On / off", render: (rule) => (
                     <ToggleSwitch
