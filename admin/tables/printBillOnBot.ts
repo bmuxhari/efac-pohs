@@ -21,5 +21,5 @@ export async function printBillOnBot(orderIds: string[]): Promise<{ text: string
   const { data: isRunning } = await supabase.rpc("kot_helper_is_running");
   return isRunning === true
     ? { text: "The bill will print on the BOT printer in a few seconds" }
-    : { text: "Bill sent, but the print helper on the café computer isn't running. Start it (npm run kot-helper) within 30 minutes and it prints.", isError: true };
+    : { text: "Bill sent, but the print helper on the café computer isn't running. Check the café computer is on (Kaapi KOT starts with it). If it starts within 30 minutes, the bill prints.", isError: true };
 }

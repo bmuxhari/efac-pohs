@@ -11,7 +11,9 @@ export type PrinterDetails = { name: string; ip: string; port: number; paperWidt
 export type KotPrinter = PrinterDetails & {
   id: string; isOn: boolean; lastPrintedAt: number | null; problem: string; isTesting: boolean;
 };
-export type KotPrintersData = { isPrintingOn: boolean; isHelperRunning: boolean; printers: KotPrinter[] };
+/* the print key of the print helper on the café computer (kaapi-kot.exe, 048_print-helper-key.sql). null: 048 hasn't been run */
+export type PrintKeyStatus = { hasKey: boolean; madeAt: number | null; lastSeenAt: number | null } | null;
+export type KotPrintersData = { isPrintingOn: boolean; isHelperRunning: boolean; printers: KotPrinter[]; printKey: PrintKeyStatus };
 
 type PrinterRow = {
   id: string; name: string; ip: string; port: number; paper_width: PaperWidth; prints?: PrinterPrints; is_on: boolean;
@@ -22,13 +24,16 @@ export async function readKotPrinters(): Promise<KotPrintersData> {
   const supabase = needAdminSupabase();
   const { data, error } = await supabase.from("kot_printers").select("*").order("created_at");
   if (error) throw new AdminRequestError(/kot_printers/.test(error.message) ? "Run supabase/migrations/035_kot-printers.sql in the Supabase SQL Editor first." : explainSupabaseError(error));
-  const [settings, isHelperRunning] = await Promise.all([
+  const [settings, isHelperRunning, keyAnswer] = await Promise.all([
     adminRead(supabase.from("cafe_settings").select("kot_printing_on").maybeSingle()),
     adminRead(supabase.rpc("kot_helper_is_running")),
+    supabase.rpc("print_helper_key_status"), // an error: 048 hasn't been run yet
   ]);
+  const key = keyAnswer.error ? null : (keyAnswer.data as { has_key: boolean; made_at: string | null; last_seen_at: string | null } | null);
   return {
     isPrintingOn: (settings as { kot_printing_on: boolean } | null)?.kot_printing_on !== false,
     isHelperRunning: isHelperRunning === true,
+    printKey: key ? { hasKey: key.has_key, madeAt: key.made_at ? Date.parse(key.made_at) : null, lastSeenAt: key.last_seen_at ? Date.parse(key.last_seen_at) : null } : null,
     printers: (data as PrinterRow[]).map((row) => ({
       id: row.id, name: row.name, ip: row.ip, port: row.port, paperWidth: row.paper_width, prints: row.prints ?? "all", isOn: row.is_on,
       lastPrintedAt: row.last_printed_at ? Date.parse(row.last_printed_at) : null, problem: row.problem ?? "", isTesting: Boolean(row.test_requested_at),
@@ -45,6 +50,13 @@ export const updatePrinter = (id: string, printer: PrinterDetails) => adminSave(
 export const switchPrinter = (id: string, isOn: boolean) => adminSave(printers().update({ is_on: isOn }).eq("id", id).select("id"), { mustChangeRows: true });
 export const removePrinter = (id: string) => adminSave(printers().delete().eq("id", id).select("id"), { mustChangeRows: true });
 export const testPrinter = (id: string) => adminSave(needAdminSupabase().rpc("request_kot_test", { p_printer_id: id }));
+/* a new print key (the old one stops at once): shown once, only its hash is kept. Owner only, checked by the database too */
+export async function makePrintKey(): Promise<string> {
+  const key = await adminSave(needAdminSupabase().rpc("make_print_helper_key"));
+  if (typeof key !== "string" || !key.startsWith("kpk_")) throw new AdminRequestError("The print key wasn't made. Please try again.");
+  return key;
+}
+export const turnOffPrintKey = () => adminSave(needAdminSupabase().rpc("turn_off_print_helper_key"));
 export const switchKotPrinting = (isOn: boolean) =>
   adminSave(needAdminSupabase().from("cafe_settings").update({ kot_printing_on: isOn }).eq("id", true).select("id"), { mustChangeRows: true });
 

@@ -750,6 +750,18 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       return { prize: rewardCard(after, ruleId).prize || prize, user: after };
     },
 
+    /* the print helper in the café (kaapi-kot.exe, with a print key: 048_print-helper-key.sql) asks every 30 seconds:
+       customers get the news of their orders (cancelled, …) even when nobody has the site open. The alert keys stay here. */
+    "POST /api/print-clock": async (req) => {
+      const key = String(req.headers["x-print-key"] || "");
+      if (!/^kpk_[0-9a-f]{64}$/.test(key)) throw new Fail(401, "This print key is wrong.");
+      limit("clock" + sha(key).slice(0, 16), 20, MIN, "Too many tries. Please wait a minute.");
+      const found = must(await db().from("print_helper_keys").select("id").eq("key_hash", sha(key)).is("turned_off_at", null), "check print key");
+      if (!found.length) throw new Fail(401, "This print key is wrong or has been turned off.");
+      await advanceOrders(true);
+      return { ok: true };
+    },
+
     /* the kitchen screen: today's orders (café time, India), newest first. Orders aren't moved through steps any more:
        once placed, the kitchen makes it and staff bring it over; the screen only lists them and reprints KOTs. */
     "GET /api/kitchen": async (req) => {

@@ -1,8 +1,9 @@
 /* Kitchen printers (KOT): the printers kitchen tickets come out of, as many as the café needs. Each one prints
-   the beverages (BOT), the food (KOT) or the whole order. The owner adds them by IP address; the print helper in the café (npm run kot-helper) picks up a
-   change within a few seconds, and tells this page how each printer is doing. */
+   the beverages (BOT), the food (KOT) or the whole order. The owner adds them by IP address; the print helper in the café (Kaapi KOT,
+   kaapi-kot.exe from kot-exe/, or npm run kot-helper) picks up a change within a few seconds, and tells this page how each printer is doing.
+   Print key (048_print-helper-key.sql): what the print helper on the café computer signs in with. The owner makes it here; it is shown once. */
 import { useState } from "react";
-import { Pencil, Plus, Printer, Trash2, TriangleAlert } from "lucide-react";
+import { Copy, KeyRound, Pencil, Plus, Printer, Trash2, TriangleAlert } from "lucide-react";
 import { SectionCard } from "../components/SectionCard";
 import { AdminButton } from "../components/AdminButton";
 import { AdminModal, FormField, ModalSection, formInputClass, formTwoColumnClass } from "../components/AdminModal";
@@ -15,7 +16,7 @@ import { dayAndTime } from "../sample-data/sampleCafeHistory";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { isOwner, useStaffMember } from "../supabase/useAdminSession";
 import { useSupabaseData } from "../supabase/useSupabaseData";
-import { PRINTS_LABELS, addPrinter, isPrinterIp, readKotPrinters, removePrinter, switchKotPrinting, switchPrinter, testPrinter, updatePrinter, type KotPrinter, type PaperWidth, type PrinterDetails, type PrinterPrints } from "./useKotPrintersData";
+import { PRINTS_LABELS, addPrinter, isPrinterIp, makePrintKey, readKotPrinters, removePrinter, switchKotPrinting, switchPrinter, testPrinter, turnOffPrintKey, updatePrinter, type KotPrinter, type PaperWidth, type PrintKeyStatus, type PrinterDetails, type PrinterPrints } from "./useKotPrintersData";
 import styles from "./KotPrintersCard.module.css";
 
 const TITLE = "Kitchen printers (KOT and BOT)";
@@ -38,7 +39,7 @@ export function KotPrintersCard({ showToast }: { showToast: ReturnType<typeof us
   if (state.status !== "ready") {
     return <SectionCard title={TITLE} subtitle={state.status === "loading" ? "Loading…" : `We couldn't load this. ${state.message}`}>{null}</SectionCard>;
   }
-  const { printers, isPrintingOn, isHelperRunning } = state.data;
+  const { printers, isPrintingOn, isHelperRunning, printKey } = state.data;
 
   // every change: save, say how it went, then read the list again
   async function run(work: () => Promise<unknown>, done: string) {
@@ -68,7 +69,7 @@ export function KotPrintersCard({ showToast }: { showToast: ReturnType<typeof us
       {!isHelperRunning && (
         <p className={styles["helper-warning"]} role="status">
           <TriangleAlert aria-hidden="true" strokeWidth={1.8} />
-          <span><b>The print helper isn't running, so nothing can print.</b> On a computer in the café, on the same network as the printers, run <code>npm run kot-helper</code> and keep that window open.</span>
+          <span><b>The print helper isn't running, so nothing can print.</b> Check the café computer is switched on and on the same network as the printers, with Kaapi KOT installed (the KaapiKOT folder: double-click <code>install.bat</code>). The steps are in its README.</span>
         </p>
       )}
       <DataTable
@@ -113,6 +114,7 @@ export function KotPrintersCard({ showToast }: { showToast: ReturnType<typeof us
         ]}
       />
       {canEdit && <div className={styles["add-row"]}><AdminButton variant="secondary" Icon={Plus} onClick={() => setPrinterBeingEdited("new")}>Add printer</AdminButton></div>}
+      <PrintKeyBox status={printKey} canEdit={canEdit} isSaving={isSaving} setIsSaving={setIsSaving} showToast={showToast} reload={reload} />
 
       {printerBeingEdited && (
         <PrinterModal
@@ -139,6 +141,86 @@ export function KotPrintersCard({ showToast }: { showToast: ReturnType<typeof us
         </AdminModal>
       )}
     </SectionCard>
+  );
+}
+
+/* The print key: what Kaapi KOT on the café computer signs in with, instead of the Supabase secret key. It can only print. */
+function PrintKeyBox({ status, canEdit, isSaving, setIsSaving, showToast, reload }: {
+  status: PrintKeyStatus; canEdit: boolean; isSaving: boolean; setIsSaving: (isSaving: boolean) => void;
+  showToast: ReturnType<typeof useAdminToast>["showToast"]; reload: () => Promise<void>;
+}) {
+  const [newKey, setNewKey] = useState("");                       // shown once, right after it is made
+  const [toConfirm, setToConfirm] = useState<"new" | "off" | null>(null);
+  if (status === null) {
+    return <p className={styles["print-key"]}><KeyRound aria-hidden="true" strokeWidth={1.8} /><span><b>Print key</b> Run supabase/migrations/048_print-helper-key.sql in the Supabase SQL Editor to set up the print key for the café computer.</span></p>;
+  }
+  async function make() {
+    setIsSaving(true);
+    try { setNewKey(await makePrintKey()); setToConfirm(null); } catch (problem) { showToast(problemMessage(problem), "error"); }
+    finally { setIsSaving(false); await reload(); }
+  }
+  async function turnOff() {
+    setIsSaving(true);
+    try { await turnOffPrintKey(); setToConfirm(null); showToast("Print key turned off. The café computer has stopped printing."); } catch (problem) { showToast(problemMessage(problem), "error"); }
+    finally { setIsSaving(false); await reload(); }
+  }
+  async function copy() {
+    try { await navigator.clipboard.writeText(newKey); showToast("Print key copied"); } catch { showToast("Couldn't copy. Select the key and copy it.", "error"); }
+  }
+  const seen = status.lastSeenAt ? `last seen ${dayAndTime(status.lastSeenAt)}` : "not used yet";
+  return (
+    <div className={styles["print-key"]}>
+      <KeyRound aria-hidden="true" strokeWidth={1.8} />
+      <span className={styles["print-key-text"]}>
+        <b>Print key for the café computer</b>
+        <small>{status.hasKey ? `On: made ${status.madeAt ? dayAndTime(status.madeAt) : ""}, ${seen}. ` : "None yet. "}Kaapi KOT on the café computer signs in with it. It can only print: it can't see customers or payments, or change anything else.{canEdit ? "" : " Only the owner can change it."}</small>
+      </span>
+      {canEdit && (
+        <span className={styles["print-key-actions"]}>
+          {status.hasKey && <AdminButton variant="secondary" isSmall disabled={isSaving} onClick={() => setToConfirm("off")}>Turn off</AdminButton>}
+          <AdminButton variant="secondary" isSmall Icon={KeyRound} disabled={isSaving} onClick={() => (status.hasKey ? setToConfirm("new") : void make())}>{status.hasKey ? "Make a new key" : "Make a print key"}</AdminButton>
+        </span>
+      )}
+
+      {toConfirm && (
+        <AdminModal
+          title={toConfirm === "new" ? "Make a new print key?" : "Turn off the print key?"}
+          subtitle={toConfirm === "new" ? "The key on the café computer stops working at once." : "The café computer stops printing at once (KOT, BOT and bills)."}
+          onClose={() => setToConfirm(null)}
+          footer={
+            <>
+              <AdminButton variant="secondary" onClick={() => setToConfirm(null)}>Cancel</AdminButton>
+              {toConfirm === "new"
+                ? <AdminButton disabled={isSaving} onClick={() => void make()}>Make a new key</AdminButton>
+                : <AdminButton variant="danger" disabled={isSaving} onClick={() => void turnOff()}>Turn off</AdminButton>}
+            </>
+          }
+        >
+          <p>{toConfirm === "new" ? "Nothing prints until the new key is put in kaapi-kot.env on the café computer. Do this if the café computer was lost or someone else has the key." : "Make a new key when you want it to print again."}</p>
+        </AdminModal>
+      )}
+      {newKey && (
+        <AdminModal
+          title="Your print key"
+          subtitle="It's shown only this once. If it's lost, make a new one."
+          onClose={() => setNewKey("")}
+          footer={
+            <>
+              <AdminButton variant="secondary" Icon={Copy} onClick={() => void copy()}>Copy</AdminButton>
+              <AdminButton onClick={() => setNewKey("")}>Done</AdminButton>
+            </>
+          }
+        >
+          <input className={`${formInputClass} ${styles["print-key-value"]}`} value={newKey} readOnly aria-label="Print key" onFocus={(event) => event.target.select()} />
+          <ol className={styles["print-key-steps"]}>
+            <li>On the café computer, open <b>kaapi-kot.env</b> in the KaapiKOT folder (right-click, Open with, Notepad).</li>
+            <li>Paste the key after <code>KOT_PRINT_KEY=</code> and save.</li>
+            <li>Double-click <b>install.bat</b>. A test ticket isn't needed: the status above shows "last seen" within a minute.</li>
+          </ol>
+          <p className={styles["print-key-warning"]}>Don't send this key by WhatsApp or email. Type or paste it only on the café computer.</p>
+        </AdminModal>
+      )}
+    </div>
   );
 }
 

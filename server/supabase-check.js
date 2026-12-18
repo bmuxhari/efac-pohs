@@ -69,6 +69,11 @@ const { error: walkInError } = await supabase.from("orders").select("walk_in, pl
 if (!walkInError) console.log("  ✓ Walk-in orders (Tables > New order): ready");
 else fail(`Walk-in orders aren't set up yet (${walkInError.message}). Run supabase/migrations/046_walk-in-orders.sql in the Supabase SQL Editor.`);
 
+// The print key for Kaapi KOT on the café computer (048_print-helper-key.sql): read whether one is on; nothing changes
+const { data: printKeys, error: printKeyError } = await supabase.from("print_helper_keys").select("made_at, last_seen_at").is("turned_off_at", null);
+if (!printKeyError) console.log(`  ✓ Print key for the café computer: ready (${printKeys.length ? `on, last seen ${printKeys[0].last_seen_at || "never"}` : "none made yet: Admin > Settings > Kitchen printers > Print key"})`);
+else fail(`The print key isn't set up yet (${printKeyError.message}). Run supabase/migrations/048_print-helper-key.sql in the Supabase SQL Editor.`);
+
 // The rewards (040_rewards.sql): Reward 249, 499, 999, 1999 and the first-order offer, with what they can give
 // (prizes read on their own: from 042 the two tables are linked twice, so one can't be read inside the other)
 const { data: rewardRules, error: rewardsError } = await supabase.from("reward_rules").select("*").order("sort_order");

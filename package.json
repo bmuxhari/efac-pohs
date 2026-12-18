@@ -9,6 +9,7 @@
     "preview": "vite preview --open",
     "start": "node server/index.js",
     "kot-helper": "node server/KitchenKotHelper.js",
+    "build:kot-exe": "node kot-exe/build.mjs",
     "supabase:check": "node server/supabase-check.js",
     "supabase:seed-menu": "node server/supabase-seed-menu.js",
     "push-key": "node server/push-key.js"
@@ -18,6 +19,8 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.2.0",
+    "esbuild": "^0.25.12",
+    "postject": "^1.0.0-alpha.6",
     "typescript": "^7.0.2",
     "vite": "^6.0.0"
   },

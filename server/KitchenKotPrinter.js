@@ -14,7 +14,9 @@
    doesn't take it, the claim comes off and it prints once the printer is back; the other printers carry on meanwhile.
    Once all of them have printed it, the order gets its kot_printed_at.
    It also prints the table's final bill when the admin asks ("Print on BOT", bill_prints, 045_bill-prints.sql): on the BOT
-   printer, or with none on, the one printing everything (KitchenBillTicket.js). */
+   printer, or with none on, the one printing everything (KitchenBillTicket.js).
+   db: a Supabase client to use instead of the secret key: the print helper's print key (KitchenKotKeyHelper.js,
+   048_print-helper-key.sql), which can only read and write what printing needs. */
 import { Socket } from "node:net";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { kitchenKotTicket, kotLineWidth } from "./KitchenKotTicket.js";
@@ -55,7 +57,7 @@ const printOf = (o, p) => o.kot_prints?.find((x) => x.printer_id === p.id && x.r
 const testTicket = (printer, ticket) => kitchenKotTicket({ billNumber: "TEST", kotNumber: "TEST", table: "-", name: "", placedAt: Date.now(), items: [{ id: "test", name: `${printer.name} is working`, qty: 1 }] }, ticket);
 
 /* keepAlive: the print helper. It always prints, and the program keeps running for the printers alone */
-export function createKitchenKotPrinter(env = process.env, { keepAlive = false } = {}) {
+export function createKitchenKotPrinter(env = process.env, { keepAlive = false, db: keyDb = null } = {}) {
   const envHost = String(env.KOT_PRINTER_IP || "").trim();
   if (env.VERCEL || !(keepAlive || envHost)) return { prints: false, nudge() {}, health: () => ({ ok: true }) };
   const envPrinter = envHost && { id: null, name: "Kitchen", ip: envHost, port: Number(env.KOT_PRINTER_PORT) || 9100, paper_width: env.KOT_PAPER_WIDTH === "58" ? 58 : 80 };
@@ -205,9 +207,17 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false }
   const working = new Set(); // printers busy right now: a slow one never holds up the others
   let checkedIn = 0;
   async function look() {
-    if (!hasSupabase()) return trouble("", "KOT printing", "can't read orders", "SUPABASE_URL and SUPABASE_SECRET_KEY are missing from .env");
-    const db = getSupabase(), { managed, on, printers, cafe } = await readPrinters(db);
-    if (managed && Date.now() - checkedIn > 30_000) {
+    if (!keyDb && !hasSupabase()) return trouble("", "KOT printing", "can't read orders", "SUPABASE_URL and SUPABASE_SECRET_KEY are missing from .env");
+    const db = keyDb || getSupabase();
+    // with a print key: check in first, as a wrong or turned-off key reads nothing at all (no error to tell why)
+    if (keyDb && Date.now() - checkedIn > 30_000) {
+      const { error } = await db.rpc("note_print_helper");
+      if (error) return trouble("", "KOT printing", "can't start", /not_allowed/.test(error.message) ? "the print key is wrong or has been turned off. Make a new one in the admin (Settings > Kitchen printers > Print key) and put it in kaapi-kot.env."
+        : /note_print_helper/.test(error.message) ? "the print key isn't set up yet. Run supabase/migrations/048_print-helper-key.sql in the Supabase SQL Editor." : error.message);
+      checkedIn = Date.now();
+    }
+    const { managed, on, printers, cafe } = await readPrinters(db);
+    if (!keyDb && managed && Date.now() - checkedIn > 30_000) {
       const { error } = await db.rpc("note_kot_helper");
       if (error) console.error("[kaapi] KOT printing can't check in:", error.message); else checkedIn = Date.now();
     }
