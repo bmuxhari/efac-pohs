@@ -15,7 +15,8 @@ export type BillPaper = {
 const isAddOnId = (id: string) => id.includes("~"); // an add-on's id is "dish~add-on"
 const clock = (time: number) => new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const sum = (orders: LiveOrder[], value: (order: LiveOrder) => number) => orders.reduce((total, order) => total + value(order), 0);
-const numbersText = (numbers: number[]) => numbers.length > 3 ? `${numbers[0]} to ${numbers[numbers.length - 1]}` : numbers.join(", ");
+/* each number once: a table's orders share one bill number (051_one-bill-per-table.sql) */
+const numbersText = (all: number[]) => { const numbers = [...new Set(all)]; return numbers.length > 3 ? `${numbers[0]} to ${numbers[numbers.length - 1]}` : numbers.join(", "); };
 
 /* What one order's money off is called on the bill */
 function offLabel(order: LiveOrder) {

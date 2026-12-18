@@ -1,4 +1,4 @@
-import { photoSrc, MENU, menuNow, CATEGORIES, POPULAR, CAFE, getCart, saveCart, isOutOfStock, mostYouCanOrder, stockNote, findItem, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, canOrderHere } from "./menu-data.js";
+import { photoSrc, sectionPhoto, SECTION_PHOTO_MISSING, MENU, menuNow, CATEGORIES, POPULAR, CAFE, getCart, saveCart, isOutOfStock, mostYouCanOrder, stockNote, findItem, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, canOrderHere } from "./menu-data.js";
 import { api } from "./api-client.js";
 import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
@@ -35,7 +35,7 @@ function paintMenu() {
   drinksGrid.innerHTML = POPULAR.map((id) => menuNow().find((m) => m.id === id)).filter(Boolean).map(drinkCard).join("");
   /* Category circles: the menu page opens at that part, after login and table */
   $(".hero__actions a").textContent = canOrderHere() ? "Order now" : "View menu"; // website ordering off: the menu to look at
-  $("#catsGrid").innerHTML = CATEGORIES.map(([id, label, photo]) => `<a class="cat-pick" href="orders.html?cat=${id}"><img src="${photoSrc(`menu/${photo}.jpg`)}" alt="" loading="lazy" decoding="async" /><span>${label}</span></a>`).join("");
+  $("#catsGrid").innerHTML = CATEGORIES.map(([id, label, photo]) => `<a class="cat-pick" href="orders.html?cat=${id}"><img src="${sectionPhoto(photo)}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${SECTION_PHOTO_MISSING}'" /><span>${label}</span></a>`).join("");
 }
 /* ================= Today's special (Monday and Wednesday, 11am to 4pm only) ================= */
 /* the photo and the name open the menu at that dish */

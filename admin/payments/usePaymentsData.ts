@@ -76,7 +76,8 @@ export async function readPaymentsPage(range: PaymentRange): Promise<PaymentsDat
 }
 
 /* Takes the service charge off a bill that isn't paid yet, or puts it back (036_bill-service-charge.sql works out the GST
-   and the total again). The customer's bill on their phone follows within a few seconds. */
+   and the total again). With 051 it changes every unpaid order on the bill, and orders that join it later follow.
+   The customer's bill on their phone follows within a few seconds. */
 const CHARGE_PROBLEMS: Record<string, string> = {
   not_allowed: "You can't change the service charge with your login. Ask the owner.",
   order_not_found: "That order isn't there any more.",
@@ -129,6 +130,57 @@ export async function payOrders(orderIds: string[], payments: PaymentSplit): Pro
   return { tableFreed: Boolean((data as { table_freed?: boolean } | null)?.table_freed) };
 }
 
+/* One row per bill: a table's orders share one bill number (051_one-bill-per-table.sql), so they come together as one
+   bill, with its orders in `orders` (oldest first). Its money is the orders that weren't cancelled; it's cancelled only
+   when all of them were, and paid once every other one is. A bill of one order stays as it is. */
+export function groupBills(orders: HistoryOrder[]): HistoryOrder[] {
+  const bills = new Map<string, HistoryOrder[]>();
+  for (const order of orders) {
+    const key = `${order.table}:${order.number}`;
+    bills.set(key, [...(bills.get(key) ?? []), order]);
+  }
+  return [...bills.values()].map((parts) => (parts.length === 1 ? parts[0] : mergeBill(parts)));
+}
+function mergeBill(parts: HistoryOrder[]): HistoryOrder {
+  const all = [...parts].sort((a, b) => a.placedAt - b.placedAt);
+  const live = all.filter((order) => order.paymentStatus !== "cancelled");
+  const counted = live.length ? live : all;
+  const sum = (value: (order: HistoryOrder) => number | undefined) => counted.reduce((total, order) => total + (value(order) ?? 0), 0);
+  const status = !live.length ? "cancelled" : live.some((order) => order.paymentStatus === "waiting") ? "waiting" : "paid";
+  const paid: PaymentSplit = {};
+  if (status === "paid") for (const order of live) for (const [method, amount] of Object.entries(paidAmounts(order)) as [PaymentMethod, number][]) paid[method] = (paid[method] ?? 0) + amount;
+  const most = PAY_METHODS.filter((method) => paid[method] !== undefined).sort((a, b) => paid[b]! - paid[a]!)[0] ?? null;
+  const offered = counted.find((order) => order.discount > 0);
+  const edits = counted.map((order) => order.paymentEdit).filter((edit) => edit) as NonNullable<HistoryOrder["paymentEdit"]>[];
+  const first = counted.find((order) => order.paymentStatus === "waiting") ?? counted[0]; // the service charge changes through an unpaid one
+  return {
+    ...first,
+    orders: all,
+    kotNumbers: all.map((order) => order.kotNumber).filter((kot): kot is number => kot !== undefined),
+    customerName: [...new Set(counted.map((order) => order.customerName))].join(", "),
+    isInactiveCustomer: counted.every((order) => order.isInactiveCustomer),
+    peopleCount: Math.max(0, ...counted.map((order) => order.peopleCount ?? 0)) || null,
+    items: counted.flatMap((order) => order.items),
+    subtotal: sum((order) => order.subtotal), drinkOff: sum((order) => order.drinkOff), dessertOff: sum((order) => order.dessertOff),
+    freeDrinkName: counted.find((order) => order.freeDrinkName)?.freeDrinkName ?? null,
+    freeDessertName: counted.find((order) => order.freeDessertName)?.freeDessertName ?? null,
+    reward: counted.find((order) => order.reward)?.reward ?? null,
+    percent: offered?.percent ?? 0, usedReward: counted.some((order) => order.usedReward), discount: sum((order) => order.discount),
+    serviceCharge: sum((order) => order.serviceCharge), cgst: sum((order) => order.cgst), sgst: sum((order) => order.sgst), total: sum((order) => order.total),
+    placedAt: all[0].placedAt,
+    paymentStatus: status,
+    paymentMethod: status === "paid" ? most : null,
+    paymentSplit: status === "paid" && Object.keys(paid).length > 1 ? paid : null,
+    paymentEdit: edits.sort((a, b) => b.at - a.at)[0] ?? null,
+    refundedAmount: sum((order) => order.refundedAmount), starEarned: counted.some((order) => order.starEarned),
+    cancelReason: status === "cancelled" ? all[0].cancelReason ?? null : null,
+    cancelledBy: status === "cancelled" ? all[0].cancelledBy ?? null : null,
+    cancelledAt: status === "cancelled" ? all[0].cancelledAt ?? null : null,
+  };
+}
+/* the orders on a bill that weren't cancelled (a bill of one order: itself) */
+export const liveOrdersOf = (bill: HistoryOrder) => (bill.orders ?? [bill]).filter((order) => order.paymentStatus !== "cancelled");
+
 /* The "Paid by" column: UPI, Cash, Card, or Split when more than one method paid it */
 export const isSplitBill = (bill: Pick<HistoryOrder, "paymentSplit">) => Boolean(bill.paymentSplit && Object.keys(bill.paymentSplit).length > 1);
 export const paidByLabel = (bill: Pick<HistoryOrder, "paymentMethod" | "paymentSplit">) => isSplitBill(bill) ? "Split" : bill.paymentMethod ?? "";
@@ -147,12 +199,20 @@ const EDIT_PROBLEMS: Record<string, string> = {
   not_paid: "This bill isn't paid yet. Take the payment on Tables.",
   already_cancelled: "This order was cancelled, so its payment can't change.",
   order_not_found: "That order isn't there any more.",
+  different_bills: "These orders aren't on one bill.",
 };
+/* A bill of several orders changes them together (edit_bill_payment, 051_one-bill-per-table.sql): the money is shared
+   out over them oldest first, as when it was paid. */
 export async function editPayment(bill: HistoryOrder, payments: PaymentSplit, reason: string): Promise<void> {
-  const { error } = await needAdminSupabase().rpc("edit_payment", { p_order_id: bill.id, p_payments: payments, p_reason: reason });
+  const parts = liveOrdersOf(bill);
+  const { error } = parts.length > 1
+    ? await needAdminSupabase().rpc("edit_bill_payment", { p_order_ids: parts.map((order) => order.id), p_payments: payments, p_reason: reason })
+    : await needAdminSupabase().rpc("edit_payment", { p_order_id: parts[0]?.id ?? bill.id, p_payments: payments, p_reason: reason });
   if (error) {
     if (EDIT_PROBLEMS[error.message]) throw new AdminRequestError(EDIT_PROBLEMS[error.message]);
-    if (error.code === "PGRST202") throw new AdminRequestError("Editing payments isn't set up yet. Run supabase/migrations/044_payment-edits.sql in the Supabase SQL Editor.");
+    if (error.code === "PGRST202") throw new AdminRequestError(parts.length > 1
+      ? "Editing a bill of several orders isn't set up yet. Run supabase/migrations/051_one-bill-per-table.sql in the Supabase SQL Editor."
+      : "Editing payments isn't set up yet. Run supabase/migrations/044_payment-edits.sql in the Supabase SQL Editor.");
     throw new AdminRequestError(explainSupabaseError(error));
   }
 }

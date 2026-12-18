@@ -1,7 +1,8 @@
 /* One table's orders, in one big pop-up (admin > Tables > tap a table in use).
    Each order is a card: tap it for its full details, with Cancel and Download / print on top and Paid below.
-   "One bill for the table" (the switch): the cards are only to look at, cancel or print, and the whole table pays once,
-   on the table's bill below the switch, which also shows every order on one printed bill (View bill).
+   A table's orders are one bill with one bill number (051_one-bill-per-table.sql): the cards are only to look at, cancel
+   or print, and the whole table pays once, on the table's bill on top, which also shows every order on one printed bill
+   (View bill). Takeaway is different: each takeaway order is its own bill, paid on its own card.
    Paying asks how: UPI, Cash, Card, or Split over several (PaymentMethodModal.tsx, 042_split-payments.sql).
    The bill prints on the BOT printer only when staff press "Print on BOT", never by itself on paying. */
 import { useEffect, useState, type ReactNode } from "react";
@@ -9,7 +10,6 @@ import { ArrowLeft, Ban, PartyPopper, Plus, Printer, ReceiptText } from "lucide-
 import { AdminModal } from "../components/AdminModal";
 import { AdminButton } from "../components/AdminButton";
 import { StatusPill } from "../components/StatusPill";
-import { ToggleSwitch } from "../components/ToggleSwitch";
 import { CancelOrderModal } from "../live-orders/CancelOrderModal";
 import { cancelOrder, type LiveOrder } from "../live-orders/useLiveOrders";
 import { payOrders } from "../payments/usePaymentsData";
@@ -22,11 +22,14 @@ import { peopleText } from "./tablePeople";
 import type { TableSummary } from "./useTablesData";
 import { PaymentMethodModal } from "./PaymentMethodModal";
 import { isTakeaway, tableLabel } from "./tableLabel";
+import { ticketName } from "../live-orders/orderStations";
 import styles from "./TableOrdersModal.module.css";
 
 type ShowToast = (message: string, tone?: "error") => void;
 const clock = (time: number) => new Date(time).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 const orderCount = (count: number) => `${count} ${count === 1 ? "order" : "orders"}`;
+/* the table's bill number: one, or "198, 199" for orders from before 051 */
+const numbersOf = (orders: LiveOrder[]) => [...new Set(orders.map((order) => order.number))].join(", ");
 const paidText = (payments: PaymentSplit) => Object.entries(payments).map(([method, amount]) => `${method} ${rupees(amount!)}`).join(" + ");
 
 function minutesSince(time: number, now: number) {
@@ -43,7 +46,8 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onAddItems
   onChanged: () => Promise<void>; // reads the tables again after a payment or a cancel
   showToast: ShowToast;
 }) {
-  const [isOneBill, setIsOneBill] = useState(false);
+  // a table's orders are one bill, with one bill number (051_one-bill-per-table.sql); each takeaway order is its own bill
+  const isOneBill = !isTakeaway(table.number);
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
   const [isFullBillOpen, setIsFullBillOpen] = useState(false);
   const [paying, setPaying] = useState<{ orders: LiveOrder[]; title: string } | null>(null);
@@ -118,7 +122,7 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onAddItems
     return (
       <AdminModal
         title={`${tableLabel(table.number)} · full bill`}
-        subtitle={`${orderCount(orders.length)} on one bill`}
+        subtitle={`Bill No ${numbersOf(orders)} · ${orderCount(orders.length)} on one bill`}
         onClose={() => setIsFullBillOpen(false)}
         footer={
           <>
@@ -165,9 +169,8 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onAddItems
       ) : (
         <div className={styles["table-orders"]}>
           <div className={styles["table-pay-mode"]}>
-            <ToggleSwitch isOn={isOneBill} onChange={setIsOneBill} label="One bill for the whole table" onText="One bill for the table" offText="Pay each order" />
             <p className={styles["table-pay-mode-hint"]}>
-              {isOneBill ? "The table pays for all its orders together, once." : "Each order is paid on its own. Tap an order to pay it."}
+              {isOneBill ? "Every order at this table is on one bill, paid together once." : "Each takeaway order is its own bill. Tap an order to pay it."}
               {isClearLocked && ` Clear table unlocks once every order is paid (${unpaidOrders.length} waiting).`}
             </p>
           </div>
@@ -180,7 +183,7 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onAddItems
                 {botButton(orders, true)}
               </div>
               <header className={styles["table-bill-card-header"]}>
-                <h3>{tableLabel(table.number)} bill</h3>
+                <h3>{tableLabel(table.number)} · Bill No {numbersOf(orders)}</h3>
                 <StatusPill tone={unpaidOrders.length ? "orange" : "sage"}>{unpaidOrders.length ? "Waiting to pay" : "Paid"}</StatusPill>
               </header>
               <p className={styles["table-bill-card-meta"]}>{orderCount(orders.length)} · {table.guests}</p>
@@ -190,7 +193,7 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onAddItems
                 <div className={styles["order-sum-total"]}><dt>To pay</dt><dd>{rupees(toPay)}</dd></div>
               </dl>
               {unpaidOrders.length > 0 && (
-                <AdminButton className={styles["order-paid-button"]} onClick={() => setPaying({ orders: unpaidOrders, title: `${tableLabel(table.number)} (${orderCount(unpaidOrders.length)})` })}>
+                <AdminButton className={styles["order-paid-button"]} onClick={() => setPaying({ orders: unpaidOrders, title: `${tableLabel(table.number)} · Bill No ${numbersOf(orders)}` })}>
                   Pay · {rupees(toPay)}
                 </AdminButton>
               )}
@@ -200,12 +203,12 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onAddItems
           <h3 className={styles["table-orders-heading"]}>{isOneBill ? "Orders on this bill" : "Orders"}</h3>
           <div className={styles["order-card-grid"]}>
             {orders.map((order) => (
-              <button key={order.id} type="button" className={styles["order-card"]} onClick={() => setOpenOrderId(order.id)} aria-label={`Bill No ${order.number}, ${order.customerName}, ${rupees(order.total)}`}>
+              <button key={order.id} type="button" className={styles["order-card"]} onClick={() => setOpenOrderId(order.id)} aria-label={`${isOneBill ? `${ticketName(order.items)} #${order.kotNumber}` : `Bill No ${order.number}`}, ${order.customerName}, ${rupees(order.total)}`}>
                 <span className={styles["order-card-top"]}>
-                  <b>Bill No {order.number}</b>
+                  <b>{isOneBill ? `${ticketName(order.items)} #${order.kotNumber}` : `Bill No ${order.number}`}</b>
                   <StatusPill tone={order.paidAt ? "sage" : "orange"}>{order.paidAt ? "Paid" : "Waiting"}</StatusPill>
                 </span>
-                <span className={styles["order-card-meta"]}>KOT #{order.kotNumber} · {clock(order.placedAt)}</span>
+                <span className={styles["order-card-meta"]}>{isOneBill ? `Bill No ${order.number}` : `KOT #${order.kotNumber}`} · {clock(order.placedAt)}</span>
                 <span className={styles["order-card-customer"]}>{order.customerName}</span>
                 <span className={styles["order-card-bottom"]}>
                   <span>{billPaperFor([order]).itemCount} items</span>
@@ -239,7 +242,7 @@ function OrderDetails({ order, isOneBill, canCancel, onBack, onPrint, printOnBot
       </div>
 
       <header className={styles["order-details-header"]}>
-        <h3>Bill No {order.number}</h3>
+        <h3>{isOneBill ? `${ticketName(order.items)} #${order.kotNumber} · Bill No ${order.number}` : `Bill No ${order.number}`}</h3>
         <StatusPill tone={isPaid ? "sage" : "orange"}>{isPaid ? "Paid" : "Waiting to pay"}</StatusPill>
       </header>
       <dl className={styles["order-info-grid"]}>

@@ -14,6 +14,8 @@ export type HistoryOrder = {
   id: string;
   number: number;     // the bill number
   kotNumber?: number; // real bills: the kitchen ticket's number, from 1 each day
+  kotNumbers?: number[];   // a bill of several orders (a table's visit, 051): every order's kitchen number
+  orders?: HistoryOrder[]; // …and its orders, oldest first (cancelled ones too); groupBills in usePaymentsData.ts
   table: number;
   peopleCount?: number | null; // real bills: how many were at the table
   customerPhone: string;

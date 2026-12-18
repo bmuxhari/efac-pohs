@@ -1,8 +1,9 @@
 /* Payments: every real order's bill on the dates picked (the last 7 days to begin with), waiting to pay, paid or cancelled, with how it was paid.
    Bills are paid on Tables (UPI, Cash, Card or Split); here "Paid by" shows how, and a split bill shows its parts under the amount.
+   Print: any staff login prints a bill again on the BOT printer in the café, worked out afresh (so with any change since).
    The owner or a manager can cancel a bill that isn't paid (an emergency), or change how a paid bill was paid (Edit), each with the reason. */
 import { useEffect, useState } from "react";
-import { Hourglass, IndianRupee, Pencil, QrCode, ReceiptText, Wallet, XCircle } from "lucide-react";
+import { Hourglass, IndianRupee, Pencil, Printer, QrCode, ReceiptText, Wallet, XCircle } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
@@ -20,12 +21,13 @@ import { cancelOrder } from "../live-orders/useLiveOrders";
 import { CancelOrderModal } from "../live-orders/CancelOrderModal";
 import { DateCalendar, DateSelect, useDateFilter, type DateChoice, type DateFilter } from "../components/DateFilter";
 import { FilterBar, NAME_SORTS, SortSelect, compareNames } from "../components/FilterBar";
-import { editPayment, isSplitBill, paidAmounts, paidByLabel, paidByText, PAY_METHODS, readPaymentsPage, setServiceCharge, type PaymentsData } from "./usePaymentsData";
+import { editPayment, groupBills, isSplitBill, liveOrdersOf, paidAmounts, paidByLabel, paidByText, PAY_METHODS, readPaymentsPage, setServiceCharge, type PaymentsData } from "./usePaymentsData";
 import { OrderBillModal } from "./OrderBillModal";
 import { EditPaymentModal } from "./EditPaymentModal";
 import { ticketName, useStationOf } from "../live-orders/orderStations";
 import styles from "./PaymentsPage.module.css";
 import { tableLabel } from "../tables/tableLabel";
+import { printBillOnBot } from "../tables/printBillOnBot";
 
 const DATE_CHOICES: DateChoice[] = ["today", "yesterday", "last-7-days", "last-30-days", "this-month", "last-month", "this-year", "one-date", "between"];
 type BillStatus = "waiting" | "paid" | "cancelled";
@@ -52,6 +54,9 @@ const STATUS_PILL: Record<BillStatus, { label: string; tone: "sage" | "orange" |
 };
 const PAGE_SIZE = 30;
 const REFRESH_EVERY_MS = 15_000; // new orders show up by themselves
+/* a bill: one order, or a table's orders together (groupBills, 051_one-bill-per-table.sql) */
+const billKey = (bill: HistoryOrder) => `${bill.table}:${bill.number}`;
+const kotsOf = (bill: HistoryOrder) => bill.kotNumbers ?? (bill.kotNumber !== undefined ? [bill.kotNumber] : []);
 const statusOf = (order: HistoryOrder): BillStatus =>
   order.paymentStatus === "cancelled" ? "cancelled" : order.paymentStatus === "waiting" ? "waiting" : "paid";
 
@@ -84,7 +89,9 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
   data: PaymentsData; isStale: boolean; reload: () => Promise<void>; searchText: string;
   dateFilter: DateFilter; isLoadingNewDates?: boolean;
 }) {
-  const { bills: ordersInPeriod, olderUnpaid } = data;
+  // one row per bill: a table's orders share one bill number
+  const ordersInPeriod = groupBills(data.bills);
+  const olderUnpaid = groupBills(data.olderUnpaid);
   const [statusFilter, setStatusFilter] = useState<StatusFilterKey>("all");
   const [methodFilter, setMethodFilter] = useState<MethodFilterKey>("all");
   const [tableFilter, setTableFilter] = useState("all"); // "all" or a table number
@@ -97,14 +104,26 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
   const [billToCancel, setBillToCancel] = useState<HistoryOrder | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
   const [isSavingCharge, setIsSavingCharge] = useState(false);
+  const [printingId, setPrintingId] = useState<string | null>(null); // the bill being sent to the BOT printer
   const staffMember = useStaffMember();
   const canCancel = canCancelOrders(staffMember);
   const canEditPayments = canCancel; // the same people: the owner and managers
   const { toast, showToast } = useAdminToast();
+  /* the bill on the BOT printer (045_bill-prints.sql): the print helper works it out from the order as it is now */
+  async function printBill(order: HistoryOrder) {
+    if (printingId) return;
+    setPrintingId(order.id);
+    try {
+      const answer = await printBillOnBot(liveOrdersOf(order).map((part) => part.id));
+      showToast(answer.isError ? answer.text : `Bill #${order.number} will print on the BOT printer in a few seconds`, answer.isError ? "error" : undefined);
+    } catch (problem) {
+      showToast(problemMessage(problem), "error");
+    } finally { setPrintingId(null); }
+  }
   useStationOf(); // "BOT #" or "KOT #" on each bill: draws again once the menu sections are read
 
   // the open bill as it is now, so it follows a change made here or by someone else
-  const openBill = billToShow && ([...ordersInPeriod, ...olderUnpaid].find((order) => order.id === billToShow.id) ?? billToShow);
+  const openBill = billToShow && ([...ordersInPeriod, ...olderUnpaid].find((order) => billKey(order) === billKey(billToShow)) ?? billToShow);
 
   async function changeServiceCharge(order: HistoryOrder, isOn: boolean) {
     setIsSavingCharge(true);
@@ -140,7 +159,7 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
   const visibleOrders = withOlder
     .filter(matchesChoices)
     .filter((order) => (statusFilter === "all" ? statusOf(order) !== "cancelled" : statusOf(order) === statusFilter))
-    .filter((order) => !words || String(order.number).includes(words) || `kot ${order.kotNumber}` === words.replace(/^[kb]ot\s*#?\s*/, "kot ") || order.customerName.toLowerCase().includes(words) || tableLabel(order.table).toLowerCase() === words || `table ${order.table}` === words || String(order.table) === words)
+    .filter((order) => !words || String(order.number).includes(words) || kotsOf(order).some((kot) => `kot ${kot}` === words.replace(/^[kb]ot\s*#?\s*/, "kot ")) || order.customerName.toLowerCase().includes(words) || tableLabel(order.table).toLowerCase() === words || `table ${order.table}` === words || String(order.table) === words)
     .sort((a, b) => SORT_BILLS[sortKey](a, b) || b.placedAt - a.placedAt);
   // the tables with bills here, and the one picked even when these dates have none for it
   const tableOptions = [...new Set([...[...ordersInPeriod, ...olderUnpaid].map((order) => order.table), ...(tableFilter === "all" ? [] : [Number(tableFilter)])])].sort((a, b) => a - b);
@@ -175,7 +194,7 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
   return (
     <>
       <StatCardRow>
-        <StatCard label="Collected" value={rupees(collected)} Icon={IndianRupee} note={`${paidOrders.length} paid ${paidOrders.length === 1 ? "order" : "orders"}`} />
+        <StatCard label="Collected" value={rupees(collected)} Icon={IndianRupee} note={`${paidOrders.length} paid ${paidOrders.length === 1 ? "bill" : "bills"}`} />
         <StatCard label="Waiting to pay" value={waiting.length} Icon={Hourglass} isHighlighted={waiting.length > 0} note={waiting.length ? `${rupees(waiting.reduce((sum, order) => sum + order.total, 0))} to collect` : "Nothing to collect"} />
         <StatCard label="Paid by UPI" value={`${upiShare}%`} Icon={QrCode} note={`Cash ${rupees(paidBy("Cash"))} · Card ${rupees(paidBy("Card"))}`} />
         <StatCard label="Average bill" value={rupees(paidOrders.length ? Math.round(collected / paidOrders.length) : 0)} Icon={Wallet} note={<a href="#/refunds" className={styles["stat-card-link"]}>See refunds & complaints</a>} />
@@ -237,11 +256,11 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
         <DataTable
           caption="Bills"
           rows={visibleOrders.slice(0, shownCount)}
-          rowKey={(order) => order.id}
+          rowKey={billKey}
           isRowHighlighted={(order) => statusOf(order) === "waiting"}
           emptyMessage={words ? `No bills match "${searchText.trim()}".` : "No bills here. Try other dates or filters."}
           columns={[
-            { key: "order", header: "Bill", isMainColumn: true, render: (order) => <span className={styles["order-cell"]}><b>#{order.number}</b><small>{ticketName(order.items)} #{order.kotNumber} · {dayAndTime(order.placedAt)}</small></span> },
+            { key: "order", header: "Bill", isMainColumn: true, render: (order) => <span className={styles["order-cell"]}><b>#{order.number}</b><small>{ticketName(order.items)} #{kotsOf(order).join(", #")} · {dayAndTime(order.placedAt)}{order.orders ? ` · ${order.orders.length} orders` : ""}</small></span> },
             { key: "table", header: "Table", render: (order) => tableLabel(order.table) },
             { key: "customer", header: "Customer", render: (order) => <CustomerName name={order.customerName} isInactive={order.isInactiveCustomer} /> },
             // UPI, Cash, Card or Split as text; "Edited" when the owner or a manager changed it (the reason on hover and in Edit)
@@ -278,9 +297,22 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
                 />
               ),
             },
+            // any staff login: this bill again on the BOT printer (not a cancelled one)
+            {
+              key: "print", header: "Print", render: (order: HistoryOrder) => statusOf(order) !== "cancelled" ? (
+                <AdminButton
+                  variant="secondary" isSmall Icon={Printer} className={styles["row-icon-button"]}
+                  title={`Print bill #${order.number} on the BOT printer`} aria-label={`Print bill #${order.number} on the BOT printer`}
+                  disabled={printingId !== null} onClick={() => void printBill(order)}
+                />
+              ) : <span className={styles["row-icon-none"]}>—</span>,
+            },
             // owner and managers: cancel a bill that isn't paid yet (an emergency), with the reason
             ...(canCancel ? [{
-              key: "cancel", header: "Cancel", render: (order: HistoryOrder) => statusOf(order) === "waiting" ? (
+              // a bill of several orders: cancel one of them from Tables, where each order has its own Cancel
+              key: "cancel", header: "Cancel", render: (order: HistoryOrder) => statusOf(order) === "waiting" && liveOrdersOf(order).length > 1 ? (
+                <span className={styles["row-icon-none"]} title={`This bill has ${liveOrdersOf(order).length} orders. Cancel one from Tables > ${tableLabel(order.table)}.`}>—</span>
+              ) : statusOf(order) === "waiting" ? (
                 <AdminButton
                   variant="secondary" isSmall Icon={XCircle} className={`${styles["row-icon-button"]} ${styles["row-cancel-button"]}`}
                   title={`Cancel order #${order.number}`} aria-label={`Cancel order #${order.number}`}

@@ -73,6 +73,15 @@ else fail(`Walk-in orders aren't set up yet (${walkInError.message}). Run supaba
 const { data: printKeys, error: printKeyError } = await supabase.from("print_helper_keys").select("made_at, last_seen_at").is("turned_off_at", null);
 if (!printKeyError) console.log(`  ✓ Print key for the café computer: ready (${printKeys.length ? `on, last seen ${printKeys[0].last_seen_at || "never"}` : "none made yet: Admin > Settings > Kitchen printers > Print key"})`);
 else fail(`The print key isn't set up yet (${printKeyError.message}). Run supabase/migrations/048_print-helper-key.sql in the Supabase SQL Editor.`);
+// Printing an older bill again from Payments > Bills with the print key (049_reprint-old-bills.sql): only whether it's there
+// (the function answers only the print helper; "not found" means it's missing, anything else means it's there)
+const { error: reprintError } = await supabase.rpc("is_bill_to_print", { p_order_id: "00000000-0000-0000-0000-000000000000" });
+if (!reprintError || reprintError.code !== "PGRST202") console.log("  ✓ Print older bills again (Payments > Bills > Print): ready");
+else fail("Printing bills older than a day from Payments > Bills isn't set up yet. Run supabase/migrations/049_reprint-old-bills.sql in the Supabase SQL Editor.");
+// The Water section (050_water-category.sql): only whether it's there
+const { data: waterSection, error: waterError } = await supabase.from("menu_categories").select("id").eq("id", "water");
+if (!waterError && waterSection.length) console.log("  ✓ Water section (Admin > Menu & pricing > Category): ready");
+else fail(`The Water section isn't on the menu yet${waterError ? ` (${waterError.message})` : ""}. Run supabase/migrations/050_water-category.sql in the Supabase SQL Editor.`);
 
 // The rewards (040_rewards.sql): Reward 249, 499, 999, 1999 and the first-order offer, with what they can give
 // (prizes read on their own: from 042 the two tables are linked twice, so one can't be read inside the other)
@@ -132,4 +141,8 @@ const { error: chargeError } = await supabase.rpc("set_bill_service_charge", { p
 const { error: permissionsError } = await supabase.from("role_permissions").select("role, permission, is_allowed").limit(1);
 if (/not_allowed|permission denied for function set_bill_service_charge/.test(chargeError?.message || "") && !permissionsError) console.log("  ✓ service charge on a bill: ready");
 else fail(`Changing the service charge on a bill isn't set up yet (${chargeError?.message || permissionsError?.message || "no answer"}). Run supabase/migrations/036_bill-service-charge.sql in the Supabase SQL Editor.`);
+// One bill for a table's whole visit (051_one-bill-per-table.sql): the server isn't staff, so the function refuses it; nothing changes
+const { error: billEditError } = await supabase.rpc("edit_bill_payment", { p_order_ids: [], p_payments: {}, p_reason: "check" });
+if (/not_allowed|permission denied for function edit_bill_payment/.test(billEditError?.message || "")) console.log("  ✓ one bill per table: ready");
+else fail(`One bill per table isn't set up yet (${billEditError?.message || "no answer"}). Run supabase/migrations/051_one-bill-per-table.sql in the Supabase SQL Editor.`);
 console.log("\n  All good.\n");

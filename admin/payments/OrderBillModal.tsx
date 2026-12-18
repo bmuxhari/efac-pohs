@@ -1,4 +1,4 @@
-/* The bill for one order: items (each tagged BOT or KOT, where it is made), discount, total, how it was paid and any refund. Used on Payments and Refunds.
+/* The bill for one order, or for a table's orders together (one bill number, groupBills): items (each tagged BOT or KOT, where it is made), discount, total, how it was paid and any refund. Used on Payments and Refunds.
    On Payments, staff who may (onServiceCharge is given) take the service charge off an unpaid bill or put it back. */
 import { AdminModal } from "../components/AdminModal";
 import { AdminButton } from "../components/AdminButton";
@@ -21,7 +21,7 @@ export function OrderBillModal({ order, onClose, onServiceCharge, isSaving = fal
   return (
     <AdminModal
       title={`Bill No ${order.number}`}
-      subtitle={`${order.kotNumber ? `${ticketName(order.items)} #${order.kotNumber} · ` : ""}${tableLabel(order.table)} · ${order.customerName} · ${dayAndTime(order.placedAt)}`}
+      subtitle={`${order.kotNumbers ? `${ticketName(order.items)} #${order.kotNumbers.join(", #")} · ${order.orders?.length} orders · ` : order.kotNumber ? `${ticketName(order.items)} #${order.kotNumber} · ` : ""}${tableLabel(order.table)} · ${order.customerName} · ${dayAndTime(order.placedAt)}`}
       onClose={onClose}
       footer={<AdminButton variant="secondary" onClick={onClose}>Close</AdminButton>}
     >

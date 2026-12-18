@@ -8,6 +8,10 @@
    so browsers that kept the old pictures fetch the new ones. */
 export const PHOTO_VERSION = 2;
 export const photoSrc = (img) => (/^https:\/\//.test(img) ? img : `images/${img}?v=${PHOTO_VERSION}`);
+/* A menu section's picture (the section bar and the home page): the photo of the item that stands for it, as the admin
+   has it (an uploaded photo too). SECTION_PHOTO_MISSING: shown instead when there's no photo file (e.g. a new item). */
+export const sectionPhoto = (itemId) => photoSrc(MENU.find((m) => m.id === itemId)?.img || `menu/${itemId}.jpg`);
+export const SECTION_PHOTO_MISSING = "images/cut-cup.webp";
 const list = (cat, rows) => rows.map(([name, price, desc = ""]) => {
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   return { id, cat, name, desc, price, img: `menu/${id}.jpg` };
@@ -358,8 +362,9 @@ export let DRINK_MIN_ORDER = 999;   // earns a beverage star instead; the free b
    ₹3,999 or more 50% off, in place of the normal 5% / 10% offers, and a spin of the treat wheel. No free item.
    That order uses up one reward: the dessert one if there is one, or else the beverage one. [spend at least, percent off], smallest first */
 export let REWARD_TIERS = [[1999, 25], [3999, 50]];
-/* the menu sections the free drink can come from */
-export const DRINK_CATS = ["hot-coffee", "iced-coffee", "frappes", "matcha", "shakes", "mocktails", "tea"];
+/* the beverage sections: they print on the BOT printer (the rest on the KOT); the free drink can come from them.
+   "water": the Water section (050_water-category.sql) */
+export const DRINK_CATS = ["hot-coffee", "iced-coffee", "frappes", "matcha", "shakes", "mocktails", "tea", "water"];
 export const isFreeDrink = (item) => !!item && DRINK_CATS.includes(item.cat);
 /* what the free dessert can be: a brownie, a cookie or a croissant (not a shake or frappe named after one) */
 export const isFreeDessert = (item) => !!item && /croissant|brownie|cookie/.test(item.id) && !DRINK_CATS.includes(item.cat) && item.cat !== "add-ons";
