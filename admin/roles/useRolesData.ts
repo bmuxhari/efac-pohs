@@ -12,7 +12,7 @@ export const LISTED_ROLES: { key: ListedRole; label: string }[] = [
 ];
 export type PageAccess = Record<ListedRole, Partial<Record<AdminPageKey, boolean>>>;
 export const PERMISSIONS: { key: StaffPermission; label: string; note: string }[] = [
-  { key: "service-charge", label: "Service charge on a bill", note: "Remove it or add it back in Payments, until the bill is paid" },
+  { key: "service-charge", label: "Service charge on a bill", note: "Remove it or add it back in Payments or Tables, until the bill is paid" },
 ];
 export type RolePermissions = Record<ListedRole, Partial<Record<StaffPermission, boolean>>>;
 // permissions: null until 036 is run

@@ -1,4 +1,8 @@
-.roles-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--card-gap); align-items: start; }
+/* one column: the tables take the full width (no scrolling sideways), "What each role can change" goes below them */
+.roles-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--card-gap); align-items: start; }
+/* the tables, a little tighter, so every role fits on a laptop */
+.roles-table table th, .roles-table table td { padding-inline: var(--space-8); }
+.roles-table table th { white-space: normal; }
 
 .roles-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--card-gap); min-width: 0; }
 .permission-cell { display: grid; gap: var(--space-4); }
@@ -11,7 +15,7 @@
 
 .access-select-label { display: block; }
 .access-select {
-  height: 38px; min-width: 140px; padding: 0 var(--space-32) 0 var(--space-12); border-radius: 10px;
+  height: 38px; width: 132px; max-width: 100%; padding: 0 var(--space-32) 0 var(--space-12); border-radius: 10px;
   border: 1px solid rgba(62, 90, 68, .3); background-color: #fff; font-size: var(--text-body-size); font-weight: var(--weight-semibold); color: var(--admin-text-dark);
   appearance: none; cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2323261f' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
@@ -33,11 +37,18 @@
 .owner-only-title svg { width: 18px; height: 18px; color: var(--admin-orange-dark); }
 .owner-only-text { margin-top: var(--space-4); font-size: var(--text-body-size); color: var(--admin-text-body); }
 .owner-only-list { display: grid; gap: var(--space-8); margin-top: var(--space-16); }
+/* the four roles side by side under the tables (two, or one, on smaller screens) */
+.role-changes-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--space-8) var(--space-24); }
 .owner-only-list li { position: relative; padding-left: var(--space-16); font-size: var(--text-body-size); color: var(--admin-text-dark); }
 .owner-only-list li::before { content: ""; position: absolute; left: 0; top: .55em; width: 6px; height: 6px; border-radius: 50%; background: var(--admin-orange-dark); }
 
-@media (max-width: 1100px) { .roles-layout { grid-template-columns: 1fr; } }
+/* small tablets: narrower dropdowns, and "Full access" may take two lines, so all four roles still fit */
+@media (min-width: 721px) and (max-width: 960px) {
+  .access-select { width: 112px; padding-left: var(--space-8); padding-right: var(--space-24); background-position: right .5rem center; }
+  .roles-table table td { white-space: normal; }
+  .owner-full-access { align-items: flex-start; }
+}
 @media (max-width: 720px) {
   .access-select-label { min-width: 0; }
-  .access-select { width: 150px; max-width: 100%; min-width: 0; }
+  .access-select { width: 150px; max-width: 100%; }
 }

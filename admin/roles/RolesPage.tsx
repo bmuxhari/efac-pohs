@@ -1,7 +1,8 @@
 /* Roles & permissions: for each admin page, whether a Manager, a Cashier / Waiter and the Kitchen can open it
    (saved in Supabase, and their menu only shows those pages). The owner opens everything, and Staff, Roles and
    Settings are for the owner only. Below that, special permissions the owner can allow a role (the service charge on a bill).
-   What else each role can change is set by the database and listed on the right. */
+   What else each role can change is set by the database and listed below the tables. Everything fits the width of the
+   screen, so nothing scrolls sideways. */
 import { useState } from "react";
 import { Lock, RotateCcw, Save } from "lucide-react";
 import { SectionCard } from "../components/SectionCard";
@@ -123,6 +124,7 @@ function RolesBoard({ data, reload }: { data: RolesData; reload: () => Promise<v
           title="Which pages each role can open"
           subtitle={`Owner: ${people("owner")} · Manager: ${people("manager")} · Cashier / Waiter: ${people("cashier")} · Kitchen: ${people("kitchen")} people${canEdit ? "" : " · Only the owner can change this."}`}
         >
+          <div className={styles["roles-table"]}>
           <DataTable
             caption="Which admin pages each role can open"
             rows={[...ADMIN_PAGES]}
@@ -134,10 +136,12 @@ function RolesBoard({ data, reload }: { data: RolesData; reload: () => Promise<v
               ...LISTED_ROLES.map(({ key, label }) => ({ key, header: label, render: accessSelect(key, label) })),
             ]}
           />
+          </div>
         </SectionCard>
 
         <SectionCard title="Special permissions" subtitle="Extra things a role may do. The role also needs to be able to open the page.">
           {draftPermissions ? (
+            <div className={styles["roles-table"]}>
             <DataTable
               caption="Special permissions for each role"
               rows={PERMISSIONS}
@@ -149,6 +153,7 @@ function RolesBoard({ data, reload }: { data: RolesData; reload: () => Promise<v
                 ...LISTED_ROLES.map(({ key, label }) => ({ key, header: label, render: permissionSelect(key, label) })),
               ]}
             />
+            </div>
           ) : (
             <p className={styles["roles-status-message"]}>Not set up yet. Run supabase/migrations/036_bill-service-charge.sql in the Supabase SQL Editor.</p>
           )}
@@ -158,12 +163,14 @@ function RolesBoard({ data, reload }: { data: RolesData; reload: () => Promise<v
         <aside className={styles["owner-only-box"]} aria-labelledby="role-changes-title">
           <h2 id="role-changes-title" className={styles["owner-only-title"]}><Lock aria-hidden="true" strokeWidth={1.8} />What each role can change</h2>
           <p className={styles["owner-only-text"]}>Set by the database, on the pages they can open.</p>
-          {WHAT_EACH_ROLE_CHANGES.map(({ role, can }) => (
-            <div key={role} className={styles["role-changes"]}>
-              <h3>{role}</h3>
-              <ul className={styles["owner-only-list"]}>{can.map((item) => <li key={item}>{item}</li>)}</ul>
-            </div>
-          ))}
+          <div className={styles["role-changes-grid"]}>
+            {WHAT_EACH_ROLE_CHANGES.map(({ role, can }) => (
+              <div key={role} className={styles["role-changes"]}>
+                <h3>{role}</h3>
+                <ul className={styles["owner-only-list"]}>{can.map((item) => <li key={item}>{item}</li>)}</ul>
+              </div>
+            ))}
+          </div>
         </aside>
       </div>
       {toast}
