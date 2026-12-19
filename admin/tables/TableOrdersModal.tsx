@@ -4,17 +4,19 @@
    or print, and the whole table pays once, on the table's bill on top, which also shows every order on one printed bill
    (View bill). Takeaway is different: each takeaway order is its own bill, paid on its own card.
    Paying asks how: UPI, Cash, Card, or Split over several (PaymentMethodModal.tsx, 042_split-payments.sql).
-   The bill prints on the BOT printer only when staff press "Print on BOT", never by itself on paying. */
+   The bill prints on the BOT printer only when staff press "Print on BOT", never by itself on paying.
+   The owner, and any role allowed in Roles & permissions, takes the service charge off a bill that isn't paid yet, or puts
+   it back (the same as on Payments; set_bill_service_charge, 036 and 051): the whole table's bill changes together. */
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowLeft, Ban, PartyPopper, Plus, Printer, ReceiptText } from "lucide-react";
+import { ArrowLeft, Ban, BadgePercent, PartyPopper, Plus, Printer, ReceiptText } from "lucide-react";
 import { AdminModal } from "../components/AdminModal";
 import { AdminButton } from "../components/AdminButton";
 import { StatusPill } from "../components/StatusPill";
 import { CancelOrderModal } from "../live-orders/CancelOrderModal";
 import { cancelOrder, type LiveOrder } from "../live-orders/useLiveOrders";
-import { payOrders } from "../payments/usePaymentsData";
+import { payOrders, setOrderServiceCharge } from "../payments/usePaymentsData";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
-import { canCancelOrders, useStaffMember } from "../supabase/useAdminSession";
+import { canCancelOrders, canChangeServiceCharge, useStaffMember } from "../supabase/useAdminSession";
 import { rupees, type PaymentSplit } from "../sample-data/sampleCafeHistory";
 import { billAmount, billPaperFor, printTableBill, type BillPaper } from "./printTableBill";
 import { printBillOnBot } from "./printBillOnBot";
@@ -31,6 +33,14 @@ const orderCount = (count: number) => `${count} ${count === 1 ? "order" : "order
 /* the table's bill number: one, or "198, 199" for orders from before 051 */
 const numbersOf = (orders: LiveOrder[]) => [...new Set(orders.map((order) => order.number))].join(", ");
 const paidText = (payments: PaymentSplit) => Object.entries(payments).map(([method, amount]) => `${method} ${rupees(amount!)}`).join(" + ");
+
+/* The service charge of these unpaid orders: on, off (taken off, and can go back on), or none to change (bills from before
+   GST have no charges, and under ₹10 of food it rounds to nothing), as on Payments (OrderBillModal.tsx) */
+function chargeState(unpaid: LiveOrder[]): "on" | "off" | "none" {
+  if (unpaid.some((order) => order.serviceCharge > 0)) return "on";
+  const food = (order: LiveOrder) => order.subtotal - (order.drinkOff ?? 0) - (order.dessertOff ?? 0) - order.discount;
+  return unpaid.some((order) => food(order) >= 10 && (order.cgst > 0 || food(order) < 20)) ? "off" : "none";
+}
 
 function minutesSince(time: number, now: number) {
   const minutes = Math.max(0, Math.floor((now - time) / 60_000));
@@ -53,7 +63,9 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onAddItems
   const [paying, setPaying] = useState<{ orders: LiveOrder[]; title: string } | null>(null);
   const [orderToCancel, setOrderToCancel] = useState<LiveOrder | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const canCancel = canCancelOrders(useStaffMember());
+  const staffMember = useStaffMember();
+  const canCancel = canCancelOrders(staffMember);
+  const mayChangeCharge = canChangeServiceCharge(staffMember);
 
   const orders = [...table.orders].sort((a, b) => a.placedAt - b.placedAt);
   const unpaidOrders = orders.filter((order) => order.paidAt === null);
@@ -77,6 +89,45 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onAddItems
   const botButton = (ordersToPrint: LiveOrder[], isSmall = false) => (
     <AdminButton variant="secondary" isSmall={isSmall} Icon={Printer} disabled={isSendingToBot} onClick={() => void printOnBot(ordersToPrint)}>{isSendingToBot ? "Sending…" : "Print on BOT"}</AdminButton>
   );
+
+  /* takes the service charge off the bill of these unpaid orders, or puts it back: one order is enough, the whole bill follows */
+  const [isSavingCharge, setIsSavingCharge] = useState(false);
+  async function changeServiceCharge(unpaid: LiveOrder[], isOn: boolean, billName: string) {
+    if (isSavingCharge || !unpaid.length) return;
+    setIsSavingCharge(true);
+    try {
+      const { total } = await setOrderServiceCharge(unpaid[0].id, isOn);
+      await onChanged();
+      showToast(`Service charge ${isOn ? "added to" : "removed from"} ${billName}. The total is now ${rupees(total)}`);
+    } catch (problem) {
+      showToast(problemMessage(problem), "error");
+      await onChanged(); // someone may have paid it meanwhile
+    } finally {
+      setIsSavingCharge(false);
+    }
+  }
+  /* the "Service charge 5%" line of a bill still waiting to pay: the amount (or Removed), and for those who may, a small
+     Remove / Add back button beside the words */
+  const chargeLine = (unpaid: LiveOrder[], billName: string) => {
+    const state = chargeState(unpaid);
+    if (!unpaid.length || state === "none") return null;
+    const amount = unpaid.reduce((total, order) => total + order.serviceCharge, 0);
+    return (
+      <div className={styles["order-charge-line"]}>
+        <dt>
+          Service charge 5%
+          {mayChangeCharge && (
+            <AdminButton
+              variant="secondary" isSmall Icon={BadgePercent} disabled={isSavingCharge} className={styles["order-charge-button"]}
+              aria-label={`${state === "on" ? "Remove the service charge from" : "Add the service charge to"} ${billName}`}
+              onClick={() => void changeServiceCharge(unpaid, state !== "on", billName)}
+            >{isSavingCharge ? "Saving…" : state === "on" ? "Remove" : "Add back"}</AdminButton>
+          )}
+        </dt>
+        <dd>{state === "on" ? rupees(amount) : "Removed"}</dd>
+      </div>
+    );
+  };
 
   async function pay(payments: PaymentSplit) {
     if (!paying || isSaving) return;
@@ -163,6 +214,7 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onAddItems
           onBack={() => setOpenOrderId(null)}
           onPrint={() => print([openOrder])}
           printOnBot={botButton([openOrder], true)}
+          chargeLine={!isOneBill && openOrder.paidAt === null ? chargeLine([openOrder], `Bill No ${openOrder.number}`) : null}
           onCancel={() => setOrderToCancel(openOrder)}
           onPay={() => setPaying({ orders: [openOrder], title: `Bill No ${openOrder.number}` })}
         />
@@ -188,6 +240,7 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onAddItems
               </header>
               <p className={styles["table-bill-card-meta"]}>{orderCount(orders.length)} · {table.guests}</p>
               <dl className={styles["order-sum-list"]}>
+                {chargeLine(unpaidOrders, `${tableLabel(table.number)}'s bill`)}
                 <div><dt>Total</dt><dd>{rupees(tableTotal)}</dd></div>
                 {toPay !== tableTotal && <div><dt>Paid already</dt><dd>{rupees(tableTotal - toPay)}</dd></div>}
                 <div className={styles["order-sum-total"]}><dt>To pay</dt><dd>{rupees(toPay)}</dd></div>
@@ -224,9 +277,9 @@ export function TableOrdersModal({ table, now, onClose, onClearTable, onAddItems
 }
 
 /* One order, in full: who, when, every item, the money off, the charges and the total */
-function OrderDetails({ order, isOneBill, canCancel, onBack, onPrint, printOnBot, onCancel, onPay }: {
+function OrderDetails({ order, isOneBill, canCancel, onBack, onPrint, printOnBot, chargeLine, onCancel, onPay }: {
   order: LiveOrder; isOneBill: boolean; canCancel: boolean;
-  onBack: () => void; onPrint: () => void; printOnBot: ReactNode; onCancel: () => void; onPay: () => void;
+  onBack: () => void; onPrint: () => void; printOnBot: ReactNode; chargeLine: ReactNode; onCancel: () => void; onPay: () => void;
 }) {
   const paper = billPaperFor([order]);
   const isPaid = order.paidAt !== null;
@@ -264,7 +317,7 @@ function OrderDetails({ order, isOneBill, canCancel, onBack, onPrint, printOnBot
       <dl className={styles["order-sum-list"]}>
         <div><dt>Subtotal</dt><dd>{rupees(paper.subtotal)}</dd></div>
         {paper.offLines.map((off) => <div key={off.label}><dt>{off.label}</dt><dd>− {rupees(off.amount)}</dd></div>)}
-        {paper.serviceCharge > 0 && <div><dt>Service charge 5%</dt><dd>{rupees(paper.serviceCharge)}</dd></div>}
+        {chargeLine ?? (paper.serviceCharge > 0 && <div><dt>Service charge 5%</dt><dd>{rupees(paper.serviceCharge)}</dd></div>)}
         {paper.cgst > 0 && <div><dt>CGST 2.5%</dt><dd>{rupees(paper.cgst)}</dd></div>}
         {paper.sgst > 0 && <div><dt>SGST 2.5%</dt><dd>{rupees(paper.sgst)}</dd></div>}
         <div className={styles["order-sum-total"]}><dt>Total</dt><dd>{rupees(paper.total)}</dd></div>

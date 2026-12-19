@@ -85,8 +85,13 @@ const CHARGE_PROBLEMS: Record<string, string> = {
   already_paid: "This bill is already paid, so it can't change. It needs a refund instead.",
   no_charges_on_bill: "This bill is from before GST and the service charge, so it has none to change.",
 };
-export async function setServiceCharge(bill: HistoryOrder, isOn: boolean): Promise<{ total: number }> {
-  const { data, error } = await needAdminSupabase().rpc("set_bill_service_charge", { p_order_id: bill.id, p_is_on: isOn });
+export function setServiceCharge(bill: HistoryOrder, isOn: boolean): Promise<{ total: number }> {
+  return setOrderServiceCharge(bill.id, isOn);
+}
+/* the same by an order's id (Tables uses it on a table's bill: one unpaid order of the bill changes the whole bill).
+   total: the bill's total afterwards */
+export async function setOrderServiceCharge(orderId: string, isOn: boolean): Promise<{ total: number }> {
+  const { data, error } = await needAdminSupabase().rpc("set_bill_service_charge", { p_order_id: orderId, p_is_on: isOn });
   if (error) {
     if (CHARGE_PROBLEMS[error.message]) throw new AdminRequestError(CHARGE_PROBLEMS[error.message]);
     if (error.code === "PGRST202") throw new AdminRequestError("Changing the service charge isn't set up yet. Run supabase/migrations/036_bill-service-charge.sql in the Supabase SQL Editor.");

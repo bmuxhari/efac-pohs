@@ -14,7 +14,8 @@
    doesn't take it, the claim comes off and it prints once the printer is back; the other printers carry on meanwhile.
    Once all of them have printed it, the order gets its kot_printed_at.
    It also prints the table's final bill when the admin asks ("Print on BOT", bill_prints, 045_bill-prints.sql): on the BOT
-   printer, or with none on, the one printing everything (KitchenBillTicket.js).
+   printer, or with none on, the one printing everything (KitchenBillTicket.js). The end-of-day summary goes the same way
+   ("Print day summary" on Payments, day_summary_prints, 052_day-summary-print.sql, KitchenDaySummaryTicket.js).
    db: a Supabase client to use instead of the secret key: the print helper's print key (KitchenKotKeyHelper.js,
    048_print-helper-key.sql), which can only read and write what printing needs. */
 import { Socket } from "node:net";
@@ -22,6 +23,7 @@ import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { kitchenKotTicket, kotLineWidth } from "./KitchenKotTicket.js";
 import { orderPart, partsName, partsOf, sharePrinting } from "./KitchenKotSplit.js";
 import { billFor, kitchenBillTicket } from "./KitchenBillTicket.js";
+import { kitchenDaySummaryTicket } from "./KitchenDaySummaryTicket.js";
 
 const LOOK_EVERY = 4000;           // how often to check for tickets still to print
 const SEND_TIMEOUT = 8000;         // a printer that hasn't answered by then is off or unreachable
@@ -204,6 +206,46 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false, 
     } finally { working.delete(key); }
   }
 
+  /* The day summaries asked for on Payments (052_day-summary-print.sql), on the same printer as the bills. The numbers
+     come worked out with the request, so nothing else is read. Until 052 has been run there are none: checked again
+     every 5 minutes. */
+  let summariesMissingAt = 0;
+  async function printDaySummaries(db, printers, cafe) {
+    if (Date.now() - summariesMissingAt < 5 * 60_000) return;
+    const printer = billPrinter(printers);
+    if (!printer?.id) return;
+    const stale = new Date(Date.now() - BILL_CLAIM).toISOString();
+    const { data, error } = await db.from("day_summary_prints").select("*").is("printed_at", null)
+      .gte("requested_at", new Date(Date.now() - BILL_FRESH).toISOString()).order("requested_at").limit(5);
+    if (error) {
+      if (/day_summary_prints/.test(error.message)) { summariesMissingAt = Date.now(); return; }
+      return trouble("", "Day summary printing", "can't read the summaries to print", error);
+    }
+    const waiting = data.filter((d) => !d.claimed_at || d.claimed_at < stale);
+    const key = keyOf(printer), label = labelOf(printer);
+    if (!waiting.length || working.has(key)) return;
+    working.add(key);
+    try {
+      for (const d of waiting) {
+        const at = new Date().toISOString();
+        const claimed = await db.from("day_summary_prints").update({ claimed_at: at }).eq("id", d.id).is("printed_at", null)
+          .or(`claimed_at.is.null,claimed_at.lt."${stale}"`).select("id");
+        if (claimed.error) return trouble("", "Day summary printing", "can't claim a summary", claimed.error);
+        if (!claimed.data.length) continue; // another computer has it
+        try { await sendToKotPrinter(printer.ip, printer.port, kitchenDaySummaryTicket(d.summary, { width: kotLineWidth(printer.paper_width), cafe })); } catch (e) {
+          trouble(key, label, "isn't taking the day summary", e);
+          await db.from("day_summary_prints").update({ claimed_at: null, problem: String(e.message || e).slice(0, 200) }).eq("id", d.id);
+          await note(db, printer, { problem: String(e.message || e).slice(0, 200), problem_at: at });
+          return; // tried again on the next look
+        }
+        fine(key, label);
+        await db.from("day_summary_prints").update({ printed_at: new Date().toISOString(), printer_id: printer.id, problem: null }).eq("id", d.id);
+        await note(db, printer, { problem: null, problem_at: null, last_printed_at: new Date().toISOString() });
+        console.log(`[kaapi] Day summary printed on ${printer.name}: ${d.report_date}, Rs ${d.summary?.total ?? 0}`);
+      }
+    } finally { working.delete(key); }
+  }
+
   const working = new Set(); // printers busy right now: a slow one never holds up the others
   let checkedIn = 0;
   async function look() {
@@ -234,6 +276,7 @@ export function createKitchenKotPrinter(env = process.env, { keepAlive = false, 
       await db.from("orders").update({ kot_printed_at: new Date().toISOString(), kot_reprint: false }).eq("id", o.id).eq("kot_requested_at", o.kot_requested_at);
     }
     if (managed && on && printers.length) await printBills(db, printers, cafe).catch((e) => trouble("", "Bill printing", "failed", e));
+    if (managed && on && printers.length) await printDaySummaries(db, printers, cafe).catch((e) => trouble("", "Day summary printing", "failed", e));
     for (const printer of printers) {
       const key = keyOf(printer), todo = waiting.filter((o) => { const print = printOf(o, printer); return !print || (print.printed_at && !hasAll(o, printer)); }), test = printer.test_requested_at;
       if (working.has(key) || !(todo.length || test) || (!on && !test)) continue;

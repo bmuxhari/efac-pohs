@@ -1,7 +1,8 @@
-/* Payments: every real order's bill on the dates picked (the last 7 days to begin with), waiting to pay, paid or cancelled, with how it was paid.
+/* Payments: every real order's bill on the dates picked (today to begin with), waiting to pay, paid or cancelled, with how it was paid.
    Bills are paid on Tables (UPI, Cash, Card or Split); here "Paid by" shows how, and a split bill shows its parts under the amount.
    Print: any staff login prints a bill again on the BOT printer in the café, worked out afresh (so with any change since).
-   The owner or a manager can cancel a bill that isn't paid (an emergency), or change how a paid bill was paid (Edit), each with the reason. */
+   The owner or a manager can cancel a bill that isn't paid (an emergency), or change how a paid bill was paid (Edit), each with the reason,
+   and print the end-of-day summary on the BOT printer (DaySummaryPrint.tsx). */
 import { useEffect, useState } from "react";
 import { Hourglass, IndianRupee, Pencil, Printer, QrCode, ReceiptText, Wallet, XCircle } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
@@ -28,6 +29,7 @@ import { ticketName, useStationOf } from "../live-orders/orderStations";
 import styles from "./PaymentsPage.module.css";
 import { tableLabel } from "../tables/tableLabel";
 import { printBillOnBot } from "../tables/printBillOnBot";
+import { DaySummaryPrint } from "./DaySummaryPrint";
 
 const DATE_CHOICES: DateChoice[] = ["today", "yesterday", "last-7-days", "last-30-days", "this-month", "last-month", "this-year", "one-date", "between"];
 type BillStatus = "waiting" | "paid" | "cancelled";
@@ -61,7 +63,7 @@ const statusOf = (order: HistoryOrder): BillStatus =>
   order.paymentStatus === "cancelled" ? "cancelled" : order.paymentStatus === "waiting" ? "waiting" : "paid";
 
 export function PaymentsPage({ searchText }: { searchText: string }) {
-  const dateFilter = useDateFilter("last-7-days");
+  const dateFilter = useDateFilter("today"); // opens on today every time; other dates are picked from Dates
   const { range } = dateFilter;
   const { state, reload } = useSupabaseData(() => readPaymentsPage(range), REFRESH_EVERY_MS, { onlyWhenChanged: true });
   const readFor = state.status === "ready" ? state.data.range.key : "";
@@ -199,6 +201,8 @@ export function PaymentsBoard({ data, isStale, reload, searchText, dateFilter, i
         <StatCard label="Paid by UPI" value={`${upiShare}%`} Icon={QrCode} note={`Cash ${rupees(paidBy("Cash"))} · Card ${rupees(paidBy("Card"))}`} />
         <StatCard label="Average bill" value={rupees(paidOrders.length ? Math.round(collected / paidOrders.length) : 0)} Icon={Wallet} note={<a href="#/refunds" className={styles["stat-card-link"]}>See refunds & complaints</a>} />
       </StatCardRow>
+
+      {canEditPayments && <DaySummaryPrint showToast={showToast} />}
 
       {isStale && <p className={styles["payments-stale-note"]} role="status">We can't reach the server right now, so the bills may be out of date. They will catch up by themselves.</p>}
 

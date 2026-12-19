@@ -8,10 +8,10 @@ import { CHARGES, FIRST_ORDER } from "../menu-data.js";
 import { plain, wrap, kotLineWidth } from "./KitchenKotTicket.js";
 
 const ESC = 0x1b, GS = 0x1d;
-const INIT = [ESC, 0x40], LEFT = [ESC, 0x61, 0], CENTRE = [ESC, 0x61, 1];
-const BOLD_ON = [ESC, 0x45, 1], BOLD_OFF = [ESC, 0x45, 0];
-const NORMAL = [GS, 0x21, 0x00], BIG = [GS, 0x21, 0x11]; // normal, double width and height
-const CUT = [GS, 0x56, 0x42, 0x00];
+export const INIT = [ESC, 0x40], LEFT = [ESC, 0x61, 0], CENTRE = [ESC, 0x61, 1];
+export const BOLD_ON = [ESC, 0x45, 1], BOLD_OFF = [ESC, 0x45, 0];
+export const NORMAL = [GS, 0x21, 0x00], BIG = [GS, 0x21, 0x11]; // normal, double width and height
+export const CUT = [GS, 0x56, 0x42, 0x00];
 
 /* each number once: a table's orders share one bill number (051_one-bill-per-table.sql) */
 const numbersText = (all) => { const list = [...new Set(all)]; return list.length > 3 ? `${list[0]} to ${list[list.length - 1]}` : list.join(", "); };

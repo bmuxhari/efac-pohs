@@ -54,3 +54,16 @@
 .edit-payment-heading { margin-bottom: var(--space-8); font-weight: var(--weight-semibold); color: var(--admin-text-dark); }
 .edit-payment-same { margin-top: var(--space-12); text-align: center; font-weight: var(--weight-semibold); color: #8a4a12; }
 .edit-payment-reason-input { min-height: 88px; resize: vertical; font: inherit; line-height: 1.45; }
+
+/* End of day: print the day summary on the BOT printer (DaySummaryPrint.tsx; owner and managers) */
+.day-summary { display: flex; align-items: center; gap: var(--space-12) var(--space-16); flex-wrap: wrap; margin-bottom: var(--card-gap); padding: var(--space-12) var(--space-16); border-radius: 16px; background: var(--admin-warm-white); border: 1px solid var(--admin-line); }
+.day-summary-icon { width: 22px; height: 22px; flex-shrink: 0; color: var(--admin-green); }
+.day-summary-copy { display: grid; gap: 2px; flex: 1 1 220px; min-width: 0; font-size: var(--text-small-size); color: var(--admin-text-muted); }
+.day-summary-copy b { font-size: var(--text-body-size); color: var(--admin-text-dark); }
+.day-summary-field { display: grid; gap: var(--space-4); font-size: var(--text-small-size); color: var(--admin-text-muted); }
+.day-summary-field input { min-width: 160px; }
+.day-summary-problem { flex-basis: 100%; margin: 0; font-size: var(--text-small-size); color: var(--admin-red); }
+@media (max-width: 560px) {
+  .day-summary-field, .day-summary-field input { width: 100%; }
+  .day-summary > button { width: 100%; justify-content: center; }
+}

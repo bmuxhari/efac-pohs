@@ -48,6 +48,11 @@
 .order-sum-list { display: grid; gap: var(--space-4); padding-top: var(--space-8); border-top: 1px dashed var(--admin-line); }
 .order-sum-list > div { display: flex; justify-content: space-between; gap: var(--space-12); font-size: var(--text-body-size); color: var(--admin-text-muted); font-variant-numeric: tabular-nums; }
 .order-sum-list dd { color: var(--admin-text-dark); }
+/* "Service charge 5%" with its small Remove / Add back button beside the words (who may change it) */
+.order-sum-list > .order-charge-line { align-items: center; }
+.order-charge-line dt { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8); }
+.order-charge-button { height: 30px; padding: 0 var(--space-12); font-size: var(--text-small-size); }
+.order-charge-button svg { width: 14px; height: 14px; }
 .order-sum-list > .order-sum-total { margin-top: var(--space-4); padding-top: var(--space-8); border-top: 1px solid var(--admin-line); font-weight: var(--weight-bold); color: var(--admin-text-dark); font-size: 17px; }
 .order-paid-button { width: 100%; justify-content: center; }
 .order-paid-note { padding: var(--space-12) var(--space-16); border-radius: 12px; background: var(--admin-sage-light); color: var(--admin-text-dark); text-align: center; }

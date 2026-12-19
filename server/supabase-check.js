@@ -82,6 +82,10 @@ else fail("Printing bills older than a day from Payments > Bills isn't set up ye
 const { data: waterSection, error: waterError } = await supabase.from("menu_categories").select("id").eq("id", "water");
 if (!waterError && waterSection.length) console.log("  ✓ Water section (Admin > Menu & pricing > Category): ready");
 else fail(`The Water section isn't on the menu yet${waterError ? ` (${waterError.message})` : ""}. Run supabase/migrations/050_water-category.sql in the Supabase SQL Editor.`);
+// The end-of-day summary on the BOT printer (052_day-summary-print.sql): only whether it's there
+const { error: daySummaryError } = await supabase.from("day_summary_prints").select("id").limit(1);
+if (!daySummaryError) console.log("  ✓ Day summary on the BOT printer (Payments > Print day summary): ready");
+else fail(`Printing the day summary isn't set up yet (${daySummaryError.message}). Run supabase/migrations/052_day-summary-print.sql in the Supabase SQL Editor.`);
 
 // The rewards (040_rewards.sql): Reward 249, 499, 999, 1999 and the first-order offer, with what they can give
 // (prizes read on their own: from 042 the two tables are linked twice, so one can't be read inside the other)
