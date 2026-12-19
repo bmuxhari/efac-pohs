@@ -295,12 +295,7 @@ body.intro-done .spark { animation: twinkle 3.2s ease-in-out infinite 3.6s; }
 .beans { display: grid; grid-template-columns: .92fr 1.08fr; margin: clamp(.5rem, 1.5vw, 1rem) var(--pad) 0; border-radius: var(--r); overflow: hidden; background: linear-gradient(120deg, #dfe7d9 0%, #cfdcc9 100%); box-shadow: 0 30px 50px -40px rgba(30, 50, 34, .7); }
 .beans__copy { display: flex; flex-direction: column; justify-content: center; padding: clamp(1.8rem, 4vw, 3rem) clamp(1.5rem, 3.5vw, 2.8rem); }
 .beans h2 { font-size: clamp(1.7rem, 3vw, 2.4rem); line-height: 1.12; margin-bottom: 1rem; }
-.beans__copy > p { max-width: 360px; font-size: .95rem; color: #3a4436; margin-bottom: 1.8rem; }
-.beans__row { display: flex; align-items: center; gap: 1.1rem; flex-wrap: wrap; }
-.beans__perks { display: flex; gap: .7rem; }
-.beans__perks li { display: flex; flex-direction: column; align-items: center; gap: .35rem; font-size: .66rem; font-weight: 600; color: #3a4436; text-align: center; }
-.beans__perks svg { width: 24px; height: 24px; padding: 7px; box-sizing: content-box; border-radius: 50%; background: rgba(255, 255, 255, .6); color: var(--green); fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: background .3s, color .3s, transform .4s var(--ease); }
-.beans__perks li:hover svg { background: var(--green); color: #fff; transform: translateY(-3px); }
+.beans__copy > p { max-width: 360px; font-size: .95rem; color: #3a4436; margin-bottom: 0; }
 .beans__media { position: relative; min-height: 330px; overflow: hidden; border-radius: var(--r) 0 0 var(--r); }
 .beans__photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 20% 60%; transition: transform 1.6s var(--ease); }
 .beans:hover .beans__photo { transform: scale(1.04); }
@@ -501,8 +496,6 @@ body.intro-done .spark { animation: twinkle 3.2s ease-in-out infinite 3.6s; }
   .rec:last-child { grid-column: auto; width: auto; }
   .divider { gap: .6rem; }
   .beans__media { min-height: 260px; }
-  .beans__row { flex-direction: column; align-items: stretch; }
-  .beans__perks { justify-content: space-between; }
   .club { grid-template-columns: minmax(0, 1fr); text-align: center; padding: 1.6rem 1.1rem; gap: .9rem; }
   .club__icon { grid-row: auto; justify-self: center; width: 52px; height: 52px; }
   .club__copy { grid-column: auto; }
