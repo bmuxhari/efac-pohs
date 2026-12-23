@@ -4,6 +4,7 @@ import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
 import { openTodaysSpecial } from "./todays-special.js";
 import { openNotice } from "./site-notice.js";
+import { startNewYear } from "./new-year.js";
 
 /* ================= Helpers ================= */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -72,6 +73,7 @@ function paintCafe() {
 
 paintMenu(); // the starting menu straight away, then the Supabase one when it arrives
 paintSpecials();
+startNewYear(); // New Year lights and confetti in the hero, and the Music Night poster, 20 Dec to 10 Jan only (new-year.js)
 loadMenu().then((swapped) => { if (swapped) { paintMenu(); paintSpecials(); paintCafe(); paintCart(getCart()); } }); // the cart icon follows website ordering too
 
 /* ================= Cart & likes ================= */
