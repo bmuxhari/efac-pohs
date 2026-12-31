@@ -1,6 +1,7 @@
 /* New Year on the home page:
    - the hero: glowing fairy lights, gold-foil confetti and a gold year, and confetti when the cup is tapped
-   - "New Year's Eve live music night": a small card with the event poster, until the event ends
+   - New Year wishes from the café: a chalkboard on a café wall under string lights, with a button to order
+   - the wishes in the middle of the screen for 6 seconds each time the site is opened or refreshed (newYearPopup)
    Shown only from 20 December to 10 January (the visitor's own clock), so it goes away by itself.
    Preview it any day with ?newyear=1, hide it with ?newyear=0. */
 import "./new-year.css";
@@ -13,12 +14,6 @@ const now = new Date();
 const force = new URLSearchParams(location.search).get("newyear");
 const inSeason = (now.getMonth() === 11 && now.getDate() >= 20) || (now.getMonth() === 0 && now.getDate() <= 10);
 const YEAR = now.getMonth() === 11 ? now.getFullYear() + 1 : now.getFullYear(); // the year being welcomed
-
-/* the New Year's Eve live music night */
-const EVENT_END = new Date(2027, 0, 1, 0, 0).getTime(); // the section goes away when the event ends
-const PHONES = [["9972272028", "99722 72028"]];
-const POSTER = "images/ny-music-night.jpg", POSTER_WEB = "images/ny-music-night-900.jpg";
-
 
 /* ================= Decorations ================= */
 
@@ -80,60 +75,119 @@ function popOnTap(stage) {
   });
 }
 
-/* ================= New Year's Eve live music night ================= */
-const WA_LOGO = `<svg class="ny-wa-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413z"/></svg>`;
-/* a café wall: the poster framed under a warm spotlight, beside a chalkboard with the details */
-function musicNight() {
+/* ================= New Year wishes ================= */
+/* balloons in the café's colours: a gold, orange, sage, champagne, deep green, rose and cream, plus gold foil ones */
+const BALLOON_COLORS = ["#e0b25a", "#e2763a", "#93ab92", "#f1dfba", "#3e5a44", "#e8a48a", "#fbf6ec"];
+const balloon = (color, style, cls = "") => `<span class="ny-balloon${cls}" style="${style}"><i style="--c:${color}"></i></span>`;
+/* balloons that float up from the bottom of the wall; "front" ones pass in front of the board, at its sides only */
+function risingBalloons(front) {
+  const el = document.createElement("div");
+  el.className = `ny-balloons ny-balloons--${front ? "front" : "back"}`;
+  el.setAttribute("aria-hidden", "true");
+  const n = front ? 6 : 14;
+  el.innerHTML = Array.from({ length: n }, (_, i) => {
+    const x = front ? (i % 2 ? rand(1, 13) : rand(87, 98)) : (i / n) * 96 + rand(0, 5);
+    const foil = (i % 5 === 2 ? " ny-balloon--foil" : "") + (!front && i % 3 === 1 ? " ny-balloon--far" : "");
+    const style = `left:${x.toFixed(1)}%;--t:${rand(11, 17).toFixed(1)}s;--d:${((i * (front ? 1.9 : 0.7)) % 10).toFixed(2)}s;--s:${(front ? rand(0.72, 0.86) : i % 3 === 1 ? rand(0.55, 0.7) : rand(0.85, 1.1)).toFixed(2)};--sw:${rand(2.4, 4.2).toFixed(2)}s`;
+    return balloon(BALLOON_COLORS[(i * 3 + (front ? 1 : 0)) % 7], style, foil);
+  }).join("");
+  return el;
+}
+/* gold stars hanging on strings at the edges of the wall */
+const STAR = (() => {
+  const p = (r, deg) => `${(12 + r * Math.cos((deg * Math.PI) / 180)).toFixed(2)},${(12 + r * Math.sin((deg * Math.PI) / 180)).toFixed(2)}`;
+  let f = "";
+  for (let k = 0; k < 5; k++) {
+    const a = -90 + 72 * k;
+    f += `<polygon points="12,12 ${p(5, a - 36)} ${p(11.5, a)}" fill="${k < 3 ? "#fbe3a1" : "#e8c06a"}"/><polygon points="12,12 ${p(11.5, a)} ${p(5, a + 36)}" fill="${k < 2 ? "#c99436" : "#a87628"}"/>`;
+  }
+  return `<svg viewBox="0 0 24 24">${f}</svg>`;
+})();
+const stars = () => [[5, 70], [11.5, 120], [88.5, 95], [95, 60]].map(([x, len], i) => `<span class="ny-star" style="left:${x}%;--len:${len}px;--sw:${(3.2 + i * 0.5).toFixed(1)}s;--d:-${i * 0.8}s" aria-hidden="true">${STAR}</span>`).join("");
+/* the café wall: string lights over a chalkboard with the café's wishes for the year, and a bar to order */
+function newYearWishes() {
   const sec = document.createElement("section");
-  sec.className = "ny-event";
-  sec.id = "music-night";
-  sec.setAttribute("aria-labelledby", "nyEventTitle");
-  const icon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
-  const wa = `https://wa.me/91${PHONES[0][0]}?text=${encodeURIComponent("Hi! I'd like to book seats for the New Year's Eve live music night on 31 December.")}`;
-  const note = `<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>`;
+  sec.className = "ny-event ny-event--wish";
+  sec.id = "new-year";
+  sec.setAttribute("aria-labelledby", "nyWishTitle");
   sec.innerHTML = `
     <div class="ny-event__wall">
-      <figure class="ny-event__frame">
-        <button type="button" class="ny-event__poster" aria-label="Open the event poster full size">
-          <img src="${POSTER_WEB}" alt="Event poster: New Year Live Music Night, Bollywood Night, at Social Crust. 31 December 2026, Thursday, 10:30 pm to 12 am. ₹333 facility ticket." width="900" height="1200" loading="lazy" decoding="async" />
-        </button>
-      </figure>
       <div class="ny-board">
         <div class="ny-board__slate">
-          <p class="ny-board__eyebrow"><span>New Year's Eve</span></p>
-          <h2 id="nyEventTitle" class="ny-board__title">Live Music Night</h2>
-          <p class="ny-board__sub">${icon(note)}Bollywood edition</p>
+          <p class="ny-board__eyebrow"><span>From all of us at Social Crust</span></p>
+          <h2 id="nyWishTitle" class="ny-board__title">Happy New Year</h2>
+          <p class="ny-board__year">${YEAR}</p>
+          <p class="ny-board__msg">Thank you for every cup, every conversation and every visit this year. May ${YEAR} bring you warm mornings, good company and plenty to celebrate.</p>
           <ul class="ny-board__list">
-            <li><small>Date</small><b>Thu, 31 Dec</b></li>
-            <li><small>Time</small><b>10:30 pm – 12 am</b></li>
-            <li><small>Ticket</small><b class="ny-board__price">₹333</b></li>
+            <li><small>Wishing you</small><b>Joy</b></li>
+            <li><small>Wishing you</small><b>Good health</b></li>
+            <li><small>Wishing you</small><b>Great coffee</b></li>
           </ul>
-          <p class="ny-board__small">Entry · Dance along to live music · Party vibes</p>
+          <p class="ny-board__sign">With love, the Social Crust family</p>
         </div>
       </div>
     </div>
     <div class="ny-event__bar">
-      <p>Seats are limited. <span>Book yours today.</span></p>
+      <p>Start ${YEAR} with your favourite cup. <span>We're open and brewing.</span></p>
       <div class="ny-event__btns">
-        <a class="btn btn--orange btn--sm" href="tel:+91${PHONES[0][0]}">${icon('<path d="M6.5 3.5h3l1.5 4-2 1.3a11 11 0 0 0 6.2 6.2l1.3-2 4 1.5v3a2 2 0 0 1-2 2A16 16 0 0 1 4.5 5.5a2 2 0 0 1 2-2z"/>')}Call ${PHONES[0][1]}</a>
-        <a class="ny-event__wa" href="${wa}" target="_blank" rel="noopener">${WA_LOGO}WhatsApp</a>
+        <a class="btn btn--orange btn--sm" href="orders.html">Order now</a>
       </div>
-    </div>
-    <dialog class="ny-lightbox" aria-label="Event poster">
-      <img src="${POSTER}" alt="Event poster: New Year Live Music Night, Bollywood Night, 31 December 2026, 10:30 pm to 12 am, ₹333 facility ticket" />
-      <button type="button" class="ny-lightbox__close" aria-label="Close">✕</button>
-    </dialog>`;
-  $(".ny-event__wall", sec).prepend(fairyLights("ny-lights--event", 3, 22, 6));
-  const box = $(".ny-lightbox", sec);
-  $(".ny-event__poster", sec).addEventListener("click", () => box.showModal());
-  $(".ny-lightbox__close", sec).addEventListener("click", () => box.close());
-  box.addEventListener("click", (e) => { if (e.target === box) box.close(); });
+    </div>`;
+  const wall = $(".ny-event__wall", sec);
+  wall.prepend(fairyLights("ny-lights--event", 3, 22, 6));
+  wall.insertAdjacentHTML("beforeend", stars());
+  if (!reduceMotion) {
+    wall.append(risingBalloons(false), risingBalloons(true));
+    // the balloons start rising when the wall comes into view
+    new IntersectionObserver(([e], io) => { if (e.isIntersecting) { sec.classList.add("ny-event--go"); io.disconnect(); } }, { threshold: 0.25 }).observe(wall);
+  }
   return sec;
+}
+
+/* ================= The wishes when the site opens ================= */
+/* Every time the site is opened or refreshed: the wishes, with no box or background behind them, in the middle of the
+   screen for 6 seconds, then they fade away. Resolves when they're gone, so the "Before you order" notice comes after. */
+const seasonOn = () => force !== "0" && (inSeason || force === "1");
+const WISH_MS = 6000; // how long the wishes stay on screen
+export function newYearPopup() {
+  if (!seasonOn()) return Promise.resolve();
+  return new Promise((done) => {
+    const el = document.createElement("div");
+    el.className = "ny-hello";
+    el.setAttribute("role", "status");
+    el.innerHTML = `
+      <p class="ny-hello__small">Social Crust wishes you a</p>
+      <p class="ny-hello__title" aria-label="Happy New Year">${[..."Happy New Year"].map((ch, i) => `<span style="--i:${i}" aria-hidden="true">${ch === " " ? "&nbsp;" : ch}</span>`).join("")}</p>
+      <p class="ny-hello__year">${YEAR}</p>
+      <p class="ny-hello__line">Thank you for every cup. Here's to good coffee and good company.</p>`;
+    document.body.append(el);
+    document.body.classList.add("ny-hello-on"); // the hero's words and cup step back while the wishes are up
+    if (!reduceMotion) {
+      // gold foil confetti bursting out from behind the words
+      const kinds = ["gold", "champagne", "gold", "rose", "silver"];
+      setTimeout(() => {
+        for (let i = 0; i < 46; i++) {
+          const p = document.createElement("i");
+          p.className = `ny-pop ny-foil__${kinds[i % 5]}`;
+          p.style.cssText = `left:50%;top:48%;width:${rand(6, 11)}px;height:${rand(9, 16)}px`;
+          el.appendChild(p);
+          const a = rand(0, Math.PI * 2), d = rand(160, Math.min(innerWidth, 900) * 0.55);
+          p.animate([{ transform: "translate(-50%,-50%) scale(.3)", opacity: 1 }, { transform: `translate(calc(-50% + ${Math.cos(a) * d}px), calc(-50% + ${Math.sin(a) * d * 0.7 + 140}px)) rotate3d(${rand(-1, 1)},1,${rand(-1, 1)},${rand(540, 1260)}deg)`, opacity: 0 }],
+            { duration: rand(1800, 2800), easing: "cubic-bezier(.15,.7,.3,1)", fill: "forwards" });
+        }
+      }, 350);
+    }
+    setTimeout(() => {
+      el.classList.add("ny-hello--out");
+      document.body.classList.remove("ny-hello-on");
+      setTimeout(() => { el.remove(); done(); }, 650);
+    }, WISH_MS);
+  });
 }
 
 /* ================= Start ================= */
 export function startNewYear() {
-  if (force === "0" || (!inSeason && force !== "1")) return;
+  if (!seasonOn()) return;
   document.body.classList.add("ny");
   const hero = $("#home"), bg = $(".hero__bg");
   if (hero) {
@@ -143,7 +197,5 @@ export function startNewYear() {
   }
   const stage = $(".stage");
   if (stage) popOnTap(stage);
-  if (hero) {
-    if (Date.now() < EVENT_END || force === "1") hero.after(musicNight());
-  }
+  if (hero) hero.after(newYearWishes());
 }

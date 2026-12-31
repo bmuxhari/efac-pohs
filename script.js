@@ -4,7 +4,7 @@ import { loadMenu } from "./menu-loader.js";
 import { paintCart, paintProfile, buyButton } from "./header.js";
 import { openTodaysSpecial } from "./todays-special.js";
 import { openNotice } from "./site-notice.js";
-import { startNewYear } from "./new-year.js";
+import { startNewYear, newYearPopup } from "./new-year.js";
 
 /* ================= Helpers ================= */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -73,7 +73,7 @@ function paintCafe() {
 
 paintMenu(); // the starting menu straight away, then the Supabase one when it arrives
 paintSpecials();
-startNewYear(); // New Year lights and confetti in the hero, and the Music Night poster, 20 Dec to 10 Jan only (new-year.js)
+startNewYear(); // New Year lights and confetti in the hero, and the café's New Year wishes, 20 Dec to 10 Jan only (new-year.js)
 loadMenu().then((swapped) => { if (swapped) { paintMenu(); paintSpecials(); paintCafe(); paintCart(getCart()); } }); // the cart icon follows website ordering too
 
 /* ================= Cart & likes ================= */
@@ -267,4 +267,4 @@ async function runIntro() {
   intro.remove();
 }
 /* the Today's special pop-up, once per visit, after the opening and with the real menu */
-Promise.all([runIntro(), loadMenu()]).then(() => openNotice()).then(() => openTodaysSpecial()); // the notice first, once per visit
+Promise.all([runIntro(), loadMenu()]).then(() => newYearPopup()).then(() => openNotice()).then(() => openTodaysSpecial()); // the notice first, once per visit
