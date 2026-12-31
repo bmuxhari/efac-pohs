@@ -523,3 +523,10 @@ body.intro-done .spark { animation: twinkle 3.2s ease-in-out infinite 3.6s; }
 .specials-home__price b { color: var(--orange-2) !important; }
 @media (max-width: 880px) { .specials-home__grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 520px) { .specials-home__grid { grid-template-columns: 1fr; } }
+
+/* speed: pause decorative loops off screen; no live blur under the sticky header on phones */
+.anim-off *, .anim-off *::before, .anim-off *::after { animation-play-state: paused !important; }
+@media (max-width: 760px) {
+  .header::before { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(247, 240, 226, .97); }
+  .hero__blob { filter: none; }
+}

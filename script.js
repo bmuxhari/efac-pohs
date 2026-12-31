@@ -164,7 +164,16 @@ function moveInd(link) {
 navLinks.forEach((a) => a.addEventListener("mouseenter", () => { hovering = true; moveInd(a); }));
 $("#nav").addEventListener("mouseleave", () => { hovering = false; moveInd($(".nav a.active")); });
 addEventListener("resize", () => moveInd($(".nav a.active")));
-addEventListener("scroll", onScroll, { passive: true });
+// measure at most once per frame, not on every scroll event
+let scrollQueued = false;
+addEventListener("scroll", () => {
+  if (scrollQueued) return;
+  scrollQueued = true;
+  requestAnimationFrame(() => { scrollQueued = false; onScroll(); });
+}, { passive: true });
+// endless decorative animations rest while their section is off screen
+const pauseOff = new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle("anim-off", !e.isIntersecting)));
+$$(".hero, .club").forEach((s) => pauseOff.observe(s));
 onScroll();
 
 const burger = $("#burger"), nav = $("#nav");

@@ -35,7 +35,7 @@ function fairyLights(className, spans = 5, sag = 26, perSpan = 5) {
     hooks += `<i class="ny-hook" style="left:${x0 / 10}%"></i>`;
     for (let k = 1; k <= perSpan; k++) {
       const t = k / (perSpan + 1), x = x0 + (x1 - x0) * t, y = top + 4 * sg * t * (1 - t);
-      bulbs += `<i class="ny-bulb" style="left:${(x / 10).toFixed(2)}%;top:${(y - 1).toFixed(1)}px;--c:${BULB_TONES[(n * 3) % 5]};--d:-${((n * 1.37) % 6).toFixed(2)}s;--f:${(4 + ((n * 7) % 5) * 1.3).toFixed(1)}s;--sw:${(3.2 + ((n * 5) % 7) * 0.35).toFixed(2)}s"><b><s></s></b></i>`;
+      bulbs += `<i class="ny-bulb${n % 5 === 0 ? " ny-bulb--flicker" : ""}" style="left:${(x / 10).toFixed(2)}%;top:${(y - 1).toFixed(1)}px;--c:${BULB_TONES[(n * 3) % 5]};--d:-${((n * 1.37) % 6).toFixed(2)}s;--f:${(4 + ((n * 7) % 5) * 1.3).toFixed(1)}s;--sw:${(3.2 + ((n * 5) % 7) * 0.35).toFixed(2)}s"><b><s></s></b></i>`;
       n++;
     }
   }
@@ -185,6 +185,9 @@ export function newYearPopup() {
   });
 }
 
+/* animations stop while their part of the page is off screen, so scrolling stays smooth */
+const pauseOffscreen = (el) => new IntersectionObserver(([e]) => el.classList.toggle("ny-off", !e.isIntersecting)).observe(el);
+
 /* ================= Start ================= */
 export function startNewYear() {
   if (!seasonOn()) return;
@@ -193,9 +196,14 @@ export function startNewYear() {
   if (hero) {
     hero.prepend(fairyLights("ny-lights--hero"));
     if (bg) bg.insertAdjacentHTML("beforeend", `<span class="ny-year" aria-hidden="true">${YEAR}</span>`);
-    if (!reduceMotion) (bg || hero).append(foilConfetti(30));
+    if (!reduceMotion) (bg || hero).append(foilConfetti(16));
   }
   const stage = $(".stage");
   if (stage) popOnTap(stage);
-  if (hero) hero.after(newYearWishes());
+  if (hero) {
+    pauseOffscreen(hero);
+    const wishes = newYearWishes();
+    hero.after(wishes);
+    pauseOffscreen(wishes);
+  }
 }
