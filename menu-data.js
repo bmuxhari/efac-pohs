@@ -5,9 +5,20 @@
    Each item is [name, price in rupees, optional note]. Its photo is public/images/menu/<name-in-lowercase-with-dashes>.jpg */
 /* The address of a menu photo: "menu/latte.jpg" from public/images, or a full link for one uploaded in the admin.
    PHOTO_VERSION goes up by one when photo files are replaced under the same names (also in index.html's bakery photos),
-   so browsers that kept the old pictures fetch the new ones. */
-export const PHOTO_VERSION = 2;
-export const photoSrc = (img) => (/^https:\/\//.test(img) ? img : `images/${img}?v=${PHOTO_VERSION}`);
+   so browsers that kept the old pictures fetch the new ones.
+   Pages show the smaller .webp copy that sits beside each menu .jpg (the .jpg stays for order notifications);
+   a photo with no .webp copy yet falls back to its .jpg on its own (below). */
+export const PHOTO_VERSION = 3;
+export const photoSrc = (img) => (/^https:\/\//.test(img) ? img : `images/${img.replace(/^(menu\/.+)\.jpg$/, "$1.webp")}?v=${PHOTO_VERSION}`);
+if (typeof document !== "undefined") {
+  // a menu photo added as .jpg only: load the .jpg instead of showing a broken picture
+  document.addEventListener("error", (e) => {
+    const img = e.target;
+    if (img.tagName !== "IMG" || !/\/images\/menu\/[^/]+\.webp(\?|$)/.test(img.src)) return;
+    e.stopPropagation(); // the picture's own onerror (a stand-in photo) waits until the .jpg fails too
+    img.src = img.src.replace(".webp", ".jpg");
+  }, true);
+}
 /* A menu section's picture (the section bar and the home page): the photo of the item that stands for it, as the admin
    has it (an uploaded photo too). SECTION_PHOTO_MISSING: shown instead when there's no photo file (e.g. a new item). */
 export const sectionPhoto = (itemId) => photoSrc(MENU.find((m) => m.id === itemId)?.img || `menu/${itemId}.jpg`);
