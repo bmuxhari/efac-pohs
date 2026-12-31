@@ -157,4 +157,8 @@ else fail(`The Google login isn't set up yet (${loginError.message}). Run supaba
 const { error: detailsError } = await supabase.from("customers").select("contact_phone").limit(1);
 if (!detailsError) console.log("  ✓ Customers' mobile numbers: ready");
 else fail(`Asking customers for their number isn't set up yet (${detailsError.message}). Run supabase/migrations/054_customer-details.sql in the Supabase SQL Editor.`);
+// Zomato, Swiggy and other app orders added by hand (055_online-orders.sql): reads only
+const { error: onlineError } = await supabase.from("online_orders").select("id").limit(1);
+if (!onlineError) console.log("  ✓ Online orders (Zomato, Swiggy): ready");
+else fail(`Online orders isn't set up yet (${onlineError.message}). Run supabase/migrations/055_online-orders.sql in the Supabase SQL Editor.`);
 console.log("\n  All good.\n");

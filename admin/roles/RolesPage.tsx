@@ -20,8 +20,8 @@ import styles from "./RolesPage.module.css";
 // What each role can change: the database's own rules (supabase/migrations 001, 003, 013, 014, 024)
 const WHAT_EACH_ROLE_CHANGES: { role: string; can: string[] }[] = [
   { role: "Owner", can: ["Everything below", "Staff, roles and settings", "Refunds and closing complaints", "The service charge on an unpaid bill", "The kitchen PIN"] },
-  { role: "Manager", can: ["Menu, prices and add-ons", "Offers and rewards", "Cancelling an unpaid order", "Customers' names and phone numbers"] },
-  { role: "Cashier / Waiter", can: ["Moving orders along", "Marking bills paid", "Writing complaints down"] },
+  { role: "Manager", can: ["Menu, prices and add-ons", "Offers and rewards", "Cancelling an unpaid order", "Customers' names and phone numbers", "Changing online orders and recording payouts"] },
+  { role: "Cashier / Waiter", can: ["Moving orders along", "Marking bills paid", "Writing complaints down", "Adding online orders"] },
   { role: "Kitchen", can: ["Moving orders along"] },
 ];
 

@@ -1,13 +1,13 @@
 /* The left menu: Social Crust logo, the admin pages in groups, and who is logged in. */
 import {
-  Armchair, ChartColumn, CircleArrowLeft, ClipboardList, Coffee, CreditCard, LayoutDashboard,
+  Armchair, Bike, ChartColumn, CircleArrowLeft, ClipboardList, Coffee, CreditCard, LayoutDashboard,
   LogOut, Settings, ShieldCheck, TicketPercent, UserRound, UsersRound, type LucideIcon,
 } from "lucide-react";
 import { canOpenPage, type StaffMember, type StaffRole } from "../supabase/useAdminSession";
 import styles from "./AdminSidebar.module.css";
 
 export type AdminPageKey =
-  | "dashboard" | "live-orders" | "tables" | "payments" | "refunds"
+  | "dashboard" | "live-orders" | "tables" | "payments" | "online-orders" | "refunds"
   | "menu" | "offers" | "customers" | "reports" | "staff" | "roles" | "settings";
 
 type AdminPage = { key: AdminPageKey; label: string; subtitle: string; Icon: LucideIcon };
@@ -20,6 +20,7 @@ export const ADMIN_NAV_GROUPS: { heading: string; pages: AdminPage[] }[] = [
     { key: "live-orders", label: "Live orders", subtitle: "Every order as it comes in, table by table", Icon: ClipboardList },
     { key: "tables", label: "Tables", subtitle: "Who is sitting where, and each table's ordering link", Icon: Armchair },
     { key: "payments", label: "Payments", subtitle: "Every bill: paid, waiting to pay or refunded", Icon: CreditCard },
+    { key: "online-orders", label: "Online orders", subtitle: "Zomato, Swiggy and other apps, added by hand for your accounts", Icon: Bike },
     { key: "refunds", label: "Refunds & complaints", subtitle: "Cancelled orders, refunds and customer issues", Icon: CircleArrowLeft },
   ] },
   { heading: "Menu", pages: [

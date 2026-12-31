@@ -12,6 +12,7 @@ import { DashboardPage } from "./dashboard/DashboardPage";
 import { LiveOrdersPage } from "./live-orders/LiveOrdersPage";
 import { TablesPage } from "./tables/TablesPage";
 import { PaymentsPage } from "./payments/PaymentsPage";
+import { OnlineOrdersPage } from "./online-orders/OnlineOrdersPage";
 import { RefundsPage } from "./refunds/RefundsPage";
 import { MenuPage } from "./menu/MenuPage";
 import { OffersPage } from "./offers/OffersPage";
@@ -27,6 +28,7 @@ const PAGE_CONTENT: Record<AdminPageKey, { Page: ComponentType<{ searchText: str
   "live-orders": { Page: LiveOrdersPage, searchPlaceholder: "Table, order no. or item…" },
   tables: { Page: TablesPage, searchPlaceholder: "Table number or guest…" },
   payments: { Page: PaymentsPage, searchPlaceholder: "Order no., table or customer…" },
+  "online-orders": { Page: OnlineOrdersPage, searchPlaceholder: "App, order no. or item…" },
   refunds: { Page: RefundsPage, searchPlaceholder: "Order no., table, customer or problem…" },
   menu: { Page: MenuPage, searchPlaceholder: "Item or category…" },
   offers: { Page: OffersPage },
