@@ -14,7 +14,6 @@
 .card h2 { margin-bottom: .8rem; }
 .wrap hr { border: 0; border-top: 1px solid var(--line); margin: .8rem 0; }
 .actions { display: flex; gap: .8rem; justify-content: flex-end; }
-.demo { background: #fbe6cf; color: #6b3c12; border-radius: 14px; padding: .8rem 1rem; font-size: .9rem; }
 .err { color: #b3331b; font-weight: 600; font-size: .88rem; }
 .err:empty { display: none; }
 
@@ -33,10 +32,6 @@
 .wrap input { width: 100%; padding: .9rem 1rem; border-radius: 14px; border: 1.5px solid var(--sage-2); background: #fff; font-size: 1rem; color: var(--ink); }
 .wrap input::placeholder { color: #767b70; }
 .wrap input:focus { outline: 3px solid var(--sage-2); border-color: var(--green); }
-.phone { position: relative; }
-.phone span { position: absolute; left: 1rem; top: 50%; translate: 0 -50%; font-weight: 600; color: var(--ink); }
-.wrap .phone input { padding-left: 3.4rem; }
-.wrap input.code { font-size: 1.7rem; font-weight: 700; letter-spacing: .4em; text-align: center; padding-left: 1.4em; font-variant-numeric: tabular-nums; }
 /* log in: a green card on a green hill, with real coffee and bakes peeking over it */
 .wrap:has(> .scene) { padding: 0; }
 .scene { position: relative; display: grid; place-items: center; width: 100%; min-height: calc(100svh - 70px); padding: clamp(1.5rem, 5vh, 3rem) 1.1rem clamp(5rem, 14vh, 8rem); overflow: hidden; isolation: isolate; }
@@ -46,6 +41,7 @@
 .lcard h1 { color: #fff; font-size: clamp(1.9rem, 4vw, 2.4rem); letter-spacing: -.03em; }
 .lcard__lede { margin-top: -.5rem; font-size: .92rem; color: #b9c8b6; }
 .lcard__lede b { color: #fff; }
+/* the customer's name and number */
 .wrap .lcard form { gap: .85rem; margin-top: .4rem; }
 .pill { position: relative; display: flex; align-items: center; }
 .wrap .lcard .pill input { width: 100%; padding: .95rem 1.4rem; border: 1px solid rgba(255, 255, 255, .14); border-radius: 99px; background: #4f7a57; color: #fff; font-size: 1rem; font-weight: 500; transition: background .2s, box-shadow .2s; }
@@ -54,7 +50,11 @@
 .wrap .lcard .pill input:-webkit-autofill { -webkit-text-fill-color: #fff; caret-color: #fff; -webkit-box-shadow: 0 0 0 40px #4f7a57 inset; transition: background-color 9999s; } /* keeps the green when the browser fills it in */
 .pill--phone > span { position: absolute; left: 1.4rem; font-weight: 600; color: #fff; pointer-events: none; }
 .wrap .lcard .pill--phone input { padding-left: 3.6rem; }
-.wrap .lcard .pill input.code { padding: .85rem 1rem; font-size: 1.6rem; font-weight: 700; letter-spacing: .5em; text-indent: .5em; text-align: center; }
+/* Google's button: it can't be pressed until the terms are accepted, and taps on it then reach the box around it */
+.gbtn { min-height: 44px; cursor: pointer; }
+.gbtn > div { display: grid; justify-items: center; min-height: 44px; color-scheme: light; transition: opacity .2s; }
+.gbtn > div[inert] { opacity: .5; pointer-events: none; }
+.gbtn .lcard__btn { width: 100%; margin: 0; }
 .lcard__btn { display: flex; align-items: center; justify-content: center; gap: .55rem; margin-top: .4rem; padding: .95rem; border: 0; border-radius: 99px; background: #fff; color: #1f3a26; font-size: 1rem; font-weight: 700; cursor: pointer; box-shadow: 0 14px 24px -14px rgba(0, 0, 0, .6); transition: background .2s, transform .2s; }
 .lcard__btn:hover { background: #f7c06a; transform: translateY(-1px); }
 .terms { display: grid; gap: .45rem; text-align: left; }
@@ -63,9 +63,6 @@
 .terms__ok input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: #f7c06a; cursor: pointer; }
 .lcard__note { font-size: .8rem; color: #9fb39b; }
 .lcard .err { color: #ffb4a0; }
-.lcard .demo { text-align: left; }
-.lcard .login__links { color: #f7c06a; }
-.lcard .login__links button:disabled { color: #9fb39b; }
 @media (max-width: 760px) {
   .scene { padding: 3.4rem 1.1rem 7rem; }
   .scene__hill { left: -60%; right: -60%; bottom: -30%; height: 55%; }
@@ -73,9 +70,6 @@
 /* a dark button used on the empty cart */
 .btn--dark { display: inline-flex; align-items: center; justify-content: center; gap: .6rem; background: #1f2d23; color: #f4efe2; box-shadow: 0 18px 30px -18px rgba(20, 30, 22, .8); }
 .btn--dark:hover { background: var(--green); }
-.login__links { display: flex; justify-content: space-between; gap: 1rem; font-size: .88rem; font-weight: 600; color: var(--green); }
-.login__links button { padding: .4rem 0; }
-.login__links button:hover { text-decoration: underline; }
 
 /* an empty cart: a short card with a photo */
 .void { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; max-width: 1000px; min-height: calc(100svh - 200px); margin: 0 auto; }

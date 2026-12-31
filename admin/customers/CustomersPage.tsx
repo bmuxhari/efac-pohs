@@ -1,8 +1,8 @@
-/* Customers, from Supabase: everyone who has ordered (they log in with WhatsApp on the customer site), their stars for
+/* Customers, from Supabase: everyone who has ordered (they log in with Google on the customer site), their stars for
    each reward, rewards waiting, how often they come and what they spend. Stars and rewards are the ones the site keeps
    (place_customer_order, 040_rewards.sql); the rewards are set on the Offers page. Owners and managers only. */
 import { useState } from "react";
-import { Copy, Gift, Phone, ReceiptText, Repeat, Star, UserPlus, UsersRound } from "lucide-react";
+import { Copy, Gift, Mail, Phone, ReceiptText, Repeat, Star, UserPlus, UsersRound } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
@@ -44,10 +44,11 @@ const SORT_CUSTOMERS: Record<SortKey, (a: CustomerSummary, b: CustomerSummary) =
 type CustomerOrdersState = { status: "loading" } | { status: "problem"; message: string } | { status: "ready"; orders: LiveOrder[] };
 
 const formatPhone = (phone: string) => `+91 ${phone.slice(0, 5)} ${phone.slice(5)}`;
+const contactOf = (customer: CustomerSummary) => [customer.phone && formatPhone(customer.phone), customer.email].filter(Boolean).join(" · ");
 
 export function CustomersPage({ searchText }: { searchText: string }) {
   if (!canSeeCustomers(useStaffMember())) {
-    return <p className={styles["customers-status-message"]}>Customers' names and phone numbers are only shown to the owner and managers.</p>;
+    return <p className={styles["customers-status-message"]}>Customers' names and contact details are only shown to the owner and managers.</p>;
   }
   return <CustomersLoader searchText={searchText} />;
 }
@@ -89,12 +90,12 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
   const inDates = summaries.filter((customer) => dateFilter.choice === "all" || isInDates(customer.lastVisit, dateFilter.range));
   const visibleCustomers = inDates
     .filter(matchesFilter[activeFilter])
-    .filter((customer) => !words || customer.name.toLowerCase().replace(/\s+/g, "").includes(words) || customer.phone.includes(words.replace(/^\+?91/, "")))
+    .filter((customer) => !words || customer.name.toLowerCase().replace(/\s+/g, "").includes(words) || customer.email.includes(words) || (customer.phone && customer.phone.includes(words.replace(/^\+?91/, ""))))
     .sort((a, b) => SORT_CUSTOMERS[sortKey](a, b) || (b.lastVisit ?? 0) - (a.lastVisit ?? 0));
 
-  async function copyPhone(customer: CustomerSummary) {
-    try { await navigator.clipboard.writeText(`+91${customer.phone}`); showToast(`${customer.name}'s number copied`); }
-    catch { showToast("Couldn't copy. Select the number and copy it.", "error"); }
+  async function copyContact(customer: CustomerSummary, what: "number" | "email") {
+    try { await navigator.clipboard.writeText(what === "email" ? customer.email : `+91${customer.phone}`); showToast(`${customer.name}'s ${what} copied`); }
+    catch { showToast(`Couldn't copy. Select the ${what} and copy it.`, "error"); }
   }
 
   async function showOrders(customer: CustomerSummary) {
@@ -150,7 +151,7 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
           rowKey={(customer) => customer.id}
           emptyMessage={words ? `No customers match "${searchText.trim()}".` : summaries.length ? "No customers here. Try other dates or filters." : "No customers yet. Everyone who orders on the site will appear here."}
           columns={[
-            { key: "customer", header: "Customer", isMainColumn: true, render: (customer) => <span className={styles["customer-cell"]}><b>{customer.name}</b><small>{formatPhone(customer.phone)}</small></span> },
+            { key: "customer", header: "Customer", isMainColumn: true, render: (customer) => <span className={styles["customer-cell"]}><b>{customer.name}</b><small>{customer.phone ? formatPhone(customer.phone) : customer.email}</small>{customer.phone && customer.email && <small>{customer.email}</small>}</span> },
             {
               key: "stars", header: "Stars", render: (customer) => (
                 <span className={styles["stars-cell"]}>
@@ -169,8 +170,11 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
                   menuLabel={`${customer.name} actions`}
                   actions={[
                     { label: "See orders", Icon: ReceiptText, onSelect: () => void showOrders(customer) },
-                    { label: "Copy phone number", Icon: Copy, onSelect: () => copyPhone(customer) },
-                    { label: "Call", Icon: Phone, onSelect: () => { window.location.href = `tel:+91${customer.phone}`; } },
+                    ...(customer.phone ? [
+                      { label: "Copy phone number", Icon: Copy, onSelect: () => copyContact(customer, "number") },
+                      { label: "Call", Icon: Phone, onSelect: () => { window.location.href = `tel:+91${customer.phone}`; } },
+                    ] : []),
+                    ...(customer.email ? [{ label: "Copy email", Icon: Mail, onSelect: () => copyContact(customer, "email") }] : []),
                   ]}
                 />
               ),
@@ -182,7 +186,7 @@ function CustomersList({ data, searchText }: { data: CustomersData; searchText: 
       {customerToShow && (
         <AdminModal
           title={customerToShow.name}
-          subtitle={`${formatPhone(customerToShow.phone)} · customer since ${shortDate(customerToShow.since)}`}
+          subtitle={`${contactOf(customerToShow)} · customer since ${shortDate(customerToShow.since)}`}
           onClose={() => setCustomerToShow(null)}
           isWide
           footer={<AdminButton variant="secondary" onClick={() => setCustomerToShow(null)}>Close</AdminButton>}

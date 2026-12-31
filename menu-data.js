@@ -550,9 +550,9 @@ export const saveCart = (cart) => { try { localStorage.setItem("kaapi-cart", JSO
    Items added before logging in belong to nobody yet, so whoever logs in keeps them.
    claimCart: this customer is logged in; another customer's cart is emptied. emptyCart: they logged out. */
 const CART_OWNER = "kaapi-cart-owner";
-export function claimCart(phone) {
+export function claimCart(user) {
   try {
-    const me = String(phone).slice(-4), owner = localStorage.getItem(CART_OWNER);
+    const me = String(user.email ? user.id : user.phone).slice(-4), owner = localStorage.getItem(CART_OWNER);
     if (owner && owner !== me) saveCart({});
     localStorage.setItem(CART_OWNER, me);
   } catch {}

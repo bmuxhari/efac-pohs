@@ -4,7 +4,7 @@ import { createServer } from "vite";
 
 const url = "http://localhost:5180/";
 const running = await fetch(url + "api/config", { signal: AbortSignal.timeout(3000) })
-  .then((r) => r.json()).then((c) => "demoOtp" in c).catch(() => false);
+  .then((r) => r.json()).then((c) => "googleClientId" in c).catch(() => false);
 
 if (running) {
   console.log(`\n  Kaapi is already running: ${url}\n  Opening it in your browser.\n`);

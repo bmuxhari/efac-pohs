@@ -8,7 +8,8 @@ export type CustomerCard = { rule: string; name: string; stars: number; starsNee
 
 export type CustomerSummary = {
   id: string;
-  phone: string;
+  email: string; // "" for customers from before the Google login
+  phone: string; // the number they gave (not checked); "" for a Google customer who hasn't given one yet
   name: string;
   since: number;           // when they first logged in
   cards: CustomerCard[];   // the rewards they are collecting stars for, smallest first
@@ -25,7 +26,7 @@ export function monthInIndia() {
   return { month, start: Date.parse(`${month}-01T00:00:00+05:30`) };
 }
 
-type CustomerRow = { id: string; phone: string; name: string; joined_at: string };
+type CustomerRow = { id: string; email?: string | null; phone: string | null; contact_phone?: string | null; name: string; joined_at: string };
 type CardRow = { customer_id: string; rule_id: string; stars: number; is_ready: boolean; ends_at: string | null };
 type RuleRow = { id: string; name: string; stars_needed: number; min_subtotal: number };
 type OrderSumRow = { customer_id: string | null; total: number; placed_at: string };
@@ -34,7 +35,7 @@ export async function readCustomers(): Promise<CustomersData> {
   const supabase = needAdminSupabase();
   const { start } = monthInIndia();
   const [customerRows, orderRows, cardRows, ruleRows] = await Promise.all([
-    adminReadAll<CustomerRow>((from, to) => supabase.from("customers").select("id, phone, name, joined_at").order("joined_at").order("id").range(from, to)),
+    adminReadAll<CustomerRow>((from, to) => supabase.from("customers").select("*").order("joined_at").order("id").range(from, to)),
     adminReadAll<OrderSumRow>((from, to) => supabase.from("orders").select("customer_id, total, placed_at").not("placed_at", "is", null).neq("status", "cancelled").order("id").range(from, to)), // cancelled orders aren't spending
     // the rewards (040_rewards.sql); none before it has been run
     adminReadAll<CardRow>((from, to) => supabase.from("customer_rewards").select("customer_id, rule_id, stars, is_ready, ends_at").order("customer_id").order("rule_id").range(from, to)).catch(() => [] as CardRow[]),
@@ -55,7 +56,7 @@ export async function readCustomers(): Promise<CustomersData> {
     const orders = ordersByCustomer.get(row.id) ?? [];
     const times = orders.map((order) => Date.parse(order.placed_at));
     return {
-      id: row.id, phone: row.phone, name: row.name, since: Date.parse(row.joined_at),
+      id: row.id, email: row.email ?? "", phone: row.phone ?? row.contact_phone ?? "", name: row.name, since: Date.parse(row.joined_at),
       cards: (cardsByCustomer.get(row.id) ?? []).sort((a, b) => minOf(a) - minOf(b)),
       orderCount: orders.length,
       spent: orders.reduce((sum, order) => sum + order.total, 0),

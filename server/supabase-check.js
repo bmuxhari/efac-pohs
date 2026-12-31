@@ -149,4 +149,12 @@ else fail(`Changing the service charge on a bill isn't set up yet (${chargeError
 const { error: billEditError } = await supabase.rpc("edit_bill_payment", { p_order_ids: [], p_payments: {}, p_reason: "check" });
 if (/not_allowed|permission denied for function edit_bill_payment/.test(billEditError?.message || "")) console.log("  ✓ one bill per table: ready");
 else fail(`One bill per table isn't set up yet (${billEditError?.message || "no answer"}). Run supabase/migrations/051_one-bill-per-table.sql in the Supabase SQL Editor.`);
+// Logging in with Google (053_google-login.sql): reads only
+const { error: loginError } = await supabase.from("customers").select("google_id, email").limit(1);
+if (!loginError) console.log("  ✓ Google login: ready");
+else fail(`The Google login isn't set up yet (${loginError.message}). Run supabase/migrations/053_google-login.sql in the Supabase SQL Editor.`);
+// The customer's name and mobile number, asked on the login page (054_customer-details.sql): reads only
+const { error: detailsError } = await supabase.from("customers").select("contact_phone").limit(1);
+if (!detailsError) console.log("  ✓ Customers' mobile numbers: ready");
+else fail(`Asking customers for their number isn't set up yet (${detailsError.message}). Run supabase/migrations/054_customer-details.sql in the Supabase SQL Editor.`);
 console.log("\n  All good.\n");

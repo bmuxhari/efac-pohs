@@ -1,6 +1,6 @@
 /* Kaapi ordering API. Plain Node, no framework. See .env.example for the keys.
    Customers, login sessions, orders, the menu and the cafe's rules are kept in Supabase (supabase/migrations).
-   Login codes stay in memory. */
+   Customers log in with their Google account (google-login.js). */
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -10,11 +10,12 @@ import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
 import { orderingAreaProblem } from "./ordering-area.js";
+import { createGoogleLogin } from "./google-login.js";
 
 const MIN = 60_000, DAY = 24 * 60 * MIN;
 const MENU_LIFE = 30_000; // a menu change in Supabase reaches the site within 30 seconds
 const AREA_PASS_LIFE = 60 * MIN; // at the café: no new location check for this long
-const OTP_LIFE = 5 * MIN, RESEND_WAIT = 30_000, SESSION_LIFE = 30 * DAY;
+const SESSION_LIFE = 30 * DAY;
 const FLOW = ["placed", "preparing", "ready", "served"];
 /* midnight at the café (India, UTC+5:30), whatever time zone the server runs in (Vercel runs in UTC) */
 const IST = 330 * 60_000;
@@ -27,15 +28,15 @@ const monthNow = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/
 class Fail extends Error { constructor(status, msg, code) { super(msg); this.status = status; this.code = code; } } // code: for the page to act on, if it needs to
 
 /* ---------- Supabase rows → the same answers the pages have always had ---------- */
-const CUSTOMER_COLUMNS = "id, phone, name, stars, drink_stars, stars_month, rewards, drinks";
-// every column, so the site keeps working before a migration that adds some has been run (033_gst-and-daily-bills.sql)
+// every column, so the site keeps working before a migration that adds some has been run (033_gst-and-daily-bills.sql, 053_google-login.sql)
+const CUSTOMER_COLUMNS = "*";
 const ORDER_COLUMNS = "*, order_items(id, menu_item_id, item_name, unit_price, quantity)";
 
 // stars only count for this month; the next order resets them in the database (place_customer_order).
 // stars = dessert stars, rewards = free desserts waiting; drinkStars = beverage stars, drinks = free beverages waiting (034_two-star-cards-again.sql)
 const thisMonth = (c) => c.stars_month === monthNow();
 const publicUser = (c) => ({
-  name: c.name, phone: c.phone,
+  id: c.id, name: c.name, email: c.email ?? null, phone: c.phone ?? c.contact_phone ?? null,
   stars: thisMonth(c) ? c.stars : 0, rewards: c.rewards,
   drinkStars: thisMonth(c) ? c.drink_stars : 0, drinks: c.drinks,
 });
@@ -74,9 +75,8 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
   if (existsSync(".env")) process.loadEnvFile(".env");
   const env = process.env;
   const allowDemo = dev || env.DEMO_MODE === "true";
-  const whatsapp = Boolean(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID && env.WHATSAPP_TEMPLATE);
-  // until WhatsApp is set up, the login code is shown on screen (a demo login: anyone could log in as anyone)
-  const demoLogin = !whatsapp;
+  const googleClientId = (env.GOOGLE_CLIENT_ID || "").trim(), google = createGoogleLogin(googleClientId);
+  if (!google.isOn) console.warn("[kaapi] GOOGLE_CLIENT_ID is missing from .env, so customers can't log in.");
   const pin = env.KITCHEN_PIN || (allowDemo ? "1234" : "");
   if (!hasSupabase()) console.warn("[kaapi] SUPABASE_URL and SUPABASE_SECRET_KEY are missing from .env, so logins and orders won't work.");
   // Kitchen tickets (KOT). This server prints them only when KOT_PRINTER_IP is set (a computer in the café); otherwise the
@@ -229,10 +229,26 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
   }
 
   /* ---------- customers and their logins ---------- */
-  // the WhatsApp login code each phone is waiting to type in (login_codes, 008_live-server.sql).
-  // It is kept in Supabase, not in memory, because on Vercel each request can reach a different copy of the server.
-  const readCode = async (phone) => must(await db().from("login_codes").select("*").eq("phone", phone).maybeSingle(), "read login code");
   const cookieToken = (req) => /(?:^|;\s*)kaapi=([a-f0-9]{64})/.exec(req.headers.cookie || "")?.[1];
+  const secureFlag = (req) => (req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "");
+  /* Google has said who this is: new customers are added; returning ones keep their stars. The name and number are the ones
+     typed on the login page (the number isn't checked, so it only tells the café how to reach them: 054_customer-details.sql) */
+  async function logIn(req, res, person, { name, phone }) {
+    const u = must(await db().from("customers").upsert({ google_id: person.id, email: person.email, name, contact_phone: phone }, { onConflict: "google_id" }).select(CUSTOMER_COLUMNS).single(), "save customer, 053_google-login.sql and 054_customer-details.sql");
+    const token = randomBytes(32).toString("hex"), now = new Date();
+    must(await db().from("customer_sessions").delete().lt("expires_at", now.toISOString()), "clear old logins");
+    must(await db().from("customer_sessions").insert({ token_hash: sha(token), customer_id: u.id, expires_at: new Date(now.getTime() + SESSION_LIFE).toISOString() }), "save login");
+    const user = await userOut(u); // before the cookie: if this fails, nobody is half logged in
+    res.setHeader("Set-Cookie", `kaapi=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_LIFE / 1000}${secureFlag(req)}`);
+    return { user };
+  }
+  function readDetails(body) {
+    const name = String(body.name || "").trim().replace(/\s+/g, " ");
+    const phone = String(body.phone || "").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
+    if (name.length < 2 || name.length > 40) throw new Fail(400, "Please enter your name (2 to 40 letters).");
+    if (!/^[6-9]\d{9}$/.test(phone)) throw new Fail(400, "Enter a valid 10-digit mobile number.");
+    return { name, phone };
+  }
   async function currentUser(req) {
     const token = cookieToken(req);
     if (!token) return null;
@@ -279,33 +295,6 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
   }
   /* the customer's choices in the cart for a reward: the free item picked, and money off or a spin on the first order */
   const readChoice = (body) => ({ pick: typeof body.reward?.pick === "string" ? body.reward.pick.slice(0, 80) : undefined, first: ["percent", "spin"].includes(body.reward?.first) ? body.reward.first : undefined, big: ["percent", "spin"].includes(body.reward?.big) ? body.reward.big : undefined, skip: typeof body.reward?.skip === "string" ? body.reward.skip.slice(0, 20) : undefined });
-
-  async function sendWhatsApp(phone, code) {
-    const r = await fetch(`https://graph.facebook.com/${env.WHATSAPP_API_VERSION || "v23.0"}/${env.WHATSAPP_PHONE_ID}/messages`, {
-      method: "POST", signal: AbortSignal.timeout(12_000),
-      headers: { Authorization: `Bearer ${env.WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messaging_product: "whatsapp", to: "91" + phone, type: "template",
-        template: {
-          name: env.WHATSAPP_TEMPLATE, language: { code: env.WHATSAPP_TEMPLATE_LANG || "en_US" },
-          components: [
-            { type: "body", parameters: [{ type: "text", text: code }] },
-            { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: code }] },
-          ],
-        },
-      }),
-    }).catch((e) => ({ ok: false, status: e.name }));
-    if (!r.ok) {
-      console.error("[kaapi] WhatsApp send failed:", r.status, r.text ? await r.text() : "");
-      throw new Fail(502, "We couldn't send the WhatsApp code. Please try again in a minute.");
-    }
-  }
-
-  const readPhone = (v) => {
-    const p = String(v || "").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
-    if (!/^[6-9]\d{9}$/.test(p)) throw new Fail(400, "Enter a valid 10-digit WhatsApp number.");
-    return p;
-  };
 
   /* Saves the order, its items, its star and the reward it uses in one step (supabase/migrations/040_rewards.sql).
      The bill comes from priceOrder with the customer's rewards as they are now: a reward ready in this order's range is used
@@ -449,8 +438,8 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
 
   const routes = {
     // demo: only with no Supabase do the pages run everything as the in-browser demo (demo-api.js), where orders stay in that browser.
-    // demoOtp: until WhatsApp is set up, the login code shows on screen, but orders still go to Supabase, the admin and the KOT printer
-    "GET /api/config": () => ({ demo: !hasSupabase(), demoOtp: demoLogin, pushKey: vapid ? publicKeyOf(vapid) : null }),
+    // googleClientId: for the "Continue with Google" button (public, not a secret). null: logging in isn't set up
+    "GET /api/config": () => ({ demo: !hasSupabase(), googleClientId: googleClientId || null, pushKey: vapid ? publicKeyOf(vapid) : null }),
 
     /* this browser wants to hear about the customer's orders: up to 5 browsers each */
     "POST /api/push": async (req, body) => {
@@ -482,7 +471,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       // the orders keep the name they were placed under; with no customer attached the admin shows it as "Inactive"
       must(await db().from("orders").update({ customer_id: null }).eq("customer_id", u.id), "unlink orders");
       must(await db().from("customers").delete().eq("id", u.id), "delete customer"); // logins and alerts go with it (on delete cascade)
-      must(await db().from("login_codes").delete().eq("phone", u.phone), "delete login code"); // their name and phone from the last login code
+      if (u.phone) must(await db().from("login_codes").delete().eq("phone", u.phone), "delete login code"); // their name and phone, from before the Google login
       res.setHeader("Set-Cookie", "kaapi=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
       return { ok: true };
     },
@@ -602,7 +591,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     /* the tables other customers are sitting at: the menu page warns before this customer tries to order at one */
     "GET /api/tables-in-use": async (req) => {
       const u = await needUser(req);
-      limit("in-use" + u.phone, 60, MIN, "Too many tries. Please wait a minute.");
+      limit("in-use" + u.id, 60, MIN, "Too many tries. Please wait a minute.");
       return { inUse: await tablesInUseByOthers(u) };
     },
 
@@ -625,7 +614,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     /* is this customer at the café? If so they can order for the next hour */
     "POST /api/ordering-area": async (req, body, res) => {
       const u = await needUser(req);
-      limit("area" + u.phone, 40, 10 * MIN, "Too many tries. Please wait a few minutes.");
+      limit("area" + u.id, 40, 10 * MIN, "Too many tries. Please wait a few minutes.");
       const area = await readArea();
       if (!area?.ordering_area_on) return { left: AREA_PASS_LIFE }; // switched off a moment ago
       needInside(area, body.location);
@@ -634,46 +623,17 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       return { left: AREA_PASS_LIFE };
     },
 
-    "POST /api/otp": async (req, body) => {
-      const name = String(body.name || "").trim().slice(0, 40), phone = readPhone(body.phone);
-      if (name.length < 2) throw new Fail(400, "Please enter your name.");
-      const old = await readCode(phone), now = Date.now();
-      if (old && now - Date.parse(old.sent_at) < RESEND_WAIT) throw new Fail(429, "Please wait a few seconds before asking for another code.");
-      const sameHour = old && now - Date.parse(old.sends_since) < 60 * MIN;
-      if (sameHour && old.sends >= 5) throw new Fail(429, "Too many codes requested. Please try again in an hour.");
-      limit("otpip" + clientIp(req), 60, 60 * MIN, "Too many codes requested. Please try again later.");
-      const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-      must(await db().from("login_codes").upsert({
-        phone, name, code_hash: sha(phone + code), tries: 0, sent_at: new Date(now).toISOString(),
-        sends: sameHour ? old.sends + 1 : 1, sends_since: sameHour ? old.sends_since : new Date(now).toISOString(),
-      }, { onConflict: "phone" }), "save login code");
-      if (!whatsapp) return { sent: true, demoCode: code };
-      try { await sendWhatsApp(phone, code); } catch (e) {
-        must(await db().from("login_codes").update({ code_hash: null, sent_at: new Date(0).toISOString() }).eq("phone", phone), "clear login code");
-        throw e;
-      }
-      return { sent: true };
-    },
-
-    "POST /api/verify": async (req, body, res) => {
-      const phone = readPhone(body.phone), o = await readCode(phone);
-      if (!o?.code_hash || Date.now() - Date.parse(o.sent_at) > OTP_LIFE) throw new Fail(400, "That code has expired. Please ask for a new one.");
-      if (o.tries >= 5) throw new Fail(429, "Too many wrong tries. Please ask for a new code.");
-      // count this try first; two tries sent at once can't both count as the same one
-      const counted = must(await db().from("login_codes").update({ tries: o.tries + 1 }).eq("phone", phone).eq("tries", o.tries).select("phone"), "count try");
-      if (!counted.length) throw new Fail(429, "Please wait a moment and try again.");
-      if (!same(o.code_hash, sha(phone + String(body.code || "")))) throw new Fail(400, "That code isn't right. Please check and try again.");
-      // a code works once
-      const used = must(await db().from("login_codes").update({ code_hash: null }).eq("phone", phone).eq("code_hash", o.code_hash).select("phone"), "use login code");
-      if (!used.length) throw new Fail(400, "That code has already been used. Please ask for a new one.");
-      // new customers are added; returning ones keep their stars and get their name updated
-      const u = must(await db().from("customers").upsert({ phone, name: o.name }, { onConflict: "phone" }).select(CUSTOMER_COLUMNS).single(), "save customer");
-      const token = randomBytes(32).toString("hex"), now = new Date();
-      must(await db().from("customer_sessions").delete().lt("expires_at", now.toISOString()), "clear old logins");
-      must(await db().from("customer_sessions").insert({ token_hash: sha(token), customer_id: u.id, expires_at: new Date(now.getTime() + SESSION_LIFE).toISOString() }), "save login");
-      const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
-      res.setHeader("Set-Cookie", `kaapi=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_LIFE / 1000}${secure}`);
-      return { user: await userOut(u) };
+    /* logs a customer in: credential is what Google's button gave the page; name and phone are what they typed */
+    "POST /api/google-login": async (req, body, res) => {
+      if (!google.isOn) throw new Fail(503, "Logging in isn't set up yet. Please ask our staff.");
+      limit("login" + clientIp(req), 60, 60 * MIN, "Too many logins from here. Please try again later."); // the café's Wi-Fi is one address
+      const details = readDetails(body);
+      const person = await google.check(body.credential).catch((e) => {
+        console.error("[kaapi] Google login:", e.message);
+        throw new Fail(503, "We can't reach Google right now. Please try again in a minute.");
+      });
+      if (!person) throw new Fail(400, "Google couldn't confirm that login. Please try again.");
+      return logIn(req, res, person, details);
     },
 
     "POST /api/logout": async (req, body, res) => {
@@ -713,7 +673,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       const items = readItems(body);
       const area = await readArea();
       if (area?.ordering_area_on && !areaPassLeft(req, area)) needInside(area, body.location); // no pass, or it has run out
-      limit("order" + u.phone, 20, 60 * MIN, "Too many orders. Please wait a while.");
+      limit("order" + u.id, 20, 60 * MIN, "Too many orders. Please wait a while.");
       const orderId = await placeOrder(u, table, items, key, people, readChoice(body));
       if (items.some((i) => findItem(i.id.split("~").pop())?.stockLeft !== undefined)) menuReadAt = 0; // stock went down: the next menu read shows it
       kot.nudge(); // the kitchen ticket prints straight away
@@ -728,7 +688,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
        is used or its month ends. If what was won has run out since, they spin again. */
     "POST /api/reward-spin": async (req, body) => {
       const u = await needUser(req);
-      limit("spin" + u.phone, 30, 60 * MIN, "Too many tries. Please wait a while.");
+      limit("spin" + u.id, 30, 60 * MIN, "Too many tries. Please wait a while.");
       menuReadAt = 0; await freshMenu(); // the stock as it is right now, so nobody wins an item that has run out
       const items = readItems(body), user = await userOut(u), ruleId = String(body.rule || ""), rule = rewardRule(ruleId);
       if (!user.loyalty || !rule) throw new Fail(400, "That reward isn't on right now.");

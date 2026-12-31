@@ -41,13 +41,13 @@ export async function readReports(withPhones: boolean, range: ReportRange): Prom
       .catch(() => readOrders(ORDER_COLUMNS)),
     adminReadAll<{ id: string; category_id: string }>((from, to) => supabase.from("menu_items").select("id, category_id").order("id").range(from, to)),
     withPhones
-      ? adminReadAll<{ id: string; phone: string }>((from, to) => supabase.from("customers").select("id, phone").order("id").range(from, to))
+      ? adminReadAll<{ id: string; phone: string | null; contact_phone?: string | null }>((from, to) => supabase.from("customers").select("*").order("id").range(from, to))
       : Promise.resolve([]),
     adminReadAll<{ id: string; name: string }>((from, to) => supabase.from("menu_categories").select("id, name").order("id").range(from, to)),
     readRefundsBetween(range.from, range.to),
   ]);
   const categoryOf = new Map(menuRows.map((item) => [item.id, item.category_id]));
-  const phoneOf = new Map(customerRows.map((customer) => [customer.id, customer.phone]));
+  const phoneOf = new Map(customerRows.map((customer) => [customer.id, customer.phone ?? customer.contact_phone ?? ""]));
 
   const orders = rows.map((row): ReportOrder => {
     const order = toLiveOrder(row);

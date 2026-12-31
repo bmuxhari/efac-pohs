@@ -16,7 +16,7 @@ const app = $("#app");
    skip: a ready reward kept for later ("Not now") } */
 const readChoice = () => { try { return JSON.parse(sessionStorage.getItem("kaapi-reward")) || {}; } catch { return {}; } };
 const saveChoice = () => { try { sessionStorage.setItem("kaapi-reward", JSON.stringify(state.choice)); } catch {} };
-const state = { user: null, table: 0, people: 0, view: "", login: null, draft: null, order: null, orders: [], history: [], choice: readChoice(), cart: getCart(), next: "", fromCart: false, cat: "", dish: "", inUse: [] }; // cat, dish: the part of the menu, or the dish, to open it at; inUse: tables other customers are at
+const state = { user: null, table: 0, people: 0, view: "", form: {}, order: null, orders: [], history: [], choice: readChoice(), cart: getCart(), next: "", fromCart: false, cat: "", dish: "", inUse: [] }; // cat, dish: the part of the menu, or the dish, to open it at; inUse: tables other customers are at
 let poll, tick;
 
 /* ================= Talking to the server ================= */
@@ -339,35 +339,25 @@ const reviewCard = () => `<section class="card review" id="review">
 /* ================= Screens ================= */
 const views = {
   login() {
-    const l = state.login;
     return `<div class="scene">
       <i class="scene__hill" aria-hidden="true"></i>
       <section class="lcard">
         <img class="lcard__logo" src="images/logo-sm.webp" alt="" />
-        ${l ? `<h1>Enter your code</h1>
-          ${l.demoCode ? `<p class="demo"><b>Demo mode:</b> WhatsApp isn't connected yet, so nothing was sent to +91 ${esc(l.phone)}. Your code is <b>${l.demoCode}</b></p>` : `<p class="lcard__lede">Sent on WhatsApp to <b>+91 ${esc(l.phone)}</b></p>`}
-          <form id="otpForm" novalidate>
-            <label class="sr-only" for="code">6-digit code</label>
-            <div class="pill"><input class="code" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" aria-describedby="err" /></div>
-            <p class="err" id="err" role="alert"></p>
-            <button class="lcard__btn" type="submit">Log in</button>
-          </form>
-          <div class="login__links"><button data-act="resend" id="resend">Send a new code</button><button data-act="renumber">Change number</button></div>`
-        : `<h1>${state.table ? `Table ${state.table}` : "Log in"}</h1>
-          <p class="lcard__lede">${!canOrderHere() ? "Log in to see your orders and rewards." : totals().count ? "Your cart is saved. Log in to order." : "Order from your table with WhatsApp."}</p>
-          <form id="phoneForm" novalidate>
-            <label class="sr-only" for="name">Your name</label>
-            <div class="pill"><input id="name" autocomplete="given-name" maxlength="40" placeholder="Your name" value="${esc(state.draft?.name || "")}" /></div>
-            <label class="sr-only" for="phone">WhatsApp number</label>
-            <div class="pill pill--phone"><span>+91</span><input id="phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="15" placeholder="WhatsApp number" value="${esc(state.draft?.phone || "")}" aria-describedby="err" /></div>
-            <div class="terms">
-              <label class="terms__ok"><input id="agree" type="checkbox"${state.draft?.agree ? " checked" : ""} /><span>I accept the <a href="terms.html">Terms &amp; Conditions</a> and <a href="privacy.html">Privacy Policy</a></span></label>
-              <p class="terms__note">We use your name and WhatsApp number only for login codes, your orders, rewards and order alerts.</p>
-            </div>
-            <p class="err" id="err" role="alert"></p>
-            <button class="lcard__btn" type="submit">Continue</button>
-          </form>
-          <p class="lcard__note">We'll send a one-time code on WhatsApp.</p>`}
+        <h1>${state.table ? `Table ${state.table}` : "Log in"}</h1>
+        <p class="lcard__lede">${!canOrderHere() ? "Log in to see your orders and rewards." : totals().count ? "Your cart is saved. Log in to order." : "Log in to order from your table."}</p>
+        <form id="loginForm" novalidate>
+          <label class="sr-only" for="name">Your name</label>
+          <div class="pill"><input id="name" autocomplete="name" maxlength="40" placeholder="Your name" value="${esc(state.form.name || "")}" aria-describedby="err" /></div>
+          <label class="sr-only" for="phone">Mobile number</label>
+          <div class="pill pill--phone"><span>+91</span><input id="phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="15" placeholder="Mobile number" value="${esc(state.form.phone || "")}" aria-describedby="err" /></div>
+          <div class="terms">
+            <label class="terms__ok"><input id="agree" type="checkbox"${state.form.agree ? " checked" : ""} /><span>I accept the <a href="terms.html">Terms &amp; Conditions</a> and <a href="privacy.html">Privacy Policy</a></span></label>
+            <p class="terms__note">We use your name, mobile number and Google email only to log you in, and for your orders and rewards.</p>
+          </div>
+          <p class="err" id="err" role="alert"></p>
+          <div class="gbtn" id="googleBox"><div id="googleBtn"></div></div>
+        </form>
+        <p class="lcard__note" id="loginNote" role="status">${LOGIN_NOTE}</p>
       </section>
     </div>`;
   },
@@ -478,7 +468,7 @@ const views = {
     return `<div class="me">
       <header class="me__card">
         <span class="me__avatar" aria-hidden="true">${esc([...u.name][0].toUpperCase())}</span>
-        <div class="me__who"><h1>${esc(u.name)}</h1><p>+91 ${esc(u.phone.replace(/(\d{5})(\d{5})/, "$1 $2"))}</p></div>
+        <div class="me__who"><h1>${esc(u.name)}</h1>${[u.email, u.phone && `+91 ${u.phone.replace(/(\d{5})(\d{5})/, "$1 $2")}`].filter(Boolean).map((line) => `<p>${esc(line)}</p>`).join("")}</div>
         <div class="me__btns"><button class="me__order" data-act="browse">${canOrderHere() ? "Order now" : "View menu"}</button>
           <button class="me__out" data-act="logout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg>Log out</button></div>
       </header>
@@ -522,8 +512,7 @@ const views = {
 function render() {
   app.innerHTML = (["login", "cart", "profile"].includes(state.view) || !canOrderHere() ? "" : steps()) + views[state.view]();
   paintCart(state.cart); paintProfile(state.user);
-  if (state.view === "login") $("#code")?.focus();
-  if (state.view === "login" && state.login) countdown();
+  if (state.view === "login") showGoogle();
   spy?.disconnect(); boxSpy?.disconnect();
   if (state.view === "menu") { renderBill(); watchCategories(); }
 }
@@ -740,53 +729,90 @@ async function busy(btn, job) {
   showError("");
   try { await job(); } catch (e) { showError(e.message); } finally { btn.disabled = false; }
 }
-/* reading the terms or the privacy policy from the login page: what was typed is still there on the way back */
+/* Google's own "Continue with Google" button. It works only once the name, number and terms are filled in. Google opens its window, then hands
+   us a signed note saying who the customer is, which the server checks (server/google-login.js). */
+const LOGIN_NOTE = "You'll choose your Google account. We never see your password.";
+let googleLoading, loggingIn = false;
+function loadGoogle() {
+  return googleLoading ||= (async () => {
+    const { demo, googleClientId } = await call("config");
+    if (demo) return null;
+    if (!googleClientId) throw new Error("Logging in isn't set up yet. Please ask our staff.");
+    await new Promise((ok, no) => {
+      const script = Object.assign(document.createElement("script"), { src: "https://accounts.google.com/gsi/client", async: true, onload: ok });
+      script.onerror = () => { script.remove(); no(new Error("We can't load Google's login. Check your connection.")); };
+      document.head.append(script);
+    });
+    google.accounts.id.initialize({ client_id: googleClientId, callback: ({ credential }) => finishLogin(credential), auto_select: false });
+    return google.accounts.id;
+  })().catch((e) => { googleLoading = null; throw e; }); // the next try starts again
+}
+async function showGoogle() {
+  const spot = $("#googleBtn");
+  lockGoogle();
+  try {
+    const button = await loadGoogle();
+    if (!spot.isConnected) return; // another page was opened meanwhile
+    if (button) button.renderButton(spot, { type: "standard", theme: "outline", size: "large", shape: "pill", text: "continue_with", logo_alignment: "center", locale: "en", width: Math.round(Math.min(400, Math.max(200, spot.clientWidth))) });
+    else spot.innerHTML = '<button type="button" class="lcard__btn" data-act="demoLogin">Continue as a demo guest</button>';
+  } catch (e) {
+    if (!spot.isConnected) return;
+    showError(e.message);
+    spot.innerHTML = '<button type="button" class="lcard__btn" data-act="googleRetry">Try again</button>';
+    spot.inert = false; // trying again needs nothing filled in
+  }
+}
 const readForm = () => ({ name: $("#name").value.trim(), phone: $("#phone").value.trim(), agree: $("#agree").checked });
+/* the first thing still to fill in: [its id, what to say]. The server checks the name and number again */
+function missing({ name, phone, agree }) {
+  if (name.length < 2) return ["name", "Please enter your name."];
+  if (!/^(\+?91|0)?[6-9]\d{9}$/.test(phone.replace(/[^\d+]/g, ""))) return ["phone", "Enter a valid 10-digit mobile number."];
+  if (!agree) return ["agree", "Please accept the Terms & Conditions to continue."];
+  return null;
+}
+function lockGoogle() { const b = $("#googleBtn"); if (b && !b.querySelector("[data-act=googleRetry]")) b.inert = Boolean(missing(readForm())) || loggingIn; }
+function showMissing() { const m = missing(readForm()); if (m) { showError(m[1]); $("#" + m[0]).focus(); } }
+async function finishLogin(credential) {
+  if (loggingIn || state.user) return;
+  if ($("#loginForm")) state.form = readForm();
+  loggingIn = true; lockGoogle(); showError("");
+  if ($("#loginNote")) $("#loginNote").textContent = "Logging you in…";
+  let user;
+  try { user = (await call("google-login", { credential, name: state.form.name, phone: state.form.phone })).user; } catch (e) { showError(e.message); }
+  loggingIn = false; lockGoogle();
+  if ($("#loginNote")) $("#loginNote").textContent = LOGIN_NOTE;
+  if (user) await loggedIn(user).catch(() => start()); // logged in, but the orders couldn't be read: start() waits calmly and tries again
+}
+for (const type of ["input", "change"]) document.addEventListener(type, (e) => { // change: some browsers fill in a saved name and number without "input"
+  if (!e.target.closest("#loginForm")) return;
+  state.form = readForm();
+  if ($("#err").textContent && !missing(state.form)) showError("");
+  lockGoogle();
+});
+document.addEventListener("click", (e) => { if (e.target.id === "googleBox" && !loggingIn) showMissing(); }); // a tap on the button while it is locked lands on the box around it
+document.addEventListener("submit", (e) => { if (e.target.id === "loginForm") { e.preventDefault(); showMissing(); } }); // the Enter key
+/* reading the terms or the privacy policy from the login page: what was typed is still there on the way back */
 document.addEventListener("click", (e) => {
   if (!e.target.closest(".terms a")) return;
-  state.draft = readForm();
-  try { sessionStorage.setItem("kaapi-draft", JSON.stringify(state.draft)); } catch {}
+  try { sessionStorage.setItem("kaapi-form", JSON.stringify(readForm())); } catch {}
 });
 function savedForm() {
-  try { const draft = JSON.parse(sessionStorage.getItem("kaapi-draft")); sessionStorage.removeItem("kaapi-draft"); return draft; } catch { return null; }
+  try { const form = JSON.parse(sessionStorage.getItem("kaapi-form")); sessionStorage.removeItem("kaapi-form"); return form; } catch { return null; }
 }
-async function askCode(draft) {
-  const r = await call("otp", draft);
-  state.login = { phone: draft.phone.replace(/\D/g, "").slice(-10), demoCode: r.demoCode, at: Date.now() };
-  render();
+async function loggedIn(user) {
+  state.form = {};
+  state.user = user;
+  claimCart(state.user); state.cart = getCart(); orderKey = ""; // not the last customer's items, on a shared phone
+  await loadOrders();
+  listenForPush();
+  setAway(false); areaUntil = 0; // checked again below, for this log in
+  const next = state.next, cameForDish = state.dish || state.cat; state.next = "";
+  go(next || (state.table ? "menu" : "tables"));
+  await openNotice({ everyTime: true }); // "Before you order": every log in, before anything else opens
+  if (ORDERING_AREA_ON) await checkPlace(); // every log in
+  if (!(await checkTableFree())) return; // someone else is at this table: the pop-up instead of today's special
+  if (!cameForDish) showSpecial(true); // every log in, unless they just came from it to a dish
 }
-function countdown() {
-  clearInterval(tick);
-  const step = () => {
-    const b = $("#resend"), left = 30 - Math.floor((Date.now() - state.login?.at) / 1000);
-    if (!b || !(left > 0)) { if (b) { b.disabled = false; b.textContent = "Send a new code"; } clearInterval(tick); return; }
-    b.disabled = true; b.textContent = `Send a new code in ${left}s`;
-  };
-  step(); tick = setInterval(step, 1000);
-}
-document.addEventListener("submit", (e) => {
-  e.preventDefault();
-  const btn = e.target.querySelector("[type=submit]");
-  if (e.target.id === "phoneForm") {
-    state.draft = readForm();
-    if (!state.draft.agree) { $("#err").textContent = "Please accept the Terms & Conditions to continue."; $("#agree").focus(); return; }
-    busy(btn, () => askCode(state.draft));
-  }
-  if (e.target.id === "otpForm") busy(btn, async () => {
-    state.user = (await call("verify", { phone: state.login.phone, code: $("#code").value.trim() })).user;
-    state.login = null;
-    claimCart(state.user.phone); state.cart = getCart(); orderKey = ""; // not the last customer's items, on a shared phone
-    await loadOrders();
-    listenForPush();
-    setAway(false); areaUntil = 0; // checked again below, for this log in
-    const next = state.next, cameForDish = state.dish || state.cat; state.next = "";
-    go(next || (state.table ? "menu" : "tables"));
-    await openNotice({ everyTime: true }); // "Before you order": every log in, before anything else opens
-    if (ORDERING_AREA_ON) await checkPlace(); // every log in
-    if (!(await checkTableFree())) return; // someone else is at this table: the pop-up instead of today's special
-    if (!cameForDish) showSpecial(true); // every log in, unless they just came from it to a dish
-  });
-});
 
 /* ================= Placing the order and following it ================= */
 let orderKey = ""; // stays the same if a tap has to be sent again, so it can't become two orders
@@ -1060,8 +1086,8 @@ function leaveCart() { setAway(false); areaUntil = 0; emptyCart(); state.cart = 
 
 /* ================= Clicks ================= */
 const actions = {
-  resend: (b) => busy(b, () => askCode(state.draft)).then(() => state.login && countdown()),
-  renumber: () => { state.login = null; render(); },
+  demoLogin: () => finishLogin("demo"),
+  googleRetry: () => render(),
   tables: () => { state.table = 0; go("tables"); checkTableFree(); }, // fresh list of the tables in use
   menu: () => go("menu"),
   here: (b) => busy(b, () => checkPlace()), // away: "I'm at the cafe now"
@@ -1115,14 +1141,14 @@ const actions = {
   erase: async (b) => {
     b.disabled = true;
     try { await call("account-delete", {}); await stopPush(); } catch (e) { b.disabled = false; return toast(e.message); }
-    Object.assign(state, { user: null, order: null, orders: [], login: null, draft: null, next: "", table: 0, sure: false });
+    Object.assign(state, { user: null, order: null, orders: [], form: {}, next: "", table: 0, sure: false });
     leaveCart();
     try { sessionStorage.removeItem("kaapi-table"); } catch {}
     go("login"); toast("Your account has been deleted");
   },
   logout: async () => {
     try { await call("logout", { endpoint: await pushSub().then((s) => s?.endpoint) }); await stopPush(); } catch (e) { return toast(e.message); }
-    Object.assign(state, { user: null, order: null, orders: [], login: null, draft: null, next: "", table: 0 });
+    Object.assign(state, { user: null, order: null, orders: [], form: {}, next: "", table: 0 });
     leaveCart();
     try { sessionStorage.removeItem("kaapi-table"); } catch {}
     go("login");
@@ -1177,7 +1203,7 @@ let retrying;
 async function start() {
   await loadMenu();        // the menu, prices and table count from Supabase
   state.cart = getCart();  // drops anything that is no longer on the menu
-  state.draft ||= savedForm();
+  state.form = savedForm() || state.form;
   const scanned = await readTableQr();
   readTable();
   state.cat = new URLSearchParams(location.search).get("cat") || "";
@@ -1189,7 +1215,7 @@ async function start() {
     state.user = me.user;
     areaUntil = Date.now() + (me.areaLeft || 0);
     if (scanned || !me.user || me.areaLeft) setAway(false);
-    if (me.user) { claimCart(me.user.phone); state.cart = getCart(); await loadOrders(); listenForPush(); }
+    if (me.user) { claimCart(me.user); state.cart = getCart(); await loadOrders(); listenForPush(); }
   } catch {
     // the café's server is out of reach for now: wait calmly and open by itself as soon as it answers
     clearTimeout(retrying);

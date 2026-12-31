@@ -30,7 +30,7 @@ const PAGE_CONTENT: Record<AdminPageKey, { Page: ComponentType<{ searchText: str
   refunds: { Page: RefundsPage, searchPlaceholder: "Order no., table, customer or problem…" },
   menu: { Page: MenuPage, searchPlaceholder: "Item or category…" },
   offers: { Page: OffersPage },
-  customers: { Page: CustomersPage, searchPlaceholder: "Name or phone…" },
+  customers: { Page: CustomersPage, searchPlaceholder: "Name, email or phone…" },
   reports: { Page: ReportsPage, searchPlaceholder: "Item, customer or phone…" },
   staff: { Page: StaffPage, searchPlaceholder: "Name, email or phone…" },
   roles: { Page: RolesPage },
