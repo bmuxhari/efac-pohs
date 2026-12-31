@@ -5,6 +5,7 @@ import { AdminSidebar, BrandLogo, type AdminPageKey } from "./AdminSidebar";
 import { PageHeaderActionsSpot } from "./PageHeaderActions";
 import { AdminNotifications } from "./AdminNotifications";
 import { useAdminOrderAlerts } from "./useAdminOrderAlerts";
+import { isDesktopApp, useDesktopOrderAlerts } from "./useDesktopOrderAlerts";
 import { useOrderNotifications } from "./useOrderNotifications";
 import { useAdminToast } from "../components/useAdminToast";
 import { canOpenPage, type StaffMember } from "../supabase/useAdminSession";
@@ -37,7 +38,8 @@ export function AdminLayout({
   };
   // the bell: how many new orders nobody has opened yet; tapping it opens the list (only staff who may open Live orders see orders)
   const canSeeOrders = canOpenPage(staffMember, "live-orders");
-  const notifications = useOrderNotifications(canSeeOrders);
+  const notifications = useOrderNotifications(canSeeOrders, isDesktopApp && isAlertsOn);
+  useDesktopOrderAlerts(notifications, isAlertsOn);
   const newOrderCount = canSeeOrders ? notifications.count : 0;
   const [openBell, setOpenBell] = useState<HTMLElement | null>(null); // the bell that was tapped (phone or computer), while its list is open
   const bellLabel = newOrderCount ? `Notifications, ${newOrderCount} new ${newOrderCount === 1 ? "order" : "orders"}` : "Notifications";

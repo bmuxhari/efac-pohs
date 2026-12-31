@@ -1,8 +1,10 @@
 /* "Alerts on this device", at the bottom of the bell's list (AdminNotifications.tsx): a notification on this phone or computer for every new order,
    even when the admin panel is closed. Each device turns it on once; the browser asks for permission first.
    The device is saved in staff_push (supabase/migrations/013_admin-alerts-and-payments.sql) and the ordering
-   server sends the alert as each order comes in (server/api.js, pushStaff). */
+   server sends the alert as each order comes in (server/api.js, pushStaff). In the desktop app the page shows them itself
+   (useDesktopOrderAlerts.ts), so there the switch is only remembered. */
 import { useCallback, useEffect, useState } from "react";
+import { isDesktopApp, showDesktopAlert } from "./useDesktopOrderAlerts";
 import { AdminRequestError, explainSupabaseError, needAdminSupabase, problemMessage } from "../supabase/adminSupabaseRequests";
 
 export type OrderAlertsState = "checking" | "unsupported" | "off" | "on" | "blocked" | "busy";
@@ -42,6 +44,7 @@ export function useAdminOrderAlerts() {
 
   // On load: on if this device turned it on and still has permission; its saved address is renewed quietly
   useEffect(() => {
+    if (isDesktopApp) { setState(localStorage.getItem(TURNED_ON_KEY) === "1" ? "on" : "off"); return; }
     if (!canNotify()) { setState("unsupported"); return; }
     if (Notification.permission === "denied") { setState("blocked"); return; }
     if (Notification.permission !== "granted" || localStorage.getItem(TURNED_ON_KEY) !== "1") { setState("off"); return; }
@@ -51,6 +54,13 @@ export function useAdminOrderAlerts() {
 
   /* turns alerts on or off for this device; returns a message for the toast */
   const toggle = useCallback(async (): Promise<{ text: string; isError?: boolean }> => {
+    if (isDesktopApp) {
+      const isOn = state !== "on";
+      if (isOn) localStorage.setItem(TURNED_ON_KEY, "1"); else localStorage.removeItem(TURNED_ON_KEY);
+      setState(isOn ? "on" : "off");
+      if (isOn) showDesktopAlert("New-order alerts are on", "Every new order shows here like this.", "staff-alerts-on");
+      return { text: `New-order alerts are ${isOn ? "on for" : "off on"} this computer` };
+    }
     if (state === "unsupported") return { text: "This browser can't show notifications. On an iPhone, add the admin panel to the Home Screen first.", isError: true };
     if (state === "on") {
       setState("busy");

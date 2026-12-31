@@ -5,6 +5,7 @@ import { CircleCheck, X } from "lucide-react";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { askToOpenOrder, type LiveOrder } from "../live-orders/useLiveOrders";
+import { isDesktopApp } from "./useDesktopOrderAlerts";
 import type { OrderNotifications } from "./useOrderNotifications";
 import styles from "./AdminNotifications.module.css";
 import { tableLabel } from "../tables/tableLabel";
@@ -86,7 +87,7 @@ export function AdminNotifications({ notifications, canSeeOrders, alerts, anchor
         )}
 
       <footer className={styles["notifications-footer"]}>
-        <span><b>Alerts on this device</b><small>A sound and pop-up for every new order, even with the admin closed</small></span>
+        <span><b>Alerts on this device</b><small>A sound and pop-up for every new order, even with {isDesktopApp ? "this window" : "the admin"} closed</small></span>
         <ToggleSwitch isOn={alerts.isOn} label="New-order alerts on this device" onText="On" offText="Off" isDisabled={alerts.isBusy} onChange={alerts.onToggle} />
       </footer>
     </div>

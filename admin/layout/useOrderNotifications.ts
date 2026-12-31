@@ -1,6 +1,6 @@
 /* The new orders behind the bell (AdminNotifications.tsx) and the red number on "Live orders" in the sidebar: orders
    nobody on the staff has opened yet. Both use this one list, so they always show the same number.
-   Checked every 10 seconds while the admin is on screen: the list is loaded again only if something changed
+   Checked every 10 seconds while the admin is on screen (in the desktop app with alerts on, also while its window is closed): the list is loaded again only if something changed
    (adminLiveChanges.ts). It is loaded straight away when an order is opened, cleared or cancelled.
    Clearing a notification marks its order seen for everybody (025_order-seen.sql); the order stays in Live orders. */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -19,7 +19,15 @@ export type OrderNotifications = {
   clearAll: () => Promise<void>;
 };
 
-export function useOrderNotifications(isOn: boolean): OrderNotifications {
+/* a timer the browser doesn't slow down while the window is hidden, as it does with the page's own */
+function hiddenTimer(onTick: () => void) {
+  const address = URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${ASK_EVERY_MS})`], { type: "text/javascript" }));
+  const worker = new Worker(address);
+  worker.onmessage = onTick;
+  return () => { worker.terminate(); URL.revokeObjectURL(address); };
+}
+
+export function useOrderNotifications(isOn: boolean, evenHidden = false): OrderNotifications {
   const [state, setState] = useState<Pick<OrderNotifications, "status" | "problem" | "orders" | "count">>({ status: "loading", problem: "", orders: [], count: 0 });
   // an answer asked for before a clearing finished would bring the cleared orders back for a moment: it is thrown away
   const round = useRef(0), clearing = useRef(0);
@@ -50,19 +58,21 @@ export function useOrderNotifications(isOn: boolean): OrderNotifications {
 
   useEffect(() => {
     if (!isOn) return;
-    const askIfVisible = () => { if (document.visibilityState === "visible") void ask(false); };
-    const askNow = () => { if (document.visibilityState === "visible") void ask(true); };
+    const askIfVisible = () => { if (evenHidden || document.visibilityState === "visible") void ask(false); };
+    const askNow = () => { if (evenHidden || document.visibilityState === "visible") void ask(true); };
     askNow();
-    const timer = window.setInterval(askIfVisible, ASK_EVERY_MS);
+    const timer = evenHidden ? 0 : window.setInterval(askIfVisible, ASK_EVERY_MS);
+    const stopHiddenTimer = evenHidden ? hiddenTimer(askIfVisible) : null;
     document.addEventListener("visibilitychange", askIfVisible);
     window.addEventListener(ORDERS_SEEN_EVENT, askNow);
     return () => {
       round.current++;
       window.clearInterval(timer);
+      stopHiddenTimer?.();
       document.removeEventListener("visibilitychange", askIfVisible);
       window.removeEventListener(ORDERS_SEEN_EVENT, askNow);
     };
-  }, [isOn, ask]);
+  }, [isOn, evenHidden, ask]);
 
   /* takes them off the list at once, then saves; either way the list is read again afterwards */
   const clear = useCallback(async (hide: (orders: LiveOrder[], count: number) => { orders: LiveOrder[]; count: number }, save: () => Promise<void>) => {
