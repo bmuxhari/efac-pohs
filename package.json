@@ -10,6 +10,7 @@
     "start": "node server/index.js",
     "kot-helper": "node server/KitchenKotHelper.js",
     "build:kot-exe": "node kot-exe/build.mjs",
+    "build:desktop-app": "node desktop-app/build.mjs",
     "supabase:check": "node server/supabase-check.js",
     "supabase:seed-menu": "node server/supabase-seed-menu.js",
     "push-key": "node server/push-key.js"

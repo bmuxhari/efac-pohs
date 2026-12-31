@@ -3,7 +3,7 @@
    orders it is for, so anything short shows (OnlinePayouts.tsx). Everyone who can open the page adds orders; only the owner
    and managers change or remove them and record payouts (055_online-orders.sql). */
 import { useEffect, useState } from "react";
-import { Download, HandCoins, IndianRupee, Landmark, Pencil, Percent, Plus, Trash2 } from "lucide-react";
+import { Download, HandCoins, IndianRupee, Landmark, Pencil, Percent, Plus, Printer, Trash2 } from "lucide-react";
 import { StatCard, StatCardRow } from "../components/StatCard";
 import { SectionCard } from "../components/SectionCard";
 import { FilterPills } from "../components/FilterPills";
@@ -22,6 +22,7 @@ import { canChangeMenu, useStaffMember } from "../supabase/useAdminSession";
 import { problemMessage } from "../supabase/adminSupabaseRequests";
 import { useSupabaseData } from "../supabase/useSupabaseData";
 import { PayoutsCard, RecordPayoutModal } from "./OnlinePayouts";
+import { printOnlineSummary } from "./printOnlineSummary";
 import { cleanAmount, count, dayOf, downloadSheet, money, readAmount, sum } from "./onlineMoney";
 import { readOnlineOrders, readOnlinePayouts, recordPayout, removeOnlineOrder, saveOnlineOrder, undoPayout, type OnlineOrder, type OnlineOrderDraft } from "./useOnlineOrdersData";
 import styles from "./OnlineOrdersPage.module.css";
@@ -66,6 +67,7 @@ export function OnlineOrdersPage({ searchText }: { searchText: string }) {
   const [removing, setRemoving] = useState<OnlineOrder | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
   const { toast, showToast } = useAdminToast();
 
   /* does a save, says how it went, and closes the window if it worked */
@@ -99,9 +101,18 @@ export function OnlineOrdersPage({ searchText }: { searchText: string }) {
   const byApp = appNames.map((name) => ({ name, ...totalsOf(shown.filter((order) => order.app === name)) })).filter((row) => row.orders > 0);
   const missingNote = totals.withoutDeductions ? `${totals.withoutDeductions} without deductions yet` : "";
 
+  /* the whole of the chosen dates and app: the search box and the paid / to come buttons don't shorten a summary */
+  async function print() {
+    setIsPrinting(true);
+    try { const answer = await printOnlineSummary(range, app === "all" ? null : app); showToast(answer.text, answer.isError ? "error" : undefined); }
+    catch (problem) { showToast(problemMessage(problem), "error"); }
+    finally { setIsPrinting(false); }
+  }
+
   return (
     <>
       <PageHeaderActions>
+        <AdminButton variant="secondary" Icon={Printer} disabled={isPrinting || isOtherDates || !(payouts.length || orders.some((order) => app === "all" || order.app === app))} onClick={() => void print()}>{isPrinting ? "Printing…" : "Print summary"}</AdminButton>
         <AdminButton variant="secondary" Icon={Download} disabled={!shown.length} onClick={() => downloadOrders(shown, range.label)}>Download CSV</AdminButton>
         {canChange && <AdminButton variant="secondary" Icon={Landmark} onClick={() => setIsRecording(true)}>Record a payout</AdminButton>}
         <AdminButton Icon={Plus} onClick={() => setEditing("new")}>Add online order</AdminButton>

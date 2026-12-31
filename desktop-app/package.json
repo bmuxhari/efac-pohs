@@ -1,0 +1,14 @@
+{
+  "name": "cafe-social-crust",
+  "productName": "Cafe Social Crust",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cafe Social Crust: the admin dashboard and kitchen printing, as a Windows app",
+  "author": "Cafe Social Crust",
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "electron-updater": "6.8.11"
+  }
+}

@@ -1,0 +1,72 @@
+# The desktop app for the café computer (desktop-app/). When "version" in desktop-app/package.json is raised and pushed to main,
+# this makes the installer on Windows, tries it out, and puts it on the Releases page. Installed apps update themselves from there.
+name: Desktop app
+
+on:
+  push:
+    branches: [main]
+    paths: [desktop-app/package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: desktop-app
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Is this version new?
+        id: version
+        run: |
+          $version = (Get-Content desktop-app/package.json -Raw | ConvertFrom-Json).version
+          $tags = @(gh release list --limit 200 --json tagName | ConvertFrom-Json | ForEach-Object tagName)
+          $isNew = $tags -notcontains "v$version"
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "new=$($isNew.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          if (-not $isNew) { "Version $version is already on the Releases page. Raise it in desktop-app/package.json to release again." }
+      - name: Make the installer
+        if: steps.version.outputs.new == 'true'
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE) { exit 1 }
+          npm ci --prefix desktop-app --no-audit --no-fund
+          if ($LASTEXITCODE) { exit 1 }
+          npm run build:desktop-app
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install it and open it
+        if: steps.version.outputs.new == 'true'
+        run: |
+          $setup = "desktop-app/out/Cafe-Social-Crust-Setup-${{ steps.version.outputs.version }}.exe"
+          foreach ($file in $setup, "$setup.blockmap", "desktop-app/out/latest.yml") { if (-not (Test-Path $file)) { throw "$file wasn't made" } }
+          Start-Process $setup -ArgumentList "/S" -Wait
+          $app = "$env:LOCALAPPDATA\Programs\cafe-social-crust\Cafe Social Crust.exe"
+          if (-not (Test-Path $app)) { throw "It didn't install to $app" }
+          $installed = (Get-Item $app).VersionInfo.ProductVersion
+          if (-not $installed.StartsWith("${{ steps.version.outputs.version }}")) { throw "Installed version is $installed" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\cafe-social-crust\resources\app-update.yml")) { throw "It can't update itself: app-update.yml is missing" }
+          Start-Process $app
+          Start-Sleep 25
+          if (-not (Get-Process "Cafe Social Crust" -ErrorAction SilentlyContinue)) { throw "The app closed by itself" }
+          $data = "$env:APPDATA\Cafe Social Crust"
+          if (-not (Test-Path "$data\settings.json")) { throw "The app didn't start properly" }
+          if (Test-Path "$data\print-log.txt") { Get-Content "$data\print-log.txt"; if (Select-String "Problem:" "$data\print-log.txt" -Quiet) { throw "The app has a problem (above)" } }
+          Stop-Process -Name "Cafe Social Crust" -Force
+      - name: Put it on the Releases page
+        if: steps.version.outputs.new == 'true'
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $setup = "desktop-app/out/Cafe-Social-Crust-Setup-$version.exe"
+          gh release create "v$version" $setup "$setup.blockmap" "desktop-app/out/latest.yml" --target $env:GITHUB_SHA --title "Cafe Social Crust desktop app $version" --notes "For the café computer: download Cafe-Social-Crust-Setup-$version.exe and open it. Installed apps update by themselves."
+          if ($LASTEXITCODE) { exit 1 }

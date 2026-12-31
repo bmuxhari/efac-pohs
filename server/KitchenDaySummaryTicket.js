@@ -8,8 +8,8 @@ import { BIG, BOLD_OFF, BOLD_ON, CENTRE, CUT, INIT, LEFT, NORMAL, FALLBACK_GSTIN
 
 const ist = (ms, options) => new Date(ms).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", ...options });
 // "2026-12-18" → "18-Dec-2026"
-const dayText = (day) => { const [y, m, d] = String(day).split("-").map(Number); return `${String(d).padStart(2, "0")}-${new Date(Date.UTC(y, m - 1, d)).toLocaleString("en-GB", { month: "short", timeZone: "UTC" })}-${y}`; };
-const stamp = (ms) => `${ist(ms, { day: "2-digit" })}-${ist(ms, { month: "short" })}-${ist(ms, { year: "numeric" })} ${ist(ms, { hour: "2-digit", minute: "2-digit" })}`;
+export const dayText = (day) => { const [y, m, d] = String(day).split("-").map(Number); return `${String(d).padStart(2, "0")}-${new Date(Date.UTC(y, m - 1, d)).toLocaleString("en-GB", { month: "short", timeZone: "UTC" })}-${y}`; };
+export const stamp = (ms) => `${ist(ms, { day: "2-digit" })}-${ist(ms, { month: "short" })}-${ist(ms, { year: "numeric" })} ${ist(ms, { hour: "2-digit", minute: "2-digit" })}`;
 
 /* summary: from day_summary() (052). cafe: { name, address, phone, gstNumber }. width: letters on one line */
 export function kitchenDaySummaryTicket(summary, { width = kotLineWidth(80), cafe = null, printedAt = Date.now() } = {}) {

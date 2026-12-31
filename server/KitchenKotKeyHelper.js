@@ -28,10 +28,10 @@ export function startKeyHelper(env = process.env) {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { headers: { "x-print-key": settings.printKey } },
   });
-  createKitchenKotPrinter(env, { keepAlive: true, db });
+  const printer = createKitchenKotPrinter(env, { keepAlive: true, db }); // returned for the desktop app: printer.health()
 
   // customers' order alerts: the site sends them (it has the alert keys); this only says "look now"
-  if (!settings.site) { console.warn("[kaapi] SITE_URL is missing, so customers' order alerts are only sent while someone has the site open."); return; }
+  if (!settings.site) { console.warn("[kaapi] SITE_URL is missing, so customers' order alerts are only sent while someone has the site open."); return printer; }
   let problem = "";
   const tick = async () => {
     try {
@@ -47,4 +47,5 @@ export function startKeyHelper(env = process.env) {
   };
   setInterval(tick, CLOCK_EVERY);
   tick();
+  return printer;
 }

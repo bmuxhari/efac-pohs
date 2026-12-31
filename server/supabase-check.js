@@ -161,4 +161,8 @@ else fail(`Asking customers for their number isn't set up yet (${detailsError.me
 const { error: onlineError } = await supabase.from("online_orders").select("id").limit(1);
 if (!onlineError) console.log("  ✓ Online orders (Zomato, Swiggy): ready");
 else fail(`Online orders isn't set up yet (${onlineError.message}). Run supabase/migrations/055_online-orders.sql in the Supabase SQL Editor.`);
+// The online orders summary on the BOT printer (056_online-summary-print.sql): only whether it's there
+const { error: onlineSummaryError } = await supabase.from("online_summary_prints").select("id").limit(1);
+if (!onlineSummaryError) console.log("  ✓ Online orders summary on the BOT printer (Online orders > Print summary): ready");
+else fail(`Printing the online orders summary isn't set up yet (${onlineSummaryError.message}). Run supabase/migrations/056_online-summary-print.sql in the Supabase SQL Editor.`);
 console.log("\n  All good.\n");

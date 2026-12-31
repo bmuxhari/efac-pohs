@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<!-- The desktop app's print key window (DesktopAppMain.js, showSetup): asked for once on the café computer, and from the
+     tray (Change the print key…) after that. The key is kept encrypted for this Windows user. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Cafe Social Crust: printing</title>
+  <style>
+    :root { --green: #3e5a44; --cream: #f7f0e2; --ink: #2b2b2b; --muted: #6b675f; --red: #b42318; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; background: var(--cream); color: var(--ink); }
+    main { padding: 28px 32px; }
+    header { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+    header img { width: 52px; height: 52px; border-radius: 12px; }
+    h1 { font-size: 20px; margin: 0; color: var(--green); }
+    header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+    ol { padding-left: 20px; margin: 0 0 16px; }
+    li { margin-bottom: 4px; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; }
+    input { width: 100%; padding: 10px 12px; font: 14px Consolas, monospace; border: 1px solid #cfc6b4; border-radius: 8px; background: #fff; }
+    input:focus { outline: 2px solid var(--green); outline-offset: 1px; }
+    .msg { min-height: 22px; margin: 8px 0 0; font-size: 13px; }
+    .msg.bad { color: var(--red); }
+    .msg.good { color: var(--green); font-weight: 600; }
+    .buttons { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+    button { padding: 10px 18px; font: 600 14px "Segoe UI", sans-serif; border-radius: 8px; border: 1px solid var(--green); cursor: pointer; }
+    .main { background: var(--green); color: #fff; }
+    .plain { background: transparent; color: var(--green); }
+    .danger { background: transparent; color: var(--red); border-color: var(--red); }
+    button:disabled { opacity: .6; cursor: default; }
+    .note { margin-top: 18px; padding: 12px 14px; background: #fff8e6; border: 1px solid #ecd9a6; border-radius: 8px; font-size: 13px; color: var(--muted); }
+    .status { font-size: 13px; color: var(--muted); margin: 0 0 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="icon.png" alt="" />
+      <div><h1>Print tickets on this computer</h1><p>KOT, BOT and bills print by themselves while the app is open.</p></div>
+    </header>
+    <p class="status" id="status"></p>
+    <ol>
+      <li>In the dashboard, as the owner: <b>Settings &gt; Kitchen printers &gt; Print key &gt; Make a print key</b>.</li>
+      <li>Copy the key (it starts with <b>kpk_</b>) and paste it below.</li>
+    </ol>
+    <form id="form">
+      <label for="key">Print key</label>
+      <input id="key" autocomplete="off" spellcheck="false" placeholder="kpk_…" />
+      <p class="msg" id="msg" role="status"></p>
+      <div class="buttons">
+        <button class="main" type="submit" id="save">Save and start printing</button>
+        <button class="plain" type="button" id="skip">Not on this computer</button>
+        <button class="danger" type="button" id="stop" hidden>Stop printing here</button>
+      </div>
+    </form>
+    <p class="note">Use the print key only on the café computer that is on the same network as the printers. Never send it by WhatsApp or email.
+      On other computers choose <b>Not on this computer</b>: the dashboard works the same, without printing.</p>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const say = (text, kind = "") => { $("msg").textContent = text; $("msg").className = `msg ${kind}`; };
+    const busy = (on) => ["save", "skip", "stop"].forEach((id) => { $(id).disabled = on; });
+    window.cafeDesktop.info().then((info) => {
+      if (!info) return;
+      $("status").textContent = `Now: ${info.state}.`;
+      if (info.hasKey) { $("stop").hidden = false; $("save").textContent = "Save the new key"; $("skip").hidden = true; }
+    });
+    $("key").focus();
+    $("form").onsubmit = async (e) => {
+      e.preventDefault();
+      busy(true); say("Saving…");
+      const answer = await window.cafeDesktop.saveKey($("key").value);
+      if (!answer?.ok) { busy(false); say(answer?.message || "It couldn't be saved.", "bad"); return; }
+      say(answer.restarting ? "Saved. The app restarts with the new key…" : "Saved. Printing has started.", "good");
+    };
+    $("skip").onclick = () => window.cafeDesktop.skipPrinting();
+    $("stop").onclick = async () => {
+      if (!confirm("Stop printing on this computer? Tickets will print only on another computer with the app or Kaapi KOT.")) return;
+      busy(true); say("Stopping… the app restarts.");
+      await window.cafeDesktop.stopPrinting();
+    };
+  </script>
+</body>
+</html>
