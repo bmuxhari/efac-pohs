@@ -1,5 +1,5 @@
-/* Tables, from Supabase: today's orders, when each table was last cleared (supabase/migrations/005_table-clearings.sql)
-   and how many tables the cafe has (cafe_settings). A table is in use from its first order of the day after it was last cleared. */
+/* Tables, from Supabase: today's orders and older ones not paid yet, when each table was last cleared (supabase/migrations/005_table-clearings.sql)
+   and how many tables the cafe has (cafe_settings). A table is in use from its first order after it was last cleared, past midnight too while it isn't paid. */
 import { AdminRequestError, adminRead, adminSave, explainSupabaseError, needAdminSupabase } from "../supabase/adminSupabaseRequests";
 import { startOfDay } from "../sample-data/sampleCafeHistory";
 import { readOrders, type LiveOrder } from "../live-orders/useLiveOrders";
@@ -9,7 +9,7 @@ import { DEFAULT_STICKER_NOTE } from "./tableStickerNote";
 import { TAKEAWAY } from "./tableLabel";
 
 export type TablesData = {
-  orders: LiveOrder[];                      // today's orders, oldest first
+  orders: LiveOrder[];                      // today's orders and older unpaid ones, oldest first
   tableCount: number;                       // the highest table number
   removedTables: number[];                  // numbers taken out (010_removed-tables.sql); the rest of 1 to tableCount are in use
   canRemoveAnyTable: boolean;               // false until 010_removed-tables.sql has been run: then only the last table can go
@@ -50,7 +50,8 @@ type ClearingRow ={ table_number: number; cleared_at: string };
 export async function readTables(): Promise<TablesData> {
   const todayStart = new Date(startOfDay(Date.now())).toISOString();
   const [orders, setup] = await Promise.all([
-    readOrders((query) => query.gte("placed_at", todayStart)),
+    // an unpaid order keeps its table in use past midnight, until it's paid or cancelled (readOrders leaves cancelled ones out)
+    readOrders((query) => query.or(`placed_at.gte.${todayStart},paid_at.is.null`)),
     readTableSetup(),
   ]);
   return { orders, ...setup };
