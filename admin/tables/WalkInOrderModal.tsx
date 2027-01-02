@@ -5,7 +5,7 @@
    Placing it prints the KOT and BOT by themselves, and it pays and prints like any other order (placeWalkInOrder.ts). */
 import { useEffect, useMemo, useState } from "react";
 import { Minus, Plus, Search } from "lucide-react";
-import { CATEGORIES, MENU, addOnsFor, chargesOn, findItem, isOutOfStock, isServedNow, mostYouCanOrder, priceNow } from "../../menu-data.js";
+import { CATEGORIES, DRINK_CATS, MENU, NOTE_MAX, NOTES_ON, addOnsFor, cleanNote, chargesOn, findItem, isOutOfStock, isServedNow, mostYouCanOrder, priceNow } from "../../menu-data.js";
 import { AdminModal, FormField, formInputClass } from "../components/AdminModal";
 import { AdminButton } from "../components/AdminButton";
 import { PillSelect } from "../components/PillSelect";
@@ -36,6 +36,7 @@ export function WalkInOrderModal({ tables, addTo, onClose, onPlaced }: {
   const [phone, setPhone] = useState("");
   const [peopleText, setPeopleText] = useState(addTo?.people ? String(addTo.people) : "");
   const [cart, setCart] = useState<Cart>({});
+  const [notes, setNotes] = useState<Record<string, string>>({}); // cooking instructions, by dish
   const [searchText, setSearchText] = useState("");
   const [section, setSection] = useState("all");
   const [hasDiscount, setHasDiscount] = useState(false);
@@ -84,6 +85,7 @@ export function WalkInOrderModal({ tables, addTo, onClose, onPlaced }: {
     : "";
 
   function change(item: MenuItem, by: number) {
+    if (by < 0 && (cart[item.id] ?? 0) <= 1) setNotes(({ [item.id]: _, ...others }) => others); // taken off the order, its note too
     setCart((before) => {
       const next = { ...before, [item.id]: Math.max(0, Math.min((before[item.id] ?? 0) + by, item.dish ? before[item.dish] ?? 0 : mostYouCanOrder(item))) };
       if (!item.dish) for (const id of Object.keys(next)) if (id.startsWith(item.id + "~")) next[id] = Math.min(next[id], next[item.id]); // no more add-ons than dishes
@@ -99,7 +101,7 @@ export function WalkInOrderModal({ tables, addTo, onClose, onPlaced }: {
       const placed = await placeWalkInOrder({
         takeaway: isTakeaway, table: isTakeaway ? null : tableNumber, addToTable: Boolean(addTo),
         name: name.trim(), phone: phoneDigits, people: isTakeaway ? (peopleIsValid ? people : null) : people,
-        items: lines.map((line) => ({ id: line.id, qty: line.qty })), discountPercent: percent, key,
+        items: lines.map((line) => ({ id: line.id, qty: line.qty, ...(NOTES_ON && !line.item!.dish && notes[line.id]?.trim() ? { note: notes[line.id].trim() } : {}) })), discountPercent: percent, key,
       });
       await onPlaced(placed, placed.table === 0 ? "Takeaway" : tableLabel(placed.table));
     } catch (error) {
@@ -197,6 +199,15 @@ export function WalkInOrderModal({ tables, addTo, onClose, onPlaced }: {
                         <span className={styles["walk-in-dish-name"]}>{item.name}<small>{soldOut ? "Out of stock" : rupees(priceOf(item))}</small></span>
                         {soldOut ? null : stepper(item, item.name)}
                       </div>
+                      {NOTES_ON && Boolean(cart[item.id]) && (
+                        <div className={styles["walk-in-note-field"]}>
+                          <input
+                            className={formInputClass} type="text" autoComplete="off" maxLength={NOTE_MAX} aria-label={`Cooking instructions for ${item.name}`}
+                            placeholder={DRINK_CATS.includes(item.cat) ? "Instructions: no ice, less sugar" : "Instructions: less spicy, no onion"}
+                            value={notes[item.id] ?? ""} onChange={(event) => { const note = cleanNote(event.target.value); setNotes((before) => ({ ...before, [item.id]: note })); }}
+                          />
+                        </div>
+                      )}
                       {addOns.length > 0 && (
                         <ul className={styles["walk-in-add-ons"]} aria-label={`Add-ons for ${item.name}`}>
                           {addOns.map((addOn) => (
@@ -221,7 +232,7 @@ export function WalkInOrderModal({ tables, addTo, onClose, onPlaced }: {
             <ul className={styles["walk-in-lines"]}>
               {lines.map((line) => (
                 <li key={line.id} className={line.item!.dish ? styles["walk-in-line-add-on"] : ""}>
-                  <span>{line.qty} × {line.item!.dish ? `+ ${line.item!.label}` : line.item!.name}</span>
+                  <span>{line.qty} × {line.item!.dish ? `+ ${line.item!.label}` : line.item!.name}{!line.item!.dish && notes[line.id]?.trim() && <small className={styles["walk-in-line-note"]}>{notes[line.id].trim()}</small>}</span>
                   <span>{rupees(priceOf(line.item!) * line.qty)}</span>
                 </li>
               ))}

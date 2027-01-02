@@ -74,7 +74,7 @@ export const idFromName = (name: string) => name.toLowerCase().replace(/[^a-z0-9
 export const sitePhotoPath = (item: AdminMenuItem) => item.photo || `menu/${item.id}.jpg`;
 /* The address to show it from: a photo uploaded in the admin is already a full https link (Supabase Storage,
    016_menu-photos-storage.sql); the others are files under public/images */
-export const isUploadedPhoto = (photo: string | null) => Boolean(photo && /^https:\/\//.test(photo));
+export const isUploadedPhoto = (photo: string | null) => Boolean(photo && /^https?:\/\//.test(photo));
 export const menuPhotoSrc = (item: AdminMenuItem) => (isUploadedPhoto(item.photo) ? item.photo! : photoSrc(sitePhotoPath(item)));
 
 /* ---------- uploaded photos (Supabase Storage bucket "menu-photos") ---------- */

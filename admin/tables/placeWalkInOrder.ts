@@ -18,7 +18,7 @@ export async function loadWalkInMenu(): Promise<void> {
 export type WalkInOrder = {
   takeaway: boolean; table: number | null; addToTable: boolean;
   name: string; phone: string; people: number | null;
-  items: { id: string; qty: number }[];
+  items: { id: string; qty: number; note?: string }[]; // note: cooking instructions, for the KOT and BOT
   discountPercent: number;
   key: string; // the same tap sent twice places one order
 };

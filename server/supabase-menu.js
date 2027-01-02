@@ -34,7 +34,7 @@ async function readRewards(supabase) {
 }
 
 export async function readMenuFromSupabase(supabase) {
-  const [categoryRows, itemRows, addOnRows, itemAddOnRows, settings, offerRows, prizeRows, rewards] = await Promise.all([
+  const [categoryRows, itemRows, addOnRows, itemAddOnRows, settings, offerRows, prizeRows, rewards, notesOn] = await Promise.all([
     supabase.from("menu_categories").select("id, name, cover_item_id, sort_order").order("sort_order").order("id").then((r) => answer(r, "menu_categories")),
     supabase.from("menu_items").select("id, category_id, name, note, price, photo_path, is_available, has_add_ons, track_stock, stock_left, stock_per_order, low_stock_at, popular_rank, sort_order").order("sort_order").order("id").then((r) => answer(r, "menu_items")),
     supabase.from("menu_add_on_rules").select("category_id, add_on_item_id, sort_order").order("sort_order").then((r) => answer(r, "menu_add_on_rules")),
@@ -44,6 +44,7 @@ export async function readMenuFromSupabase(supabase) {
     supabase.from("order_offers").select("min_subtotal, percent_off").eq("is_active", true).order("min_subtotal").then((r) => answer(r, "order_offers")),
     supabase.from("wheel_prizes").select("name, photo_item_id, is_active").order("sort_order").order("name").then((r) => answer(r, "wheel_prizes")),
     readRewards(supabase),
+    supabase.from("order_items").select("note").limit(1).then(({ error }) => !error), // 057_cooking-instructions.sql has been run
   ]);
   if (!settings) throw new Error("cafe_settings is empty. Run npm run supabase:seed-menu.");
 
@@ -86,6 +87,7 @@ export async function readMenuFromSupabase(supabase) {
       rewardTiers: [[settings.reward_low_min, settings.reward_low_percent], [settings.reward_high_min, settings.reward_high_percent]],
       spinMinOrder: settings.spin_min_order, wheelIsOn: settings.wheel_is_on,
       chargesOn: "gst_number" in settings, // GST and the service charge: from when 033_gst-and-daily-bills.sql is run
+      notesOn, // the cooking instructions box for each item
       webOrdering: settings.web_ordering !== false, // off: orders only from a table's QR (027_qr-ordering.sql)
       orderingArea: settings.ordering_area_on === true, // on: orders only from near the café, so the page asks for the location (034_ordering-area.sql)
     },

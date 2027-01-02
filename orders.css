@@ -406,6 +406,7 @@
 .ticket header b { font-size: 1.3rem; color: var(--ink); }
 .ticket header span { font-size: .82rem; font-weight: 700; padding: .25rem .7rem; border-radius: 99px; background: var(--sage-3); color: var(--green); }
 .ticket--placed header span, .ticket--review header span { background: #fbe0c9; color: #8a3d0f; }
+.ticket li em { display: block; font-style: normal; font-weight: 700; color: #8a3d0f; }
 .ticket ul { margin: .9rem 0 1.1rem; font-size: 1.05rem; color: var(--ink); flex: 1; }
 /* the kitchen ticket (KOT) printer */
 .kot { display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin: .6rem 0 0; font-size: .85rem; font-weight: 600; color: var(--green); }
@@ -493,6 +494,13 @@
 .dish__buy { display: grid; justify-items: end; gap: .45rem; }
 .dish__buy > b { font-size: 1.05rem; color: var(--ink); font-variant-numeric: tabular-nums; }
 .dish .extras { margin-left: calc(96px + 1.1rem); }
+/* cooking instructions for a dish in the cart */
+.note { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; gap: .3rem .6rem; margin-left: calc(96px + 1.1rem); font-size: .82rem; color: var(--muted); }
+.note span { color: var(--ink); font-weight: 600; }
+.note span small { font-weight: 400; color: var(--muted); }
+.note > small { grid-area: 1 / 2; font-variant-numeric: tabular-nums; }
+.note input { grid-column: 1 / -1; width: 100%; min-height: 44px; padding: .5rem .8rem; border: 1.5px solid #d9d1bf; border-radius: 12px; background: #fffdf8; color: var(--ink); font: inherit; font-size: 16px; } /* 16px: a smaller one makes iPhones zoom in */
+.note input:focus-visible { outline: 3px solid var(--green); outline-offset: 1px; }
 .cart__more h2 { margin-bottom: .8rem; }
 .cart__more .picks { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .chit { position: sticky; top: 88px; filter: drop-shadow(0 24px 30px rgba(40, 30, 15, .16)); }
@@ -527,7 +535,7 @@
   .dish { grid-template-columns: 72px minmax(0, 1fr); padding: .6rem; gap: .5rem .8rem; }
   .dish img { width: 72px; height: 72px; grid-row: span 2; }
   .dish__buy { grid-column: 2; grid-template-columns: auto auto; justify-content: space-between; align-items: center; }
-  .dish .extras { margin-left: 0; }
+  .dish .extras, .note { margin-left: 0; }
 }
 
 /* profile: your card and buttons on the left; loyalty points and recent orders on the right */

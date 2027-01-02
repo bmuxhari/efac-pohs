@@ -25,7 +25,7 @@ async function load() {
       <div class="tickets">${orders.map((o) => `<article class="ticket ticket--placed"><header><b>Table ${o.table}</b><span>KOT #${o.kotNumber}</span></header>
         <small>${esc(o.name)}, ${new Date(o.placedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</small>
         ${kotLine(o)}
-        <ul>${o.items.map((i) => `<li><b>${i.qty}</b> ${esc(i.name)}</li>`).join("")}</ul>
+        <ul>${o.items.map((i) => `<li><b>${i.qty}</b> ${esc(i.name)}${i.note ? `<em>${esc(i.note)}</em>` : ""}</li>`).join("")}</ul>
         ${o.prize ? `<p class="treat">Free from the wheel: <b>${esc(o.prize)}</b></p>` : o.spin ? `<p class="treat">Wheel treat: the customer hasn't spun yet</p>` : ""}
         ${o.freeDessert ? `<p class="treat">Free with stars: <b>${esc(o.freeDessert.name)}</b></p>` : ""}
         ${o.freeDrink ? `<p class="treat">Free with stars: <b>${esc(o.freeDrink.name)}</b></p>` : ""}

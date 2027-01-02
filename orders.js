@@ -4,7 +4,7 @@ import { paintCart, paintProfile, buyButton, smooth } from "./header.js";
 import { openTodaysSpecial, TODAYS_SPECIAL } from "./todays-special.js";
 import { openNotice } from "./site-notice.js";
 import { AWAY, checkArea, checkAreaQuietly, isAreaProblem } from "./ordering-area.js";
-import { photoSrc, sectionPhoto, SECTION_PHOTO_MISSING, MENU, menuNow, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, MOST_PEOPLE, GOOGLE_REVIEW_URL, OFFERS, FIRST_ORDER, BIG_ORDER, isChoiceOffer, bigOffer, rewardRule, starRewards, firstOffer, rewardFor, rangeText, rewardCard, lastDay, rewardEnds, prizeChoices, prizeSlots, ORDER_NEWS, priceOrder, getCart, saveCart, claimCart, emptyCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, WEEKEND_OFFERS, offersOn, WEB_ORDERING, tablePass, saveTablePass, canOrderHere, isAway, setAway, ORDERING_AREA_ON, CHARGES, CHARGES_ON, CAFE } from "./menu-data.js";
+import { NOTES_ON, NOTE_MAX, cleanNote, getNotes, saveNote, DRINK_CATS, photoSrc, sectionPhoto, SECTION_PHOTO_MISSING, MENU, menuNow, CATEGORIES, addOnsFor, findItem, TABLE_NUMBERS, isTable, MOST_PEOPLE, GOOGLE_REVIEW_URL, OFFERS, FIRST_ORDER, BIG_ORDER, isChoiceOffer, bigOffer, rewardRule, starRewards, firstOffer, rewardFor, rangeText, rewardCard, lastDay, rewardEnds, prizeChoices, prizeSlots, ORDER_NEWS, priceOrder, getCart, saveCart, claimCart, emptyCart, applyMenu, isOutOfStock, mostYouCanOrder, stockNote, SPECIALS, SPECIALS_DAYS, SPECIALS_HOURS, specialsOn, specialItems, priceNow, WEEKEND_OFFERS, offersOn, WEB_ORDERING, tablePass, saveTablePass, canOrderHere, isAway, setAway, ORDERING_AREA_ON, CHARGES, CHARGES_ON, CAFE } from "./menu-data.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -188,6 +188,9 @@ function spendMeter(t) {
 const stepper = (m) => buyButton(m, state.cart[m.id]);
 /* the add-ons for a dish, once it is in the cart */
 const extras = (m) => state.cart[m.id] ? addOnsFor(m).map((a) => `<div class="extra"><span>${a.label} <b>+${rs(a.price)}</b></span><div data-step="${a.id}">${stepper(a)}</div></div>`).join("") : "";
+/* cooking instructions for one dish in the cart: they print on the KOT or BOT, not on the bill */
+const noteBox = (m, note = "") => !NOTES_ON ? "" : `<label class="note"><span>Cooking instructions <small>optional</small></span>
+  <input type="text" data-note="${m.id}" value="${esc(note)}" maxlength="${NOTE_MAX}" autocomplete="off" enterkeyhint="done" placeholder="${DRINK_CATS.includes(m.cat) ? "No ice, less sugar" : "Less spicy, no onion"}" /><small data-note-count>${note.length}/${NOTE_MAX}</small></label>`;
 const itemRows = (items, free) => items.map((i) => `<div class="bill__row"><span>${i.qty} × ${esc(i.name)}</span><span>${rs(i.price * i.qty)}</span></div>`).join("")
   + (free ? `<div class="bill__row bill__row--free"><span>1 × ${esc(free.name.replace(/ \(FREE\)$/, ""))}</span><span>FREE</span></div>` : ""); // the reward's free item
 /* the customer sees only the total: the service charge, CGST and SGST are in it, not listed (the amounts are the same;
@@ -398,7 +401,7 @@ const views = {
           <button class="btn btn--dark" data-act="browse">Browse the menu</button></div>
         <div class="void__art"><img src="images/latte-top.jpg" alt="" /><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0 H55 C 20 25, 30 60, 8 78 S 0 95, 0 100 Z"/></svg></div>
       </section></div>`;
-    const tray = t.items.filter((i) => !i.dish), more = PAIRS.map(findItem).filter((m) => m && !state.cart[m.id] && !isOutOfStock(m)).slice(0, 4);
+    const notes = getNotes(), tray = t.items.filter((i) => !i.dish), more = PAIRS.map(findItem).filter((m) => m && !state.cart[m.id] && !isOutOfStock(m)).slice(0, 4);
     return `<div class="cart">
       <div class="cart__main">
         <header class="cart__head"><div><h1>Your tray</h1><p>${t.count} ${t.count === 1 ? "item" : "items"}, made fresh when you order</p></div>
@@ -407,7 +410,7 @@ const views = {
           <img src="${photoSrc(i.img)}" alt="" />
           <div class="dish__txt"><h3>${esc(i.name)}</h3><span>${rs(i.price)} each</span></div>
           <div class="dish__buy"><div data-step="${i.id}">${stepper(i)}</div><b>${rs(i.price * i.qty)}</b></div>
-          <div class="extras">${extras(i)}</div></article>`).join("")}
+          <div class="extras">${extras(i)}</div>${noteBox(i, notes[i.id])}</article>`).join("")}
           ${t.freeLine ? `<article class="dish dish--free" style="--n:${tray.length}"><img src="${photoSrc(t.freeLine.img)}" alt="" /><div class="dish__txt"><h3>${esc(t.reward.item.name)}</h3><span>${esc(t.reward.rule === FIRST_ORDER ? "First order" : t.reward.name)}</span></div><div class="dish__buy"><b class="dish__free">FREE</b></div></article>` : ""}</div>
         ${more.length ? `<section class="cart__more"><h2>Goes well with your order</h2><div class="picks">${more.map((m) => `<article class="pick"><img src="${photoSrc(m.img)}" alt="" loading="lazy" decoding="async" /><div><h3>${esc(m.name)}</h3><b>${priceTag(m)}</b></div><button class="pick__add" data-id="${m.id}" data-qty="1" aria-label="Add ${esc(m.name)}"></button></article>`).join("")}</div></section>` : ""}
       </div>
@@ -912,7 +915,8 @@ async function place() {
   if (ORDERING_AREA_ON && Date.now() > areaUntil - 5_000 && !(await checkPlace())) return; // not checked in the last hour: the cart stays as it is
   let done;
   const pass = tablePass(), tableKey = pass?.table === state.table ? pass.key : undefined; // the code from the table's QR
-  const send = () => call("orders", { table: state.table, tableKey, people: state.people, items: lines().map(({ id, qty }) => ({ id, qty })), key: orderKey, reward: state.choice });
+  const notes = NOTES_ON ? getNotes() : {};
+  const send = () => call("orders", { table: state.table, tableKey, people: state.people, items: lines().map(({ id, qty, dish }) => ({ id, qty, ...(!dish && notes[id] && { note: notes[id].trim() }) })), key: orderKey, reward: state.choice });
   try {
     try { done = await send(); } catch (e) {
       if (!isAreaProblem(e)) throw e;
@@ -1169,6 +1173,17 @@ document.addEventListener("click", (e) => {
   const open = e.target.closest("#burger") ? !nav.classList.contains("open") : nav.classList.contains("open") && Boolean(e.target.closest("#nav"));
   nav.classList.toggle("open", open);
   burger.setAttribute("aria-expanded", open);
+});
+document.addEventListener("input", (e) => {
+  const box = e.target.closest?.("[data-note]");
+  if (!box || e.isComposing) return;
+  const note = cleanNote(box.value), at = box.selectionStart - (box.value.length - note.length);
+  if (note !== box.value) { // something that isn't a letter, or a link: taken out as it is typed or pasted
+    box.value = note;
+    box.setSelectionRange(Math.max(at, 0), Math.max(at, 0));
+  }
+  box.parentElement.querySelector("[data-note-count]").textContent = `${note.length}/${NOTE_MAX}`;
+  saveNote(box.dataset.note, note); orderKey = "";
 });
 addEventListener("popstate", (e) => { readTable(); go(e.state?.view || fromHash() || (state.table ? "menu" : "tables"), false); });
 addEventListener("pageshow", (e) => { if (e.persisted) { savedForm(); state.cart = getCart(); if (state.view) render(); } });

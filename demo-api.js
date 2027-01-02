@@ -17,7 +17,7 @@ export function demoApi(path, body, headers) {
   const loyalty = () => ({ cards: u.cards || {}, firstOrder: !db.orders.some((o) => o.email === u.email && o.placedAt && o.status !== "cancelled") });
   const me = () => ({ id: u.id, name: u.name, phone: u.phone || null, email: u.email, loyalty: loyalty() });
   const readItems = () => {
-    const items = (body.items || []).map(({ id, qty }) => ({ ...findItem(id), qty })).filter((m) => m.id).map((m) => ({ id: m.id, name: m.name, price: priceNow(m), qty: m.qty }));
+    const items = (body.items || []).map(({ id, qty, note }) => ({ ...findItem(id), qty, note })).filter((m) => m.id).map((m) => ({ id: m.id, name: m.name, price: priceNow(m), qty: m.qty, ...(m.note && { note: m.note }) }));
     return items.length ? items : fail(400, "Your order is empty.");
   };
   const readDetails = () => {

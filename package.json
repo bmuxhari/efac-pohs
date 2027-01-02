@@ -5,6 +5,8 @@
   "description": "Kaapi animated cafe website",
   "scripts": {
     "dev": "node server/dev.js",
+    "local:sql": "node server/local-db/cli.js sql",
+    "local:reset": "node server/local-db/cli.js reset",
     "build": "vite build",
     "preview": "vite preview --open",
     "start": "node server/index.js",
@@ -20,7 +22,9 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.2.0",
+    "embedded-postgres": "^17.12.0-beta.19",
     "esbuild": "^0.25.12",
+    "pg": "^8.23.1",
     "postject": "^1.0.0-alpha.6",
     "typescript": "^7.0.2",
     "vite": "^6.0.0"

@@ -9,7 +9,7 @@
    Pages show the smaller .webp copy that sits beside each menu .jpg (the .jpg stays for order notifications);
    a photo with no .webp copy yet falls back to its .jpg on its own (below). */
 export const PHOTO_VERSION = 3;
-export const photoSrc = (img) => (/^https:\/\//.test(img) ? img : `images/${img.replace(/^(menu\/.+)\.jpg$/, "$1.webp")}?v=${PHOTO_VERSION}`);
+export const photoSrc = (img) => (/^https?:\/\//.test(img) ? img : `images/${img.replace(/^(menu\/.+)\.jpg$/, "$1.webp")}?v=${PHOTO_VERSION}`);
 if (typeof document !== "undefined") {
   // a menu photo added as .jpg only: load the .jpg instead of showing a broken picture
   document.addEventListener("error", (e) => {
@@ -536,6 +536,7 @@ export function applyMenu(menu) {
   ORDERING_AREA_ON = menu.rules.orderingArea === true;
   if (!ORDERING_AREA_ON) setAway(false);
   CHARGES_ON = menu.rules.chargesOn !== false;
+  NOTES_ON = menu.rules.notesOn !== false;
   try { localStorage.setItem("kaapi-web-ordering", WEB_ORDERING ? "on" : "off"); } catch {}
   OFFERS = menu.offers || [];
   PRIZES = menu.prizes || [];
@@ -546,6 +547,20 @@ export function applyMenu(menu) {
 }
 
 /* Basket, shared between the home page and the menu page */
+/* Cooking instructions, one for each dish or drink in the cart ("No ice", "Less spicy"): they print on the KOT and BOT, never
+   on the bill (057_cooking-instructions.sql). Letters only, as the printers can't print much else, and never a link: cleanNote
+   takes out everything else, and the server and the database check it again. NOTES_ON: false until 057 has been run. */
+export const NOTE_MAX = 50;
+export let NOTES_ON = true;
+const LINKS = /\S*(?::\/\/|www\.)\S*|\S+\.(?:com|in|net|org|co|io|me|ly|app|xyz|info|shop|link|site|online)\b\S*|\b(?:https?|www)\b/gi;
+export const cleanNote = (text) => String(text ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[‘’]/g, "'").replace(LINKS, " ")
+  .replace(/[^A-Za-z ,'&-]/g, " ").replace(/ {2,}/g, " ").trimStart().slice(0, NOTE_MAX);
+export const getNotes = () => { try { return JSON.parse(localStorage.getItem("kaapi-notes")) || {}; } catch { return {}; } };
+export function saveNote(id, text) {
+  const notes = getNotes();
+  if (text.trim()) notes[id] = text; else delete notes[id];
+  try { localStorage.setItem("kaapi-notes", JSON.stringify(notes)); } catch {}
+}
 export const getCart = () => {
   try {
     const saved = JSON.parse(localStorage.getItem("kaapi-cart")) || {};
@@ -556,7 +571,12 @@ export const getCart = () => {
       .filter(([, q]) => q > 0));
   } catch { return {}; }
 };
-export const saveCart = (cart) => { try { localStorage.setItem("kaapi-cart", JSON.stringify(cart)); } catch {} };
+export const saveCart = (cart) => {
+  try {
+    localStorage.setItem("kaapi-cart", JSON.stringify(cart));
+    localStorage.setItem("kaapi-notes", JSON.stringify(Object.fromEntries(Object.entries(getNotes()).filter(([id]) => cart[id])))); // a removed dish takes its note with it
+  } catch {}
+};
 /* Whose cart it is, for a phone or computer more than one customer uses (the last 4 digits of their number).
    Items added before logging in belong to nobody yet, so whoever logs in keeps them.
    claimCart: this customer is logged in; another customer's cart is emptied. emptyCart: they logged out. */

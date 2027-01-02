@@ -30,7 +30,7 @@ import { kitchenOnlineSummaryTicket } from "./KitchenOnlineSummaryTicket.js";
 const LOOK_EVERY = 4000;           // how often to check for tickets still to print
 const SEND_TIMEOUT = 8000;         // a printer that hasn't answered by then is off or unreachable
 const KEEP_TRYING = 12 * 3600_000; // a ticket still unprinted 12 hours after it was asked for is left
-const KOT_COLUMNS = "*, order_items(id, menu_item_id, item_name, quantity)";
+const KOT_COLUMNS = "*, order_items(*)"; // every column: "note" is there once 057_cooking-instructions.sql has been run;
 const BILL_FRESH = 30 * 60_000;    // a bill asked for longer ago than this, and still not printed, is left
 const BILL_CLAIM = 60_000;         // a bill claimed this long ago and not printed (the computer stopped) is taken again
 
@@ -50,7 +50,7 @@ export function sendToKotPrinter(host, port, bytes) {
 // (037_continuous-bill-numbers.sql; until it is run, both are the number of the day)
 const kotOrder = (o) => ({
   billNumber: o.running_bill_number ?? o.bill_number ?? o.order_number, kotNumber: o.bill_number ?? o.order_number, table: o.table_number, name: o.customer_name, placedAt: Date.parse(o.placed_at),
-  items: [...o.order_items].sort((a, b) => a.id - b.id).map((i) => ({ id: i.menu_item_id, name: i.item_name, qty: i.quantity })),
+  items: [...o.order_items].sort((a, b) => a.id - b.id).map((i) => ({ id: i.menu_item_id, name: i.item_name, qty: i.quantity, note: i.note })),
   freeDrink: o.free_drink_name ? { name: o.free_drink_name } : null, freeDessert: o.free_dessert_name ? { name: o.free_dessert_name } : null, prize: o.prize,
 });
 

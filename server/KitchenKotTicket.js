@@ -1,6 +1,7 @@
 /* The kitchen ticket (KOT) for one order, as ESC/POS printer commands.
    ESC/POS is the language of thermal receipt printers, Essae's included.
-   No prices: the kitchen only needs what to make and where it goes. Add-ons print in brackets beside their dish. */
+   No prices: the kitchen only needs what to make and where it goes. Add-ons print in brackets beside their dish,
+   and the guest's cooking instructions ("(No ice)") in small letters on their own line under it. The bill never shows those. */
 
 const ESC = 0x1b, GS = 0x1d;
 const INIT = [ESC, 0x40];                       // reset the printer
@@ -29,7 +30,7 @@ export function wrap(text, width, indent = 0) {
 /* The letters on one line. 80 mm paper takes 42 on the café's printer (a longer line runs on to the next one); 58 mm takes 32. */
 export const kotLineWidth = (paperWidth) => (paperWidth === 58 ? 32 : 42);
 
-/* order: { billNumber, kotNumber, table, name, placedAt (ms), items: [{ id, name, qty }], freeDrink: { name } | null, freeDessert: { name } | null, prize }
+/* order: { billNumber, kotNumber, table, name, placedAt (ms), items: [{ id, name, qty, note }], freeDrink: { name } | null, freeDessert: { name } | null, prize }
    prints: "drinks" makes it a beverage ticket (BOT), anything else a kitchen ticket (KOT). width: letters on one line (kotLineWidth). Double-height text keeps the same width. */
 export function kitchenKotTicket(order, { width = kotLineWidth(80), reprint = false, prints = "all" } = {}) {
   const title = prints === "drinks" ? "BOT" : "KOT";
@@ -77,6 +78,11 @@ export function kitchenKotTicket(order, { width = kotLineWidth(80), reprint = fa
       return a.qty === d.qty ? extra : `${a.qty} x ${extra}`; // not on every one of them: say on how many
     });
     line(d.name + (extras.length ? ` (${extras.join(", ")})` : ""), d.qty);
+    if (d.note) { // the guest's cooking instructions, in the same plain letters as the date and bill number
+      add(NORMAL, BOLD_OFF);
+      wrap(`(${d.note})`, width, 1).forEach(text);
+      add(TALL, BOLD_ON);
+    }
   }
   for (const a of addOns.filter((x) => !used.has(x))) line(a.name, a.qty);
   add(NORMAL, BOLD_OFF);

@@ -52,7 +52,7 @@ export function LiveOrderDetailsModal({ order, isNew, isLocked, canCancel, onCan
             <ul className={styles["details-station-items"]}>
               {items.map((item, at) => (
                 <li key={`${item.id}-${at}`}>
-                  <span><b>{item.qty} ×</b> {item.id.includes("~") ? `+ ${item.name.replace(/ for .*/, "")}` : item.name}</span>
+                  <span><b>{item.qty} ×</b> {item.id.includes("~") ? `+ ${item.name.replace(/ for .*/, "")}` : item.name}{item.note && <small className={styles["details-item-note"]}>{item.note}</small>}</span>
                   <span>{item.price === 0 && / \(FREE\)$/.test(item.name) ? "FREE" : rupees(item.price * item.qty)}</span>
                 </li>
               ))}

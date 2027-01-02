@@ -6,6 +6,8 @@ const PRIVATE = /\/(data|server|\.git)\/|kaapi-db|\/\.env/i;
 const kaapiApi = {
   name: "kaapi-api",
   configureServer(server) {
+    // started with "npx vite" it would use the live database in .env; npm run dev uses the local one (server/local-db)
+    if (process.env.KAAPI_LOCAL !== "on") throw new Error("Start the test site with: npm run dev");
     // the dev server is open to phones on the same Wi-Fi, so never serve customer data or keys
     server.middlewares.use((req, res, next) => {
       let url = req.url;

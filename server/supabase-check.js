@@ -165,4 +165,8 @@ else fail(`Online orders isn't set up yet (${onlineError.message}). Run supabase
 const { error: onlineSummaryError } = await supabase.from("online_summary_prints").select("id").limit(1);
 if (!onlineSummaryError) console.log("  ✓ Online orders summary on the BOT printer (Online orders > Print summary): ready");
 else fail(`Printing the online orders summary isn't set up yet (${onlineSummaryError.message}). Run supabase/migrations/056_online-summary-print.sql in the Supabase SQL Editor.`);
+// Cooking instructions on the KOT and BOT (057_cooking-instructions.sql)
+const { error: noteError057 } = await supabase.from("order_items").select("note").limit(1);
+if (!noteError057) console.log("  ✓ Cooking instructions on the KOT and BOT: ready");
+else fail(`Cooking instructions aren't set up yet (${noteError057.message}). Run supabase/migrations/057_cooking-instructions.sql in the Supabase SQL Editor.`);
 console.log("\n  All good.\n");

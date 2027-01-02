@@ -5,7 +5,7 @@ import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { keysFrom, makeKeys, publicKeyOf, pushHostOk, sendPush } from "./push.js";
-import { MENU, findItem, isServedNow, SPECIALS_DAYS, SPECIALS_HOURS, ORDER_NEWS, isTable, MOST_PEOPLE, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, WEB_ORDERING, priceNow, priceOrder, CHARGES_ON, chargesOn, applyMenu, REWARDS, FIRST_ORDER, BIG_ORDER, isChoiceOffer, bigOffer, rewardRule, rewardCard, prizeSlots, prizeChoices, firstOffer, landOn } from "../menu-data.js";
+import { MENU, findItem, isServedNow, SPECIALS_DAYS, SPECIALS_HOURS, ORDER_NEWS, isTable, MOST_PEOPLE, STARS_NEEDED, STAR_MIN_ORDER, DRINK_MIN_ORDER, WEB_ORDERING, priceNow, priceOrder, CHARGES_ON, chargesOn, NOTES_ON, cleanNote, applyMenu, REWARDS, FIRST_ORDER, BIG_ORDER, isChoiceOffer, bigOffer, rewardRule, rewardCard, prizeSlots, prizeChoices, firstOffer, landOn } from "../menu-data.js";
 import { getSupabase, hasSupabase } from "./supabase-client.js";
 import { readMenuFromSupabase } from "./supabase-menu.js";
 import { createKitchenKotPrinter } from "./KitchenKotPrinter.js";
@@ -30,7 +30,7 @@ class Fail extends Error { constructor(status, msg, code) { super(msg); this.sta
 /* ---------- Supabase rows → the same answers the pages have always had ---------- */
 // every column, so the site keeps working before a migration that adds some has been run (033_gst-and-daily-bills.sql, 053_google-login.sql)
 const CUSTOMER_COLUMNS = "*";
-const ORDER_COLUMNS = "*, order_items(id, menu_item_id, item_name, unit_price, quantity)";
+const ORDER_COLUMNS = "*, order_items(*)";
 
 // stars only count for this month; the next order resets them in the database (place_customer_order).
 // stars = dessert stars, rewards = free desserts waiting; drinkStars = beverage stars, drinks = free beverages waiting (034_two-star-cards-again.sql)
@@ -44,7 +44,7 @@ const time = (t) => (t ? Date.parse(t) : undefined);
 const publicOrder = (o) => ({
   // number: the bill number, which never starts again; kotNumber: from 1 each day (037_continuous-bill-numbers.sql)
   id: o.id, number: o.running_bill_number ?? o.bill_number ?? o.order_number, kotNumber: o.bill_number ?? o.order_number, table: o.table_number, people: o.people_count ?? null,
-  items: [...o.order_items].sort((a, b) => a.id - b.id).map((i) => ({ id: i.menu_item_id, name: i.item_name, price: i.unit_price, qty: i.quantity })),
+  items: [...o.order_items].sort((a, b) => a.id - b.id).map((i) => ({ id: i.menu_item_id, name: i.item_name, price: i.unit_price, qty: i.quantity, ...(i.note && { note: i.note }) })),
   subtotal: o.subtotal,
   freeDrink: o.free_drink_id ? { id: o.free_drink_id, name: o.free_drink_name, price: o.drink_off } : null, drinkOff: o.drink_off,
   freeDessert: o.free_dessert_id ? { id: o.free_dessert_id, name: o.free_dessert_name, price: o.dessert_off } : null, dessertOff: o.dessert_off || 0,
@@ -137,7 +137,7 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
   else if (!env.VERCEL) { vapid = makeKeys(); mkdirSync(dirname(keyFile), { recursive: true }); writeFileSync(keyFile, JSON.stringify(vapid)); }
   else console.warn("[kaapi] VAPID_PRIVATE_KEY is missing, so order alerts are off. Run npm run push-key and add it to Vercel.");
   const pushFrom = env.VAPID_SUBJECT || "mailto:admin@localhost"; // set VAPID_SUBJECT in .env to the café's real email or site
-  const photoOf = (o) => { const m = o.items.map((i) => MENU.find((d) => d.id === i.id)).find(Boolean); return m ? (/^https:\/\//.test(m.img) ? m.img : "/images/" + m.img) : undefined; }; // uploaded photos are full links
+  const photoOf = (o) => { const m = o.items.map((i) => MENU.find((d) => d.id === i.id)).find(Boolean); return m ? (/^https?:\/\//.test(m.img) ? m.img : "/images/" + m.img) : undefined; }; // uploaded photos are full links
   async function pushOrder(row) {
     if (!vapid || !row.customer_id || !ORDER_NEWS[row.status] || row.status === "placed") return;
     const subs = must(await db().from("customer_push").select("endpoint, p256dh, auth").eq("customer_id", row.customer_id), "read alerts");
@@ -290,7 +290,9 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
       const m = findItem(i?.id), qty = Number(i?.qty);
       const dishes = m?.dish ? Number(body.items.find((x) => x?.id === m.dish)?.qty) || 0 : 20; // no more add-ons than dishes
       if (!m || !Number.isInteger(qty) || qty < 1 || qty > 20 || qty > dishes) throw new Fail(400, "Something in your order has changed. Please check it again.");
-      return { id: m.id, name: m.name, price: priceNow(m), qty }; // priceNow: today's special may have money off
+      const note = NOTES_ON && !m.dish ? String(i.note ?? "").trim() : ""; // cooking instructions, on the dish and not its add-ons
+      if (note !== cleanNote(note).trim()) throw new Fail(400, `Cooking instructions for ${m.name}: letters only, up to 50, and no links.`);
+      return { id: m.id, name: m.name, price: priceNow(m), qty, ...(note && { note }) }; // priceNow: today's special may have money off
     });
   }
   /* the customer's choices in the cart for a reward: the free item picked, and money off or a spin on the first order */
