@@ -120,6 +120,12 @@ export function readTodayLiveOrders(): Promise<LiveOrder[]> {
   return readOrders((query) => query.gte("placed_at", todayStart), LIVE_COLUMNS);
 }
 
+/* Orders from before today that aren't paid yet: they still hold their table (useLiveToday.ts) */
+export function readOlderUnpaidOrders(): Promise<LiveOrder[]> {
+  const todayStart = new Date(startOfDay(Date.now())).toISOString();
+  return readOrders((query) => query.lt("placed_at", todayStart).is("paid_at", null));
+}
+
 /* Orders placed between two moments ("to" not included), for dates other than today.
    key says which dates the page asked for, so an answer for older dates is never shown for new ones. */
 export type OrderRange = { key: string; from: number; to: number };

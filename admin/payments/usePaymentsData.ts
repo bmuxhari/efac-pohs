@@ -66,13 +66,21 @@ export function readPayments(range: PaymentRange = lastDaysRange(PAYMENT_DAYS)):
   return readBills((query) => query.gte("placed_at", new Date(range.from).toISOString()).lt("placed_at", new Date(range.to).toISOString()));
 }
 
-/* For the page: the bills in the range, and any bill from before it that still hasn't been paid (so none is missed) */
+/* For the page: the bills in the range, and any bill from before it that still hasn't been paid (so none is missed).
+   A bill that began before the range and had more added in it (past midnight, 059_bill-past-midnight.sql) is one bill:
+   its older unpaid orders go with the ones in the range. */
 export async function readPaymentsPage(range: PaymentRange): Promise<PaymentsData> {
   const [bills, olderUnpaid] = await Promise.all([
     readPayments(range),
     readBills((query) => query.lt("placed_at", new Date(range.from).toISOString()).is("paid_at", null).neq("status", "cancelled")),
   ]);
-  return { bills, olderUnpaid, range };
+  const billOf = (order: HistoryOrder) => `${order.table}:${order.number}`;
+  const inRange = new Set(bills.map(billOf));
+  return {
+    bills: [...olderUnpaid.filter((order) => inRange.has(billOf(order))), ...bills],
+    olderUnpaid: olderUnpaid.filter((order) => !inRange.has(billOf(order))),
+    range,
+  };
 }
 
 /* Takes the service charge off a bill that isn't paid yet, or puts it back (036_bill-service-charge.sql works out the GST

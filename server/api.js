@@ -345,12 +345,13 @@ export function createApi({ dev = false, clockOnly = false } = {}) {
     if (!row || !same(row.qr_key, key)) throw new Fail(403, "This QR code isn't working any more. Please scan the QR code on your table, or ask our staff.");
   }
 
-  /* One customer per table: a table is in use from its first order of the day until everyone there has paid (Supabase
+  /* One customer per table: a table is in use from its first order until everyone there has paid, past midnight too (Supabase
      clears it then) or staff clear it, the same rule as admin > Tables (summariseTables). The tables someone else is using,
-     so this customer can't order there; a table with one of their own orders today is theirs (u null: every table in use). */
+     so this customer can't order there; a table with one of their own orders is theirs (u null: every table in use). */
   async function tablesInUseByOthers(u) {
     const [orders, clearings] = await Promise.all([
-      db().from("orders").select("table_number, customer_id, placed_at").gte("placed_at", cafeDayStart().toISOString()).neq("status", "cancelled"),
+      db().from("orders").select("table_number, customer_id, placed_at").or(`placed_at.gte.${cafeDayStart().toISOString()},paid_at.is.null`)
+        .not("placed_at", "is", null).neq("status", "cancelled"),
       db().from("table_clearings").select("table_number, cleared_at"),
     ]);
     const clearedAt = Object.fromEntries(must(clearings, "read table clearings").map((row) => [row.table_number, Date.parse(row.cleared_at)]));

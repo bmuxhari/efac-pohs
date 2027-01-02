@@ -26,7 +26,8 @@ export async function readDashboard(): Promise<DashboardData> {
     readNewOrderCount().catch(() => null), // the rest of the dashboard still shows before 025 is run
   ]);
   const todaysOrders = orders.filter((order) => order.placedAt >= todayStart);
-  const tables = summariseTables({ ...tableSetup, orders: todaysOrders });
+  // an older unpaid order still holds its table, as on the Tables page
+  const tables = summariseTables({ ...tableSetup, orders: orders.filter((order) => order.placedAt >= todayStart || order.paidAt === null) });
   const todaysCustomerIds = [...new Set(todaysOrders.map((order) => order.customerId).filter((id): id is string => Boolean(id)))]; // a deleted account's orders have none
   const earlierOrders = todaysCustomerIds.length
     ? await adminReadAll<{ customer_id: string }>((from, to) => supabase.from("orders").select("customer_id")
